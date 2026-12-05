@@ -47,8 +47,8 @@ All notable changes to this project are documented here. The format follows
   `publish()` and `schedule()` (was `PageRuntime.schedule_push()`).
 - Internals, for contributors: the framework's routes are in `rational.endpoints`, live sessions across
   workers in `rational.livesession`, client modules in `rational.client.registry`, and annotation
-  resolution in `rational.typehints`. Events and push streams share one admission check, and remote calls
-  one pipeline (`call_remote`).
+  resolution in `rational.typehints`. Events and push streams share one admission check, remote calls one
+  pipeline (`call_remote`), and the event and socket message limits one `TokenBucket` (`rational.limits`).
 - `Accounts(store=...)` takes a key-value store (`RedisSessionDriver(url=...)`, say), not a job store;
   passing `jobs.store` is an error that says so. Leave it out to use the app's persistent session store.
 - `SessionDriver` is now called `KeyValueStore` (the old name still works) and has a sixth method,

@@ -19,6 +19,9 @@ the site:
 
 from __future__ import annotations
 
+import functools
+import math
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -65,9 +68,32 @@ class Limits:
                 raise ValueError(f"{name} must be at least 1")
         self.new_visitor_limit  # noqa: B018 - a malformed rate fails now, not on the first visitor
 
-    @property
+    @functools.cached_property
     def new_visitor_limit(self) -> Limit | None:
         """``new_visitor_pages`` as a per-IP :class:`~rational.bots.Limit`."""
         from .bots import parse_rate  # bots imports the component layer, which needs this module
 
         return None if self.new_visitor_pages is None else parse_rate(self.new_visitor_pages)
+
+
+class TokenBucket:
+    """A rate limit that allows bursts: up to ``burst`` at once, refilled at ``per_second``.
+
+    It starts full. The burst and rate are given on each :meth:`take`, so a bucket follows changed limits.
+    """
+
+    __slots__ = ("stamp", "tokens")
+
+    def __init__(self) -> None:
+        self.tokens = math.inf
+        self.stamp = time.monotonic()
+
+    def take(self, burst: float, per_second: float) -> bool:
+        """Spend one token if there is one: ``False`` means over the limit."""
+        now = time.monotonic()
+        self.tokens = min(burst, self.tokens + (now - self.stamp) * per_second)
+        self.stamp = now
+        if self.tokens < 1:
+            return False
+        self.tokens -= 1
+        return True

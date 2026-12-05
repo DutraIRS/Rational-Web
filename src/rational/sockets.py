@@ -32,7 +32,6 @@ import contextlib
 import inspect
 import json
 import logging
-import time
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -42,6 +41,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from .concurrency import cancel_and_wait
 from .errors import RationalError
 from .http import same_origin
+from .limits import TokenBucket
 from .typehints import annotations_of
 from .wire import POLICY_VIOLATION, SERVER_ERROR, TRY_AGAIN_LATER
 
@@ -233,18 +233,14 @@ def _message_adapter(cls: type[Socket]) -> TypeAdapter[Any]:
 async def _messages(socket: Socket, adapter: TypeAdapter[Any]) -> None:
     """Receive until the client leaves or, for ``auth = "required"``, stops being signed in."""
     cls, websocket = type(socket), socket.websocket
-    tokens, stamp = float(cls.burst), time.monotonic()
+    messages = TokenBucket()
     while True:
         frame = await websocket.receive()
         if frame["type"] == "websocket.disconnect":
             return
-        now = time.monotonic()
-        tokens = min(cls.burst, tokens + (now - stamp) * cls.rate)
-        stamp = now
-        if tokens < 1:
+        if not messages.take(cls.burst, cls.rate):
             await socket.send({"error": {"code": "rate_limited", "message": "Too many messages"}})
             continue
-        tokens -= 1
         text = frame.get("text")
         if text is not None and len(text.encode()) > cls.max_message_bytes:
             await socket.send({"error": {"code": "too_large", "message": "Message too large"}})

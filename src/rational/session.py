@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import math
 import secrets
 import time
 import weakref
@@ -17,7 +16,7 @@ from collections.abc import Awaitable, Callable, Iterator, MutableMapping
 from typing import Any, Generic, Protocol, TypeVar
 
 from ._tracking import track_read
-from .limits import NEW_VISITOR_TTL
+from .limits import NEW_VISITOR_TTL, TokenBucket
 
 USER_KEY = "rw.user"
 
@@ -57,8 +56,7 @@ class Session(MutableMapping[str, Any]):
         # A first-time visitor's session, until the browser comes back with the cookie (see rational.limits).
         self.fresh = False
         self.pages: OrderedDict[str, None] = OrderedDict()  # ids of its page views this process holds, oldest first
-        self.event_tokens = math.inf  # the event rate limit's bucket, shared by the session's page views
-        self.event_stamp = time.monotonic()
+        self.events = TokenBucket()  # the event rate limit, shared by the session's page views
 
     def __getitem__(self, key: str) -> Any:
         track_read(("s", key))
@@ -100,13 +98,7 @@ class Session(MutableMapping[str, Any]):
 
     def allow_event(self, burst: int, per_second: float) -> bool:
         """Take one event from the bucket: ``burst`` at once, refilled at ``per_second``."""
-        now = time.monotonic()
-        self.event_tokens = min(burst, self.event_tokens + (now - self.event_stamp) * per_second)
-        self.event_stamp = now
-        if self.event_tokens < 1:
-            return False
-        self.event_tokens -= 1
-        return True
+        return self.events.take(burst, per_second)
 
 
 class TTLStore(Generic[V]):
