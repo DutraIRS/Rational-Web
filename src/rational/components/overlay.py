@@ -78,9 +78,9 @@ TOAST_TONES: dict[str, Style] = {
 ToastTone = Literal["neutral", "success", "warning", "danger"]
 
 
-def Modal(  # noqa: N802
+def Modal(
     *children: Any,
-    id: str,  # noqa: A002
+    id: str,
     title: str,
     style: Style | None = None,
     **attrs: Any,
@@ -111,10 +111,10 @@ def Modal(  # noqa: N802
     )
 
 
-def Tabs(  # noqa: N802
+def Tabs(
     tabs: Sequence[tuple[str, Any]],
     *,
-    id: str,  # noqa: A002
+    id: str,
     selected: int = 0,
     style: Style | None = None,
     **attrs: Any,
@@ -166,7 +166,7 @@ def Tabs(  # noqa: N802
     )
 
 
-def Table(  # noqa: N802
+def Table(
     headers: Sequence[Any],
     rows: Sequence[Sequence[Any]],
     *,
@@ -197,7 +197,7 @@ def Table(  # noqa: N802
     )
 
 
-def Toast(  # noqa: N802
+def Toast(
     *children: Any,
     tone: ToastTone = "neutral",
     dismissible: bool = True,
@@ -262,7 +262,7 @@ MENU_ITEM = Style(
 )
 
 
-def MenuItem(  # noqa: N802
+def MenuItem(
     *content: Any,
     on_click: EventValue = None,
     href: str | None = None,
@@ -288,10 +288,10 @@ def MenuItem(  # noqa: N802
     )
 
 
-def Menu(  # noqa: N802
+def Menu(
     label: Any,
     *items: Any,
-    id: str,  # noqa: A002
+    id: str,
     variant: Literal["primary", "secondary", "outline", "ghost", "danger"] = "outline",
     style: Style | None = None,
     **attrs: Any,
@@ -321,6 +321,6 @@ def Menu(  # noqa: N802
     )
 
 
-def Toasts(*toasts: Any, style: Style | None = None, **attrs: Any) -> Node:  # noqa: N802
+def Toasts(*toasts: Any, style: Style | None = None, **attrs: Any) -> Node:
     """The fixed corner region that stacks toasts. Announced politely to screen readers."""
     return h("div", *toasts, aria_live="polite", style=merge(TOASTS, style), **attrs)

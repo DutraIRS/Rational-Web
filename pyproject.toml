@@ -112,8 +112,16 @@ line-length = 120
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "SIM", "N", "C90"]
-ignore = ["N802"]  # primitives are capitalized functions on purpose (Text, Button, ...)
+select = [
+    "E", "F", "I", "B", "UP", "SIM", "N", "C90",
+    "RUF", "PIE", "PERF", "FURB", "RET", "RSE", "PYI", "PLW", "TRY400", "ASYNC", "BLE001",
+]
+ignore = [
+    "N802",  # primitives are capitalized functions on purpose (Text, Button, ...)
+    "ASYNC109",  # a timeout argument is part of these APIs (BackgroundTasks.finish, Jobs.stop, ...)
+]
+
+allowed-confusables = ["–", "×", "−"]  # typography in the examples' text: an en dash, times and minus signs
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10  # the review of 2026-11-24 found 16 functions above it; keep it that way
@@ -125,8 +133,15 @@ known-local-folder = ["models", "services", "views", "settings", "content"]
 
 [tool.ruff.lint.per-file-ignores]
 "src/rational/errors.py" = ["N818"]  # HTTP-status names (NotFound, Forbidden) like Werkzeug/Starlette
-"tests/*" = ["N806"]
+"tests/*" = [
+    "N806",
+    "BLE001",  # test helpers try each browser and swallow what fails
+    "ASYNC110",  # tests poll for a condition with a deadline
+    "RUF012",  # test components declare props with defaults
+]
 "examples/*" = ["N806"]
+# Holds code the client compiler must accept or refuse exactly as written.
+"tests/test_client_compiler.py" = ["FURB105", "PIE800", "PIE804", "PLW0120"]
 
 [tool.mypy]
 python_version = "3.11"

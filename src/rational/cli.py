@@ -129,7 +129,7 @@ def serve(app: App, argv: Sequence[str] | None = None, *, target: Target | None 
         raise SystemExit(export(app, args.export, args.root_path, relative=args.relative, not_found=not args.no_404))
     mode = resolve_mode(overrides.pop("mode", None) or args.mode)
     target = target or _main_target(app)
-    port = overrides.pop("port", None) or args.port or int(os.environ.get("PORT", 8000))
+    port = overrides.pop("port", None) or args.port or int(os.environ.get("PORT", "8000"))
     options: dict[str, Any] = {"port": port, "root_path": args.root_path, "log_level": args.log_level or "info"}
     overrides.setdefault("timeout_graceful_shutdown", GRACEFUL_SECONDS[mode])
     run = _serve_dev if mode == "dev" else _serve_prod
@@ -288,7 +288,7 @@ def _serve_broken(argv: Sequence[str], args: argparse.Namespace) -> None:
         raise RuntimeError("_serve_broken runs while handling the import error")
     traceback_module.print_exception(type(exc), exc, exc.__traceback__)
     host = args.host or "127.0.0.1"
-    port = args.port or int(os.environ.get("PORT", 8000))
+    port = args.port or int(os.environ.get("PORT", "8000"))
     first = argv[0] if argv else None
     reloading = not (os.environ.get(SUPERVISED_ENV) or args.no_reload)
     if reloading and first and first.endswith(".py"):  # a file to watch: reload when it is fixed
@@ -392,7 +392,7 @@ def watch(directory: str, interval: float = 0.4) -> Iterator[str]:
         return
     try:
         for changes in watchfiles.watch(directory, watch_filter=watchfiles.PythonFilter()):
-            yield _relative(sorted(path for _, path in changes)[0], directory)
+            yield _relative(min(path for _, path in changes), directory)
     except OSError as exc:
         # Linux's inotify needs a watch for every folder, .venv and node_modules included, up to
         # fs.inotify.max_user_watches, and refuses folders this user cannot read (a container's volume).

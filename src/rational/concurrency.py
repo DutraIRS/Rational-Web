@@ -205,5 +205,5 @@ async def invoke(
             return await run()
     except TimeoutError:
         if deadline.expired():
-            raise HandlerTimeout() from None
+            raise HandlerTimeout from None
         raise

@@ -105,7 +105,7 @@ class Component:
     def render(self) -> Any:
         raise NotImplementedError(f"{type(self).__name__}.render() is not implemented")
 
-    def mount(self) -> None | Awaitable[None]:
+    def mount(self) -> Awaitable[None] | None:
         """Called once, before the first render of this instance. May be async."""
         return None
 

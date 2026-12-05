@@ -332,7 +332,7 @@ class Jobs:
             job, args, kwargs = self.registry.get(data["job"]), data["args"], data["kwargs"]
             attempt = data["attempt"] + 1
         except (ValueError, KeyError, TypeError):
-            log.error("dropped an unreadable job: %r", record[:200])
+            log.error("dropped an unreadable job: %r", record[:200])  # noqa: TRY400 - the record says it all
             await self.store.release(record)
             return
         if job is None:
@@ -343,7 +343,7 @@ class Jobs:
             await job._run(args, kwargs)
         except asyncio.CancelledError:
             raise  # stopping: the lease runs out and another worker takes the job
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - reported, and retried until the last attempt
             final = attempt > job.retries
             await self._report(exc, data, job, attempt, final)
             if final:
@@ -372,5 +372,5 @@ class Jobs:
 def _dump(record: dict[str, Any]) -> bytes:
     try:
         return json.dumps(to_jsonable_python(record), separators=(",", ":")).encode()
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - whatever cannot be stored is the caller's TypeError
         raise TypeError(f"job arguments must be JSON-compatible (str, numbers, lists, dicts, models): {e}") from None

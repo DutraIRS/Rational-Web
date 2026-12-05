@@ -124,5 +124,5 @@ class Context:
 
         user = self.user
         if user is None:
-            raise Unauthorized()
+            raise Unauthorized
         return user

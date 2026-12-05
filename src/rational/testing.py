@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from html.parser import HTMLParser
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 from starlette.testclient import TestClient as _StarletteClient
 
@@ -238,11 +238,11 @@ class TestClient:
         self.app = app
         self.http = _StarletteClient(app)
 
-    def __enter__(self) -> TestClient:
+    def __enter__(self) -> Self:
         self.http.__enter__()
         return self
 
-    def __exit__(self, *exc: Any) -> None:
+    def __exit__(self, *exc: object) -> None:
         self.http.__exit__(*exc)
 
     def open(self, path: str) -> PageView:

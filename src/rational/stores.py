@@ -312,9 +312,7 @@ def _merge(base: dict[str, Any], ours: dict[str, Any], theirs: dict[str, Any]) -
     merged = dict(theirs)
     for key in base.keys() - ours.keys():
         merged.pop(key, None)  # deleted here
-    for key, value in ours.items():
-        if key not in base or not values_equal(base[key], value):
-            merged[key] = value  # added or changed here
+    merged.update({k: v for k, v in ours.items() if k not in base or not values_equal(base[k], v)})  # changed here
     return merged
 
 

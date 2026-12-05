@@ -106,7 +106,7 @@ def test_signing_in_with_an_openid_provider(fake):
 
 
 def test_forged_cancelled_and_refused_sign_ins(fake):
-    app, oauth, _ = oauth_app(google(client_id="cid", client_secret="s"), on_login=lambda ctx, person: None)
+    app, _oauth, _ = oauth_app(google(client_id="cid", client_secret="s"), on_login=lambda ctx, person: None)
     client = TestClient(app)
     assert callback(client, "google", code="c", state="x").status_code == 400  # no sign-in started here
 
@@ -265,7 +265,7 @@ def test_apple_without_cryptography_reports_a_helpful_error(monkeypatch):
 
     from rational.oauth import apple
 
-    key, pem = _make_apple_key()
+    _key, pem = _make_apple_key()
     provider = apple(client_id="c", team_id="t", key_id="k", private_key=pem)
     real_import = builtins.__import__
 

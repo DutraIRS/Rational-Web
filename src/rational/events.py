@@ -52,15 +52,15 @@ class js:  # noqa: N801 - used as a namespace: js.toggle_class(...)
         return ClientOp("optimistic", (None, ops_json(ops)))
 
     @staticmethod
-    def toggle_class(cls: str, target: str | None = None) -> ClientOp:
+    def toggle_class(cls: str, target: str | None = None) -> ClientOp:  # noqa: PLW0211 - a CSS class
         return ClientOp("toggle_class", (target, cls))
 
     @staticmethod
-    def add_class(cls: str, target: str | None = None) -> ClientOp:
+    def add_class(cls: str, target: str | None = None) -> ClientOp:  # noqa: PLW0211 - a CSS class
         return ClientOp("add_class", (target, cls))
 
     @staticmethod
-    def remove_class(cls: str, target: str | None = None) -> ClientOp:
+    def remove_class(cls: str, target: str | None = None) -> ClientOp:  # noqa: PLW0211 - a CSS class
         return ClientOp("remove_class", (target, cls))
 
     @staticmethod

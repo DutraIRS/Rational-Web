@@ -31,9 +31,10 @@ def own_annotations(obj: Any) -> dict[str, Any]:
             return dict(annotationlib.get_annotations(obj, format=annotationlib.Format.STRING))
         except TypeError:  # nothing that holds annotations
             return {}
-    if isinstance(obj, type):
-        return dict(obj.__dict__.get("__annotations__", {}))
-    return dict(getattr(obj, "__annotations__", None) or {})
+    try:
+        return inspect.get_annotations(obj)
+    except TypeError:  # nothing that holds annotations
+        return {}
 
 
 def annotations_of(
@@ -51,7 +52,7 @@ def annotations_of(
     names = list(names)
     try:
         hints = typing.get_type_hints(obj, include_extras=True)
-    except Exception:  # one of its annotations cannot be resolved; maybe not one of these
+    except Exception:  # noqa: BLE001 - one of its annotations cannot be resolved; maybe not one of these
         hints = {}
         for name in names:
             try:

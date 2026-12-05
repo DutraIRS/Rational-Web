@@ -114,7 +114,7 @@ def with_base(url: str, base: str) -> str:
     Other URLs (absolute, ``//host``, relative, ``#top``) and ones that already start with ``base`` stay as
     they are. ``base`` may also be a relative way back to the site root (``".."``) for exported pages.
     """
-    if not base or not url.startswith("/") or url.startswith("//") or url == base or url.startswith(base + "/"):
+    if not base or not url.startswith("/") or url.startswith(("//", base + "/")) or url == base:
         return url
     return base + url
 

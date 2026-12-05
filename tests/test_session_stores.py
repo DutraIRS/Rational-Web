@@ -58,7 +58,7 @@ def call(client, path, sid=None, csrf=None, **json):
 
 def test_login_on_one_worker_is_seen_by_another():
     driver = MemorySessionDriver()
-    app_a, a = worker(driver)
+    _app_a, a = worker(driver)
     app_b, b = worker(driver)
 
     sid = sid_of(call(a, "login", name="ada"))

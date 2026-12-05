@@ -59,7 +59,7 @@ class TooManyRequests(RationalError):  # noqa: N818 - reads like the HTTP status
         )
 
 
-class NotHuman(InvalidInput):  # noqa: N818
+class NotHuman(InvalidInput):
     """A form submit failed the bot checks. The message gives bots nothing to learn from."""
 
     code = "not_human"
@@ -195,7 +195,7 @@ async def check_submit(handler: Any, context: Context, form: dict[str, Any], pag
     if not getattr(handler, markers.HUMAN, False):
         return
     if trap:
-        raise NotHuman()
+        raise NotHuman
     if not isinstance(started, str):
         raise NotHuman("@human needs a HumanCheck() inside the form") if app.debug else NotHuman()
     try:
@@ -204,7 +204,7 @@ async def check_submit(handler: Any, context: Context, form: dict[str, Any], pag
     except (InvalidToken, TypeError, ValueError):
         raise NotHuman("This form is too old; reload the page and try again") from None
     if shown_on != page_id or elapsed < app.min_form_seconds:
-        raise NotHuman()
+        raise NotHuman
     if app.captcha is not None:
         await app.captcha.verify(token if isinstance(token, str) else "", _ip(context))
 

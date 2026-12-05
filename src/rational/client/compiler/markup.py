@@ -156,7 +156,7 @@ class Markup(FunctionCore):
             return f"({test} ? {branches[0]} : {branches[1]})"
         except ClientCompileError:
             raise
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - any failure is a compile error naming the call
             raise self.error(node, f"{callable_name(fn)}(): {e}") from None
 
     def tree_js(self, value: Any, frame: TraceFrame | None, node: ast.AST) -> str:

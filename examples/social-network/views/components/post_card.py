@@ -79,7 +79,7 @@ class PostCard(Component):
         )
 
 
-def PostList(posts: list[PostView], can_like: bool, empty: str = "Nothing here yet."):  # noqa: N802
+def PostList(posts: list[PostView], can_like: bool, empty: str = "Nothing here yet."):
     if not posts:
         return Text(empty, muted=True)
     return Column(*[PostCard(post=p, can_like=can_like, key=p.id) for p in posts], gap="sm")

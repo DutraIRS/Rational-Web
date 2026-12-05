@@ -141,9 +141,11 @@ class Style:
             if isinstance(value, str) and UNSAFE_VALUE.search(value):
                 raise StyleError(f"unsafe characters in {name}={value!r}")
             if name in MAPPING_FIELDS:
-                value = MappingProxyType(dict(value))
-                object.__setattr__(self, name, value)
-            items.append((name, value))
+                frozen = MappingProxyType(dict(value))
+                object.__setattr__(self, name, frozen)
+                items.append((name, frozen))
+            else:
+                items.append((name, value))
         for prop, raw_value in (self.raw or {}).items():
             if not RAW_PROPERTY.match(prop):
                 raise StyleError(f"invalid raw CSS property {prop!r}")

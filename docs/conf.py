@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-import rational  # noqa: E402
+import rational
 
 project = "Rational Web"
 author = "Iago Riveiro Santos Dutra"

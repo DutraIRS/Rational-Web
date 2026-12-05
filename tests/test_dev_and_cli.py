@@ -423,7 +423,7 @@ def test_the_windows_dev_supervisor_lets_the_app_shut_down_its_way(tmp_path):
         assert not serving()
     finally:
         if supervisor.poll() is None:
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(supervisor.pid)], capture_output=True)
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(supervisor.pid)], check=False, capture_output=True)
 
 
 def test_live_reload_checks_stay_out_of_the_request_log():

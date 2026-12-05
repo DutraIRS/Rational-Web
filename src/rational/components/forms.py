@@ -56,7 +56,7 @@ def _name_from(label: str) -> str:
     return _NAME_RE.sub("_", label.strip().lower()).strip("_") or "field"
 
 
-def Form(  # noqa: N802
+def Form(
     *children: Any,
     on_submit: EventValue = None,
     style: Style | None = None,
@@ -92,7 +92,7 @@ def _field(
     return h("div", label_node, control, *_messages(control_id, name, help, error), key=key, style=merge(FIELD, style))
 
 
-def _messages(control_id: str, name: str, help: str | None, error: str | None) -> list[Node]:  # noqa: A002
+def _messages(control_id: str, name: str, help: str | None, error: str | None) -> list[Node]:
     """The help text, if any, and the error slot that the runtime fills when validation fails."""
     slot = h(
         "p",
@@ -115,17 +115,17 @@ def _a11y(control_id: str, help: str | None, error: str | None) -> dict[str, str
     }
 
 
-def Input(  # noqa: N802
+def Input(
     label: str,
     *,
     name: str | None = None,
-    value: str | int | float | None = None,
-    type: str = "text",  # noqa: A002
+    value: str | float | None = None,
+    type: str = "text",
     placeholder: str | None = None,
     required: bool = False,
     disabled: bool = False,
     autocomplete: str | None = None,
-    help: str | None = None,  # noqa: A002
+    help: str | None = None,
     error: str | None = None,
     hide_label: bool = False,
     on_input: EventValue = None,
@@ -161,7 +161,7 @@ def Input(  # noqa: N802
     return _field(label, control_id, name, control, help=help, error=error, hide_label=hide_label, style=style, key=key)
 
 
-def Textarea(  # noqa: N802
+def Textarea(
     label: str,
     *,
     name: str | None = None,
@@ -169,7 +169,7 @@ def Textarea(  # noqa: N802
     rows: int = 4,
     placeholder: str | None = None,
     required: bool = False,
-    help: str | None = None,  # noqa: A002
+    help: str | None = None,
     error: str | None = None,
     hide_label: bool = False,
     on_input: EventValue = None,
@@ -200,14 +200,14 @@ def Textarea(  # noqa: N802
     return _field(label, control_id, name, control, help=help, error=error, hide_label=hide_label, style=style, key=key)
 
 
-def Select(  # noqa: N802
+def Select(
     label: str,
     options: Sequence[str | tuple[str, str]],
     *,
     name: str | None = None,
     value: str | None = None,
     required: bool = False,
-    help: str | None = None,  # noqa: A002
+    help: str | None = None,
     error: str | None = None,
     hide_label: bool = False,
     on_change: EventValue = None,
@@ -239,13 +239,13 @@ def Select(  # noqa: N802
     return _field(label, control_id, name, control, help=help, error=error, hide_label=hide_label, style=style, key=key)
 
 
-def Checkbox(  # noqa: N802
+def Checkbox(
     label: str,
     *,
     name: str | None = None,
     checked: bool = False,
     disabled: bool = False,
-    help: str | None = None,  # noqa: A002
+    help: str | None = None,
     error: str | None = None,
     on_change: EventValue = None,
     bind: Binding | None = None,

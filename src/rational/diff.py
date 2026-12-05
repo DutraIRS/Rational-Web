@@ -59,7 +59,7 @@ def _children(node: Node) -> list[Any]:
 
 def _identity(node: Node) -> tuple[str | None, ...]:
     attrs = _attrs(node)
-    return tuple(attrs.get(name) for name in KEY_ATTRS) + (attrs.get("id"),)
+    return (*(attrs.get(name) for name in KEY_ATTRS), attrs.get("id"))
 
 
 def _replace(new: Node, path: list[int], old_tag: str, edits: list[Edit]) -> bool:

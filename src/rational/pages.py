@@ -127,7 +127,7 @@ class PageRoute:
         try:
             try:
                 root = await self._render(runtime, request)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - an error page, and the error hooks hear of it
                 return await self._finish(request, ctx, self._render_failure(request, e))
             return await self._respond(runtime, root, request, ctx)
         finally:

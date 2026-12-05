@@ -68,7 +68,7 @@ class PushChannel:
                 app = runtime.context.app
                 if app is not None and app.resume is not None:
                     await app.resume.advance(runtime, expect_revision=runtime.revision)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - reported; the next push sends the whole page
             runtime.resend()
             await runtime.report(exc, "error while pushing page updates")
 

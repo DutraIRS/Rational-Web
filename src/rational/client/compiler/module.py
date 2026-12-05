@@ -82,9 +82,8 @@ class ModuleCompiler:
         for klass in reversed(self.cls.__mro__):
             if not (isinstance(klass, type) and issubclass(klass, ClientComponent)) or klass is ClientComponent:
                 continue
-            for name, value in vars(klass).items():
-                if isinstance(value, FunctionType) and not name.startswith("__"):
-                    out[name] = value
+            methods = vars(klass).items()
+            out.update({n: f for n, f in methods if isinstance(f, FunctionType) and not n.startswith("__")})
         return out
 
     # -- functions --------------------------------------------------------------------------------

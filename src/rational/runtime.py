@@ -394,7 +394,7 @@ class PageRuntime:
     ) -> None:
         try:
             await fn(*args, **kwargs)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - reported, not raised into the event loop
             await self.report(exc, f"error in background task {getattr(fn, '__qualname__', fn)}")
 
     async def report(self, exc: Exception, message: str) -> None:
@@ -499,9 +499,9 @@ class PageRuntime:
         self.dirty.discard(cid)
         if type(comp)._rw_watchers:
             for cell, entries in list(self.watchers.items()):
-                entries = [w for w in entries if w[0] != cid]
-                if entries:
-                    self.watchers[cell] = entries
+                kept = [w for w in entries if w[0] != cid]
+                if kept:
+                    self.watchers[cell] = kept
                 else:
                     del self.watchers[cell]
         for task, owner in list(self.tasks.items()):
@@ -520,7 +520,7 @@ class PageRuntime:
         """Run the handler registered as ``handler_id`` with the event's ``payload``, under the app's limits."""
         entry = self.handlers.get(handler_id)
         if entry is None:
-            raise StaleHandlerError()
+            raise StaleHandlerError
         _component, handler, event = entry
         app = self.context.app
         if app is not None:

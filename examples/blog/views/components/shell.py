@@ -7,7 +7,7 @@ import settings
 from views.styles import BRAND, FOOTER, HEADER, MAIN, WIDTH
 
 
-def Shell(*content, admin: bool = False):  # noqa: N802 - capitalized like the built-in primitives
+def Shell(*content, admin: bool = False):
     """Header, main column and footer around a page's content."""
     return Column(
         Header(

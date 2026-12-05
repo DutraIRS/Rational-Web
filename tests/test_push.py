@@ -46,7 +46,8 @@ class Raw:
         async def receive():
             if sent:
                 return sent.pop(0)
-            await asyncio.Event().wait()
+            await asyncio.Event().wait()  # the request has no more body: wait until cancelled
+            return None
 
         async def send(message):
             out.append(message)
@@ -63,7 +64,7 @@ class Raw:
         status, body = await self.request("GET", path)
         assert status == 200
         html = body.decode()
-        manifest = json.loads(re.search(r'id="rw-manifest">(.*?)</script>', html, re.S).group(1))
+        manifest = json.loads(re.search(r'id="rw-manifest">(.*?)</script>', html, re.DOTALL).group(1))
         return manifest, html
 
     async def event(self, manifest, handler):

@@ -83,7 +83,7 @@ def test_query_state_is_declared_with_plain_values_on_the_server():
         def render(self):
             return Box()
 
-    with pytest.raises(ClientCompileError, match="State\\(query=...\\) works in server components"):
+    with pytest.raises(ClientCompileError, match=r"State\(query=\.\.\.\) works in server components"):
         TestClient(app).open("/")
 
 

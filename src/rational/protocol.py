@@ -138,7 +138,7 @@ async def handle_event(app: App, request: Request) -> Response:
         patches: list[dict[str, Any]] = []
         try:
             patches = await runtime.flush()
-        except Exception as e:  # a re-render failed: the page stays usable, and the next event resends it
+        except Exception as e:  # noqa: BLE001 - a re-render failed: the page stays usable; the next event resends it
             runtime.resend()
             failure = await _failure(app, runtime, e, request, ctx, event.handler)
             if failure[0] is not None:
@@ -186,7 +186,7 @@ async def _dispatch(
     with app.logging.span("rational.event.dispatch", {"event.handler": event.handler, "page.id": event.page}) as span:
         try:
             await runtime.dispatch(event.handler, event.payload)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - the browser and the error hooks hear of it
             error, status = await _failure(app, runtime, e, request, ctx, event.handler)
         finally:
             duration_ms = (time.perf_counter() - started) * 1000

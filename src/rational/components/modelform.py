@@ -82,7 +82,7 @@ def _control(
     options = _options(annotation)
     if options is not None:
         if not required:
-            options = [("", "")] + options
+            options = [("", ""), *options]
         return Select(label, options, value=value, required=required, **common)
     max_length = _constraint(info, "max_length")
     extra = info.json_schema_extra
@@ -115,7 +115,7 @@ def _input_type(name: str, annotation: Any, info: FieldInfo, widget: Any) -> tup
     return "text", {}
 
 
-def ModelForm(  # noqa: N802
+def ModelForm(
     model: type[BaseModel],
     *,
     on_submit: EventValue = None,

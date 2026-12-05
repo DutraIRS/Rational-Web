@@ -190,8 +190,7 @@ class Expressions(FunctionCore):
                 lines.append(f"for (let {self.binding(gen.target)} of $rt.iter({self.expr(gen.iter)})) {{")
                 self.scopes.append({t.id for t in ast.walk(gen.target) if isinstance(t, ast.Name)})
                 opened += 1
-                for test in gen.ifs:
-                    lines.append(f"if (!{self.condition(test)}) continue;")
+                lines.extend(f"if (!{self.condition(test)}) continue;" for test in gen.ifs)
             lines.append(body())
         finally:
             for _ in range(opened):

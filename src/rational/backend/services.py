@@ -111,7 +111,7 @@ async def call_remote(
     """
     spec: RemoteSpec = getattr(fn, markers.REMOTE)
     if spec.auth == "required" and ctx.user is None:
-        raise Unauthorized()
+        raise Unauthorized
     await app.limiter.check(fn, ctx)
     return await app.invoke(getattr(service(ctx), name), kwargs=kwargs)
 
@@ -181,7 +181,7 @@ def _add_route(app: App, cls: type[Service], name: str, fn: Callable[..., Any], 
                 error_response = json_error(e.status, e.code, e.message, details=e.details, headers=e.headers)
                 await app.finish(request, error_response, ctx)
                 return error_response
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - a 500, and the error hooks hear of it
                 message = f"error in remote {cls.__name__}.{name}"
                 await app.report_error(
                     e, "remote", message, request=request, context=ctx, service=cls.__name__, method=name

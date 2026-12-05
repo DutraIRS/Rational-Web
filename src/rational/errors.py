@@ -110,7 +110,7 @@ class NotFound(RationalError):
         return "Not found"
 
 
-class Redirect(Exception):  # noqa: N818 - control flow, not an error
+class Redirect(Exception):
     """Raise during a page render or an event to send the browser elsewhere.
 
     ``url`` is a path on this site or an ``http(s)`` URL. Never pass a value taken from the request

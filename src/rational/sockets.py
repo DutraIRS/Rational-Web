@@ -275,7 +275,7 @@ async def _serve(app: App, socket: Socket, adapter: TypeAdapter[Any]) -> None:
         await socket._close(POLICY_VIOLATION)
     except WebSocketDisconnect:
         pass
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - reported, then the socket closes
         await app.report_error(exc, "socket", f"error in socket {cls.__name__}", context=socket.context, socket=cls)
         await socket._close(SERVER_ERROR)
     finally:

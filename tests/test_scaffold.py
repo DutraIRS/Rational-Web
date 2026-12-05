@@ -47,6 +47,7 @@ def test_generated_project_passes_its_own_tests(tmp_path):
     result = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"],
         cwd=tmp_path / "fresh",
+        check=False,
         capture_output=True,
         text=True,
         timeout=120,

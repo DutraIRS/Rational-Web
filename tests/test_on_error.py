@@ -73,7 +73,7 @@ def test_remote_errors_reach_the_hooks():
     client = TestClient(app)
     answer = client.http.post("/api/greeter/fail", json={})
     assert answer.status_code == 500 and answer.json()["error"]["code"] == "internal"
-    info = [i for i in reported if i.kind == "remote"][0]
+    info = next(i for i in reported if i.kind == "remote")
     assert info.extra == {"service": "Greeter", "method": "fail"}
     assert "remote exploded" in str(info.exc)
 
@@ -83,7 +83,7 @@ def test_event_errors_reach_the_hooks():
     client = TestClient(app)
     view = client.open("/event")
     view.click("go", check=False)
-    info = [i for i in reported if i.kind == "event"][0]
+    info = next(i for i in reported if i.kind == "event")
     assert isinstance(info.exc, ValueError) and "event exploded" in str(info.exc)
     assert info.extra.get("handler")
 
@@ -110,7 +110,7 @@ def test_job_failures_reach_the_hooks():
             await jobs.stop()
 
     anyio.run(run)
-    info = [i for i in reported if i.kind == "job"][0]
+    info = next(i for i in reported if i.kind == "job")
     assert "job exploded" in str(info.exc)
     assert info.extra["job"].endswith("explode") and info.extra["final"] is True and info.request is None
 

@@ -223,7 +223,7 @@ def values_equal(a: Any, b: Any) -> bool:
     """``a == b``, treating a comparison that fails or is ambiguous (arrays) as 'different'."""
     try:
         return bool(a == b)
-    except Exception:
+    except Exception:  # noqa: BLE001 - a comparison that fails counts as different
         return False
 
 
@@ -337,7 +337,7 @@ class Binding:
         try:
             setattr(self.component, self.name, convert_like(value, self.value))
         except (TypeError, ValueError):
-            return None
+            return
 
 
 def convert_like(value: Any, current: Any) -> Any:

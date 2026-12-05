@@ -898,7 +898,7 @@ def _own_cookie_app():
 
 
 def test_remote_calls_with_cookies_but_no_session_need_the_csrf_header():
-    app, client, deleted = _own_cookie_app()
+    _app, client, deleted = _own_cookie_app()
     assert client.http.get("/api/public/ping").status_code == 405  # sanity: the routes are POSTs
 
     forged = client.http.post("/api/account/delete", json={})  # cookies, but no header

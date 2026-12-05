@@ -89,7 +89,7 @@ def test_the_server_renders_the_first_html():
 
 
 def test_compiled_modules_are_served_with_long_caching():
-    app = page_app(lambda: Counter())
+    app = page_app(Counter)
     client = TestClient(app)
     client.http.get("/")
     module = app.client_module(Counter)

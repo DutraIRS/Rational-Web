@@ -151,8 +151,8 @@ class FunctionCore:
     def evaluate(self, node: ast.expr) -> Any:
         try:
             code = compile(ast.Expression(body=node), self.filename, "eval")
-            return eval(code, self.namespace)  # noqa: S307 - the developer's own constant expression
-        except Exception as e:
+            return eval(code, self.namespace)  # the developer's own constant expression, at compile time
+        except Exception as e:  # noqa: BLE001 - any failure is a compile error naming the expression
             raise self.error(node, f"could not evaluate {ast.unparse(node)} at compile time: {e}") from None
 
     def constant(self, node: ast.expr) -> str:
