@@ -56,6 +56,12 @@ class Limits:
         (``None``: no limit; ``@timeout`` overrides it per handler).
     Requests
         ``max_request_bytes``: the largest request body (413 past it).
+    Uploads
+        ``max_upload_bytes``: the largest file one upload may send (413 past it; a ``FileInput`` may ask for
+        less). ``upload_rate``: files one IP address may upload (``"30/minute"``, or ``None`` for no limit).
+        ``upload_quota``: bytes one IP address may upload per hour (500 MiB, or ``None``). Both are counted
+        like ``@limit`` (in memory, or shared by the workers through ``app.limiter``), and refused with
+        429 before the file is read.
     """
 
     page_ttl: float = 30 * 60
@@ -69,16 +75,22 @@ class Limits:
     max_event_bytes: int = 64 * 1024
     max_request_bytes: int = 10 * 1024 * 1024
     handler_timeout: float | None = None
+    max_upload_bytes: int = 10 * 1024 * 1024
+    upload_rate: str | None = "30/minute"
+    upload_quota: int | None = 500 * 1024 * 1024
 
     def __post_init__(self) -> None:
         if self.handler_timeout is not None and self.handler_timeout <= 0:
             raise ValueError("handler_timeout must be a positive number of seconds or None")
-        for name in ("max_pages", "max_new_pages", "pages_per_session", "event_burst"):
+        for name in ("max_pages", "max_new_pages", "pages_per_session", "event_burst", "max_upload_bytes"):
             if getattr(self, name) < 1:
                 raise ValueError(f"{name} must be at least 1")
         if self.pages_per_ip is not None and self.pages_per_ip < 1:
             raise ValueError("pages_per_ip must be at least 1, or None for no limit")
+        if self.upload_quota is not None and self.upload_quota < 1:
+            raise ValueError("upload_quota must be at least 1 byte or None")
         self.new_visitor_limit  # noqa: B018 - a malformed rate fails now, not on the first visitor
+        self.upload_limit  # noqa: B018 - likewise
 
     @functools.cached_property
     def new_visitor_limit(self) -> Limit | None:
@@ -86,6 +98,20 @@ class Limits:
         from .bots import parse_rate  # bots imports the component layer, which needs this module
 
         return None if self.new_visitor_pages is None else parse_rate(self.new_visitor_pages)
+
+    @functools.cached_property
+    def upload_limit(self) -> Limit | None:
+        """``upload_rate`` as a per-IP :class:`~rational.bots.Limit`."""
+        from .bots import parse_rate
+
+        return None if self.upload_rate is None else parse_rate(self.upload_rate)
+
+    @functools.cached_property
+    def upload_quota_limit(self) -> Limit | None:
+        """``upload_quota`` as a per-IP limit of bytes per hour (a :class:`~rational.bots.Limit`)."""
+        from .bots import Limit
+
+        return None if self.upload_quota is None else Limit(self.upload_quota, 3600, "ip")
 
 
 def client_network(address: str | None) -> str | None:

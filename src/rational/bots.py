@@ -116,21 +116,22 @@ class Limiter:
         if spec is not None:
             await self.hit(getattr(target, "__qualname__", type(target).__name__), spec, context)
 
-    async def hit(self, name: str, spec: Limit, context: Context) -> None:
-        """Count one call of ``name`` by this client; raise ``TooManyRequests`` past ``spec``."""
+    async def hit(self, name: str, spec: Limit, context: Context, cost: int = 1) -> None:
+        """Count a call of ``name`` by this client, worth ``cost`` (one call, or a number of bytes);
+        raise ``TooManyRequests`` past ``spec``."""
         now = time.time()
         slot = int(now // spec.window)
         # Hashed: of a size any driver can store, and session ids stay out of the store's keys.
         who = hashlib.sha256(f"{name}:{_client(context, spec.per)}".encode()).hexdigest()
         key = f"rational:limit:{who}:{slot}"
-        if await self._increment(key, int(spec.window) + 1) > spec.count:
+        if await self._increment(key, int(spec.window) + 1, cost) > spec.count:
             refused(context.app, spec.per)
             raise TooManyRequests((slot + 1) * spec.window - now)
 
-    async def _increment(self, key: str, ttl: int) -> int:
+    async def _increment(self, key: str, ttl: int, cost: int = 1) -> int:
         for _ in range(50):  # compare-and-swap: lose a race with another worker, read and try again
             raw = await self.driver.get(key)
-            count = int(raw or 0) + 1
+            count = int(raw or 0) + cost
             if await self.driver.cas(key, raw, str(count).encode(), ttl):
                 return count
         raise RuntimeError(f"could not update rate limit counter {key!r}")

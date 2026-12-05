@@ -51,6 +51,7 @@ from .runtime import PageRuntime
 from .security import Box, Signer
 from .session import Session, SessionBackend, SessionStore
 from .sockets import Rooms
+from .storage import LocalStorage, Storage
 from .styling.compiler import StyleCompiler
 from .styling.responsive import Breakpoint
 from .styling.theme import Theme, ThemeMode, get_theme
@@ -129,6 +130,7 @@ class App:
         adapter: Adapter | None = None,
         stylesheets: Sequence[str | Asset] = (),
         scripts: Sequence[str | Asset] = (),
+        storage: Storage | None = None,
     ) -> None:
         if sync_handlers not in ("loop", "thread"):
             raise ValueError("sync_handlers must be 'loop' or 'thread'")
@@ -147,6 +149,9 @@ class App:
         self.scripts = (*(adapter.scripts if adapter else ()), *map(as_asset, scripts))
         self.cors_origins = tuple(cors_origins)
         self.limits = Limits() if limits is None else limits
+        self.storage = storage  # where uploaded files are kept (see rational.storage), or None
+        if isinstance(storage, LocalStorage):
+            storage.bind(self)
         self.sync_handlers = sync_handlers
         self.client_nav = client_nav
         self.view_transitions = view_transitions
@@ -641,6 +646,9 @@ class App:
     async def _start(self) -> None:
         """Run the startup hooks. In debug mode a failure is shown on every page instead of stopping the server."""
         try:
+            if isinstance(self.storage, LocalStorage):
+                self.secret_key  # noqa: B018 - links to local files are signed: fail now, not at the first upload
+                self.storage.remove_stale()
             for fn in self._startup:
                 await maybe_await(fn())
         except Exception as exc:
@@ -663,6 +671,8 @@ class App:
             ("session store", self.sessions),
             ("rate limiter's store", self.limiter.driver),
         ]
+        if self.storage is not None:
+            stores.append(("file storage", self.storage))
         if self.resume is not None:
             stores.append(("page snapshot store", self.resume.driver))
         if self.bus is not None:
