@@ -84,6 +84,7 @@ Not sure where *you* should start?
    projects
    running
    health-and-metrics
+   caching
    serverless
    concurrency
    i18n

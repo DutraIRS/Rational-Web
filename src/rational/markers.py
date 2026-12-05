@@ -10,3 +10,4 @@ LIMIT = "_rational_limit"  # a Limit, from @limit
 HUMAN = "_rational_human"  # True, from @human
 TIMEOUT = "_rational_timeout"  # seconds, from @timeout
 THREADED = "_rational_threaded"  # whether a plain function runs in a thread, from @threaded
+CACHE = "_rational_cache"  # the cache of a function, from @cached

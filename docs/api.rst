@@ -133,6 +133,9 @@ Jobs and email
 .. automodule:: rational.metrics
    :members: Metrics, Counter, Gauge, Histogram
 
+.. automodule:: rational.cache
+   :members: cached, invalidate, invalidate_all, LRUMemoryStore
+
 .. automodule:: rational.seo
    :members: Seo, structured
 

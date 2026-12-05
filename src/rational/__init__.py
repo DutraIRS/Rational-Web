@@ -9,6 +9,7 @@ from importlib import metadata as _metadata
 from .app import App
 from .assets import Adapter, Asset, bootstrap, cx, tailwind
 from .bus import Bus, MemoryBus, RedisBus
+from .cache import cached
 from .client import ClientComponent
 from .component import Component, Page
 from .components import (
@@ -143,6 +144,7 @@ __all__ = [
     "Toasts",
     "Unauthorized",
     "bootstrap",
+    "cached",
     "computed",
     "cx",
     "h",

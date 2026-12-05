@@ -61,7 +61,7 @@ logs a warning the first time a URL under ``app.static`` is spelled differently 
    (``--workers N`` prints a reminder without them).
 
 Probes for a load balancer or an orchestrator, and Prometheus metrics, are described in
-:doc:`health-and-metrics`.
+:doc:`health-and-metrics`; keeping results in memory or Redis, in :doc:`caching`.
 
 Stopping
 --------
