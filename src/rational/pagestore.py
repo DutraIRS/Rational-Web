@@ -140,5 +140,9 @@ class PageStore:
     def values(self) -> list[PageRuntime]:
         return self._main.values() + self._new.values()
 
+    def sizes(self) -> dict[str, int]:
+        """How many page views each pool holds (for metrics)."""
+        return {"main": len(self._main), "new": len(self._new)}
+
     def __len__(self) -> int:
         return len(self._main) + len(self._new)

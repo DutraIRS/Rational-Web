@@ -59,6 +59,7 @@ if TYPE_CHECKING:
     from .bots import Captcha
     from .bus import Bus
     from .client.compiler import ClientModule
+    from .metrics import Metrics
     from .seo import Seo
     from .stores import KeyValueStore
 
@@ -178,6 +179,7 @@ class App:
         self.pages = PageStore(self.limits)
         self.routes: dict[str, PageRoute] = {}  # by route path
         self.seo: Seo | None = None  # set by rational.seo.Seo
+        self.metrics: Metrics | None = None  # set by rational.metrics.Metrics
         self.captcha: Captcha | None = None  # set by rational.bots.Captcha
         self.limiter = Limiter()  # counts @limit calls; Limiter(RedisSessionDriver(...)) across workers
         self.min_form_seconds = 2.0  # @human: a person takes at least this long to fill in a form

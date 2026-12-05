@@ -25,6 +25,7 @@ from starlette.requests import HTTPConnection
 from . import dev
 from .errors import InvalidInput, RationalError, Redirect
 from .http import csrf_ok, declared_length, json_error, same_origin
+from .metrics import refused
 from .runtime import PageRuntime, StaleHandlerError
 from .wire import POLICY_VIOLATION, PROTOCOL_VERSION, SERVICE_RESTART, STREAM_KEEPALIVE_SECONDS, TRY_AGAIN_LATER
 
@@ -180,6 +181,7 @@ async def _admit(app: App, request: Request, event: EventRequest) -> tuple[PageR
     if not csrf_ok(request, session):
         return _error(403, "csrf", "Invalid CSRF token")
     if not session.allow_event(app.limits.event_burst, app.limits.event_rate):
+        refused(app, "events")
         return _error(429, "rate_limited", "Too many events")
     app.pages.promote(runtime)  # the browser kept the cookie: no longer a first-time visitor's page
     return runtime, session

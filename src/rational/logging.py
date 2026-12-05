@@ -7,7 +7,7 @@ import math
 import re
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from typing import Any
@@ -39,6 +39,8 @@ class Logging:
         self.slow_render_threshold_ms = slow_render_threshold_ms
         self._opentelemetry = False
         self._tracer: Any = None
+        # Called with the name and fields of every record, even when nothing logs it: metrics count from these.
+        self.observers: list[Callable[[str, Mapping[str, Any]], None]] = []
         self.configure()
 
     @property
@@ -85,7 +87,8 @@ class Logging:
             yield span
 
     def record(self, event: str, *, level: int = std_logging.INFO, **fields: Any) -> None:
-        """Emit one structured standard-library log record and span event."""
+        """Emit one structured standard-library log record and span event, and tell the observers."""
+        self._notify(event, fields)
         if not self._opentelemetry and not self.logger.isEnabledFor(level):
             return
         request_id = self.request_id
@@ -109,11 +112,30 @@ class Logging:
                     },
                 )
 
+    def _notify(self, event: str, fields: Mapping[str, Any]) -> None:
+        for observer in self.observers:
+            try:
+                observer(event, fields)
+            except Exception:
+                self.logger.exception("an observer of %s failed", event)
+
     def finish_span(self, span: Any, **attributes: Any) -> None:
         if span is not None:
             for name, value in attributes.items():
                 if value is not None:
                     span.set_attribute(name, value)
+
+
+def route_template(scope: Scope, root_path: str) -> str:
+    """The route a request matched, as written (``/users/{id}``, never ``/users/123``), once it has been handled.
+
+    A path the visitor made up must not become a label or a log field that groups requests: a request that
+    matched no route is ``unmatched``, and one answered by a mounted app (static files) is ``mount``.
+    """
+    path = getattr(scope.get("route"), "path", None)
+    if isinstance(path, str):
+        return path
+    return "mount" if scope.get("root_path", "") != root_path else "unmatched"
 
 
 class TelemetryMiddleware:
@@ -138,6 +160,7 @@ class TelemetryMiddleware:
         state["rational_request_id"] = request_id
         token: Token[str | None] = _request_id.set(request_id)
         started = time.perf_counter()
+        root_path = scope.get("root_path", "")
         status_code = 500
         failed: BaseException | None = None
 
@@ -179,6 +202,7 @@ class TelemetryMiddleware:
                         level=std_logging.ERROR if failed is not None or status_code >= 500 else std_logging.INFO,
                         method=scope.get("method", ""),
                         path=scope.get("path", ""),
+                        route=route_template(scope, root_path),
                         status_code=status_code,
                         duration_ms=duration_ms,
                         error_type=type(failed).__name__ if failed is not None else None,

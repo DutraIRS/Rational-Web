@@ -130,6 +130,9 @@ Jobs and email
 .. automodule:: rational.health
    :members: Health, ping
 
+.. automodule:: rational.metrics
+   :members: Metrics, Counter, Gauge, Histogram
+
 .. automodule:: rational.seo
    :members: Seo, structured
 

@@ -345,6 +345,7 @@ class Jobs:
             raise  # stopping: the lease runs out and another worker takes the job
         except Exception as exc:  # noqa: BLE001 - reported, and retried until the last attempt
             final = attempt > job.retries
+            self._count(job, "failed" if final else "retried")
             await self._report(exc, data, job, attempt, final)
             if final:
                 await self.store.release(record)
@@ -352,7 +353,12 @@ class Jobs:
             retry = _dump({**data, "attempt": attempt})
             await self.store.release(record, retry, time.time() + job.backoff**attempt)
             return
+        self._count(job, "succeeded")
         await self.store.release(record)
+
+    def _count(self, job: Job[Any, Any], outcome: str) -> None:
+        if self.app is not None and self.app.metrics is not None:
+            self.app.metrics.job_finished(job.name, outcome)
 
     async def _report(
         self, exc: BaseException, data: dict[str, Any], job: Job[Any, Any], attempt: int, final: bool

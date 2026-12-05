@@ -29,6 +29,7 @@ from . import _http, markers
 from .component import Component
 from .errors import FieldError, InvalidInput, RationalError
 from .limits import client_network
+from .metrics import refused
 from .rendering.builder import h
 from .rendering.nodes import Node
 from .security import InvalidToken, Signer
@@ -122,6 +123,7 @@ class Limiter:
         who = hashlib.sha256(f"{name}:{_client(context, spec.per)}".encode()).hexdigest()
         key = f"rational:limit:{who}:{slot}"
         if await self._increment(key, int(spec.window) + 1) > spec.count:
+            refused(context.app, spec.per)
             raise TooManyRequests((slot + 1) * spec.window - now)
 
     async def _increment(self, key: str, ttl: int) -> int:
