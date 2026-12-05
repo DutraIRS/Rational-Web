@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import functools
 import inspect
-import logging
-import typing
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -19,8 +17,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from .errors import InvalidInput
 from .events import Event
-
-log = logging.getLogger("rational")
+from .typehints import annotations_of
 
 
 class EventValidationError(InvalidInput):
@@ -81,28 +78,33 @@ def _inspect(handler: Callable[..., Any], func: Callable[..., Any]) -> _Shape:
         return _Shape("must take at most one argument (the value/form/event)")
     if not required:
         return _Shape()
-    return _Shape(takes_payload=True, annotation=_annotation(func, required[0].name))
-
-
-def _annotation(func: Callable[..., Any], name: str) -> Any:
+    name = required[0].name
     try:
-        return typing.get_type_hints(func, include_extras=True).get(name, Any)  # Annotated constraints too
-    except NameError as e:  # an annotation that only exists for type checkers, or a local class
-        log.warning("%r takes unvalidated input: its annotations cannot be resolved (%s)", func, e)
-    except Exception:  # no annotations to read: a callable object, say
-        pass
-    return Any
+        annotation = annotations_of(func, [name], owner=getattr(func, "__qualname__", repr(func)))[name]
+    except TypeError as e:  # validated with the wrong type, or not at all, would be worse
+        return _Shape(f"cannot validate its input: {e}")
+    return _Shape(takes_payload=True, annotation=annotation)
 
 
 def check_signature(handler: Callable[..., Any]) -> None:
-    """A handler takes at most one *required* positional parameter (the payload), and no ``*args``."""
-    problem = _shape(handler).problem
-    if problem is not None:
-        raise TypeError(f"event handler {handler!r} {problem}")
+    """A handler takes at most one *required* positional parameter (the payload), and no ``*args``.
+
+    Raises:
+        TypeError: it takes more, or the type of its payload cannot be resolved.
+    """
+    _checked(handler)
+
+
+def _checked(handler: Callable[..., Any]) -> _Shape:
+    shape = _shape(handler)
+    if shape.problem is not None:
+        raise TypeError(f"event handler {handler!r} {shape.problem}")
+    return shape
 
 
 def bind_payload(handler: Callable[..., Any], event: str, payload: dict[str, Any]) -> list[Any]:
-    shape = _shape(handler)
+    """The arguments ``handler`` is called with for ``event``: none, or its payload validated by its annotation."""
+    shape = _checked(handler)
     if not shape.takes_payload:
         return []
     annotation = shape.annotation

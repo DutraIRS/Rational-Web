@@ -6,14 +6,13 @@ import asyncio
 import copy
 import inspect
 import itertools
-import sys
-import typing
 from collections.abc import Awaitable, Callable, Coroutine
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeVar
 
 from .events import ClientOp
 from .http import is_local_path
 from .state import Binding, State, values_equal
+from .typehints import own_annotations
 
 if TYPE_CHECKING:
     from .app import App
@@ -28,37 +27,9 @@ _REQUIRED: Any = type("REQUIRED", (), {"__repr__": lambda self: "REQUIRED"})()
 _uids = itertools.count(1)
 
 
-def _raw_annotations(cls: type) -> dict[str, Any]:
-    """Annotations declared directly on ``cls``, unevaluated where possible (works with lazy annotations)."""
-    if sys.version_info >= (3, 14):
-        import annotationlib
-
-        return annotationlib.get_annotations(cls, format=annotationlib.Format.STRING)
-    return dict(cls.__dict__.get("__annotations__", {}))
-
-
 def _own_annotations(cls: type) -> dict[str, str]:
     """Annotation *strings* declared directly on ``cls`` (works with lazy annotations)."""
-    raw = _raw_annotations(cls)
-    return {k: v if isinstance(v, str) else getattr(v, "__name__", repr(v)) for k, v in raw.items()}
-
-
-def resolve_annotation(cls: type, name: str) -> Any:
-    """The annotation of attribute ``name`` on ``cls`` or a base class, evaluated on its own, with its metadata.
-
-    ``typing.get_type_hints`` evaluates every annotation of a class at once, so one that exists only for
-    type checkers (an import under ``if TYPE_CHECKING:``) makes it fail for all of them. Raises
-    ``NameError`` when this annotation itself cannot be resolved, ``KeyError`` when there is none.
-    """
-    for klass in cls.__mro__:
-        raw = _raw_annotations(klass)
-        if name not in raw:
-            continue
-        if not isinstance(raw[name], str):
-            return raw[name]
-        alone = type(klass.__name__, (), {"__module__": klass.__module__, "__annotations__": {name: raw[name]}})
-        return typing.get_type_hints(alone, localns=dict(vars(klass)), include_extras=True)[name]
-    raise KeyError(name)
+    return {k: v if isinstance(v, str) else getattr(v, "__name__", repr(v)) for k, v in own_annotations(cls).items()}
 
 
 class Component:

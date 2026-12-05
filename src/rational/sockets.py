@@ -29,10 +29,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import inspect
 import json
 import logging
 import time
-import typing
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -42,6 +42,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from .concurrency import cancel_and_wait
 from .errors import RationalError
 from .http import same_origin
+from .typehints import annotations_of
 from .wire import POLICY_VIOLATION, SERVER_ERROR, TRY_AGAIN_LATER
 
 if TYPE_CHECKING:
@@ -223,8 +224,10 @@ class Rooms:
 
 
 def _message_adapter(cls: type[Socket]) -> TypeAdapter[Any]:
-    hints = {k: v for k, v in typing.get_type_hints(cls.receive, include_extras=True).items() if k != "return"}
-    return TypeAdapter(next(iter(hints.values()), Any))
+    """Validates what ``cls.receive`` takes, by the annotation of its message parameter."""
+    message = list(inspect.signature(cls.receive).parameters)[1:2]  # after self
+    types = annotations_of(cls.receive, message, owner=f"{cls.__name__}.receive", kind="message parameter")
+    return TypeAdapter(types[message[0]] if message else Any)
 
 
 async def _messages(socket: Socket, adapter: TypeAdapter[Any]) -> None:

@@ -6,7 +6,6 @@ import logging
 import re
 import secrets
 import time
-import typing
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
@@ -17,7 +16,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import TypeAdapter, ValidationError
 
 from . import dev
-from .component import Page, resolve_annotation
+from .component import Page
 from .context import Context
 from .document import render_document
 from .errors import RationalError, Redirect
@@ -27,6 +26,7 @@ from .rendering.html import escape_attr, escape_text, to_html
 from .rendering.nodes import with_base
 from .runtime import PageRuntime
 from .styling.compiler import StyleSheet
+from .typehints import annotations_of
 from .wire import EVENT_PATH, PROTOCOL_VERSION, STREAM_PATH, WS_PATH
 
 if TYPE_CHECKING:
@@ -40,24 +40,12 @@ PathValues = Iterable[Mapping[str, Any]]
 def _path_types(page: type[Page], params: list[str]) -> dict[str, Any]:
     """The annotated type of each path parameter, ``Annotated`` constraints included (``str`` if it has none).
 
-    A path parameter is never left unvalidated: when another annotation of the page exists only for type
-    checkers, each parameter's is resolved on its own, and one that cannot be resolved is an error.
+    A path parameter is never left unvalidated: one whose type cannot be resolved is an error, even when
+    other annotations of the page exist only for type checkers.
     """
-    try:
-        hints = typing.get_type_hints(page, include_extras=True)
-    except Exception:
-        hints = {}
-        for name in params:
-            if name not in page._rw_props:
-                continue  # {lang}, which may set the page's language instead
-            try:
-                hints[name] = resolve_annotation(page, name)
-            except Exception as e:
-                raise TypeError(
-                    f"{page.__name__}.{name}: the type of this path parameter cannot be resolved ({e}); "
-                    "import it at run time, not only under `if TYPE_CHECKING:`"
-                ) from e
-    return {name: hints.get(name, str) for name in params}
+    props = [name for name in params if name in page._rw_props]  # not {lang}, which may set the language instead
+    types = annotations_of(page, props, owner=page.__name__, kind="path parameter", default=str)
+    return {name: types.get(name, str) for name in params}
 
 
 @dataclass

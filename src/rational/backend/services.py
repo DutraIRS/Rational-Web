@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import inspect
 import re
-import typing
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
@@ -20,6 +19,7 @@ from pydantic import create_model
 
 from ..errors import RationalError, Unauthorized
 from ..http import CSRF_HEADER, csrf_ok, json_error
+from ..typehints import annotations_of
 
 if TYPE_CHECKING:
     from ..app import App
@@ -137,8 +137,9 @@ def _refuse_cross_site(request: Request, session: Session | None) -> Response | 
 
 
 def _add_route(app: App, cls: type[Service], name: str, fn: Callable[..., Any], spec: RemoteSpec) -> None:
-    hints = typing.get_type_hints(fn, include_extras=True)  # keep Annotated[int, Field(le=100)] constraints
     params = list(inspect.signature(fn).parameters.values())[1:]
+    names = [p.name for p in params]
+    hints = annotations_of(fn, [*names, "return"], owner=f"{cls.__name__}.{name}")  # Annotated constraints too
     returns = hints.get("return", Any)
     response_model = None if returns in (Any, None, type(None)) else returns
 

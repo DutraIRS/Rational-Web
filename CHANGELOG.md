@@ -24,6 +24,30 @@ All notable changes to this project are documented here. The format follows
 - A page view whose update stream opens over a WebSocket leaves the first-time visitors' pool, as it does
   over SSE. Until its first event, a flood of anonymous requests could push it out.
 
+- An event handler validates its payload when another of its annotations exists only for type checkers (a
+  return type imported under `if TYPE_CHECKING:`, say). The handler got the raw, unvalidated input, and only
+  a warning reached the log. A handler whose payload type itself cannot be resolved is now an error when the
+  page renders it, like a path parameter's; so is a `Socket.receive` message type, and a `@remote` method's
+  parameter or return type, when the class is registered (with a message that names it).
+
+### Changed
+- For custom backends: a session backend needs `discard(session)` and an `on_saved` attribute (`None`, or a
+  coroutine function the store calls after each write), and a bus needs `async close()`. The built-in ones
+  have them.
+- `App.websocket_context()` is gone: `app.context_for()` takes a WebSocket as well as a request.
+- A client component's `await self.remote(...)` while the server renders it runs the method the way the
+  HTTP endpoint does: `auth="required"` answers "Authentication required" to a signed-out visitor, and
+  `Limits.handler_timeout` and `sync_handlers="thread"` apply.
+- `app.background.spawn(coro)` runs a task the app waits for (up to a few seconds) when it stops;
+  `app.bus_origin` names this worker on the bus.
+- The protocol constants (`PROTOCOL_VERSION`, the `/_rational/...` paths, the WebSocket close codes) live in
+  `rational.wire`. A page's push stream lives in `runtime.push`: `subscribe()`, `unsubscribe()`,
+  `publish()` and `schedule()` (was `PageRuntime.schedule_push()`).
+- Internals, for contributors: the framework's routes are in `rational.endpoints`, live sessions across
+  workers in `rational.livesession`, client modules in `rational.client.registry`, and annotation
+  resolution in `rational.typehints`. Events and push streams share one admission check, and remote calls
+  one pipeline (`call_remote`).
+
 ### Fixed
 - `RedisBus.subscribe()` waits until Redis confirms the subscription (up to `subscribe_timeout`, five
   seconds). It returned as soon as the command was sent, so a message published right after it, on another
