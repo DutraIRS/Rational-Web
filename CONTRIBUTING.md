@@ -37,4 +37,4 @@ $ python -m sphinx -W -b html docs docs/_build/html
 2. Tag `vX.Y.Z` and push the commit and tag together: `git push --atomic origin main vX.Y.Z`.
    The version comes from the tag (there is no version number to edit). The *Release* workflow
    builds, checks, and, once a maintainer approves the `pypi` environment, publishes to PyPI
-   through trusted publishing; the docs are rebuilt from `main` with that version.
+   through trusted publishing. When it succeeds, the *Docs* workflow publishes the docs of that release.
