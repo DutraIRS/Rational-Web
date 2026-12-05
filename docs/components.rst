@@ -38,7 +38,7 @@ The HTML document around a page is set by attributes that are *not* props: ``tit
 ``head_start`` (trusted markup right after ``<meta charset>``, such as a CSP ``<meta>``) and
 ``head_end`` (trusted markup closing ``<head>``, after Rational's and the app's stylesheets, so a
 page's own CSS wins). ``image``, ``canonical``, ``noindex``, ``alternates`` and
-``structured_data`` feed search engines and link previews (see :doc:`batteries`). A ``{lang}``
+``structured_data`` feed search engines and link previews (see :doc:`batteries/seo`). A ``{lang}``
 path parameter sets ``lang``.
 
 The HTTP response is set the same way: ``status`` (``404`` or ``410`` for missing or removed
