@@ -15,6 +15,7 @@ from .apidocs import swagger_html
 from .context import Context
 from .dev import BOOT_PATH, DEV_SCRIPT_PATH
 from .http import base_path
+from .messages import Message
 from .pages import error_page
 from .protocol import handle_event, handle_stream, handle_websocket
 from .wire import CSRF_PATH, EVENT_PATH, STREAM_PATH, WS_PATH
@@ -144,7 +145,7 @@ def _http_error(app: App) -> Callable[[Request, StarletteHTTPException], Awaitab
     async def http_error(request: Request, exc: StarletteHTTPException) -> Response:
         wants_html = "text/html" in request.headers.get("accept", "")
         if wants_html and request.method == "GET" and not request.url.path.startswith("/_rational/"):
-            message = "Page not found" if exc.status_code == 404 else str(exc.detail)
+            message = Message("rw.page.not_found") if exc.status_code == 404 else str(exc.detail)
             return error_page(app, request, exc.status_code, message)
         return await http_exception_handler(request, exc)
 
@@ -156,7 +157,8 @@ def _server_error(app: App) -> Callable[[Request, Exception], Awaitable[Response
         ctx: Any = getattr(request.state, "rational_context", None)
         context = ctx if isinstance(ctx, Context) else None
         await app.report_error(exc, "page", "unhandled request error", request=request, context=context)
-        response = PlainTextResponse("Internal Server Error", status_code=500)
+        text = (context or Context(app, request)).localize(Message("rw.error.server"))
+        response = PlainTextResponse(str(text), status_code=500)
         if context is not None:
             await app.finish(request, response, context)
         return response

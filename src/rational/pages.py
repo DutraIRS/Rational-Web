@@ -21,6 +21,7 @@ from .context import Context
 from .document import render_document
 from .errors import RationalError, Redirect
 from .http import base_path, request_target
+from .messages import Message, browser_strings
 from .rendering.html import escape_attr, escape_text, to_html
 from .rendering.nodes import with_base
 from .resume import UNUSED_TTL
@@ -119,7 +120,7 @@ class PageRoute:
         try:
             page = self.build(request.path_params)
         except ValidationError:
-            return await self._finish(request, ctx, error_page(app, request, 404, "Page not found"))
+            return await self._finish(request, ctx, error_page(app, request, 404, Message("rw.page.not_found")))
         refusal = await self._refusal(request, ctx)
         if refusal is not None:
             return await self._finish(request, ctx, refusal)
@@ -153,7 +154,7 @@ class PageRoute:
         if app.login_path:
             target = urlencode({"next": request_target(request)}, safe="/")
             return RedirectResponse(f"{base_path(request)}{app.login_path}?{target}", status_code=303)
-        return error_page(app, request, 401, "Please sign in to view this page")
+        return error_page(app, request, 401, Message("rw.page.sign_in_required"))
 
     def _render_failure(self, request: Request, exc: Exception) -> Response:
         """The answer to an exception raised while rendering; re-raises one the app does not expect."""
@@ -198,6 +199,8 @@ class PageRoute:
             "api": base + app.api_prefix,
             "debug": app.debug,
         }
+        if translated := browser_strings(ctx):
+            shared["msg"] = translated  # the runtime's own notices, in the visitor's language
         if runtime.page_scripts:
             shared["full"] = True  # scripts that set up what they find as they load: never swap this page in
         if runtime.interactive:
@@ -290,17 +293,21 @@ def _icon(favicon: str | Literal[False] | None, base: str) -> str | Literal[Fals
 def error_page(
     app: App, request: Request, status: int, message: str, headers: Mapping[str, str] | None = None
 ) -> HTMLResponse:
+    ctx = Context(app, request)  # only for the visitor's language
+    message = str(ctx.localize(message))
+    home = escape_text(ctx.localize(Message("rw.page.home_link")))
     body = (
         '<main style="max-width:560px;margin:15vh auto;padding:0 16px">'
         f'<p style="color:var(--rw-color-muted);margin:0 0 8px">{status}</p>'
         f'<h1 style="margin:0 0 16px">{escape_text(message)}</h1>'
-        f'<a href="{escape_attr(base_path(request) + "/")}">Go to the home page</a></main>'
+        f'<a href="{escape_attr(base_path(request) + "/")}">{home}</a>'
+        "</main>"
     )
     nonce = secrets.token_urlsafe(16) if app.csp else None
     html = render_document(
         body=body,
         title=f"{status} · {app.title}",
-        lang=app.lang,
+        lang=ctx.locale,
         theme_href=base_path(request) + app.theme_href if app.theme_href else None,
         page_css="",
         data_theme=app.data_theme(request),

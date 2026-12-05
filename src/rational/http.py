@@ -18,6 +18,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .security import same_text
 
 if TYPE_CHECKING:
+    from .context import Context
     from .session import Session
 
 log = logging.getLogger("rational")
@@ -44,12 +45,18 @@ def json_error(
     *,
     details: Any = None,
     headers: Mapping[str, str] | None = None,
+    context: Context | None = None,
     **extra: Any,
 ) -> JSONResponse:
-    """The one error shape every Rational endpoint returns: ``{"error": {code, message, details?}}``."""
+    """The one error shape every Rational endpoint returns: ``{"error": {code, message, details?}}``.
+
+    With a ``context``, the framework's own messages in it are in the visitor's language.
+    """
     error: dict[str, Any] = {"code": code, "message": message}
     if details is not None:
         error["details"] = details
+    if context is not None:
+        error = context.localize(error)
     return JSONResponse(
         {**extra, "error": error}, status_code=status, headers={"Cache-Control": "no-store", **(headers or {})}
     )

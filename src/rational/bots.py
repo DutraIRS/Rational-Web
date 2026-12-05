@@ -29,6 +29,7 @@ from . import _http, markers
 from .component import Component
 from .errors import FieldError, InvalidInput, RationalError
 from .limits import client_network
+from .messages import Message, render_text
 from .metrics import refused
 from .rendering.builder import h
 from .rendering.nodes import Node
@@ -57,7 +58,7 @@ class TooManyRequests(RationalError):  # noqa: N818 - reads like the HTTP status
         self.retry_after = max(1, int(retry_after + 0.999))
         self.headers = {"Retry-After": str(self.retry_after)}
         super().__init__(
-            f"Too many requests; try again in {self.retry_after} s", details={"retry_after": self.retry_after}
+            Message("rw.rate_limit.retry", count=self.retry_after), details={"retry_after": self.retry_after}
         )
 
 
@@ -66,8 +67,8 @@ class NotHuman(InvalidInput):
 
     code = "not_human"
 
-    def __init__(self, message: str = "Something went wrong; please try again") -> None:
-        super().__init__(message)
+    def __init__(self, message: str = "") -> None:
+        super().__init__(message or Message("rw.bot.failed"))
 
 
 @dataclass(frozen=True)
@@ -176,7 +177,7 @@ class HumanCheck(Component):
             self._require_runtime().use_script(captcha.script)
         trap = h(
             "div",
-            h("label", "Leave this empty", for_=HONEYPOT),
+            h("label", render_text("rw.bot.honeypot_label"), for_=HONEYPOT),
             h("input", type="text", id=HONEYPOT, name=HONEYPOT, tabindex="-1", autocomplete="off"),
             aria_hidden="true",
             style=_OFF_SCREEN,
@@ -204,7 +205,7 @@ async def check_submit(handler: Any, context: Context, form: dict[str, Any], pag
         shown_on, shown_at = _signer(app).unsign(started, max_age=24 * 3600)
         elapsed = time.time() - float(shown_at)
     except (InvalidToken, TypeError, ValueError):
-        raise NotHuman("This form is too old; reload the page and try again") from None
+        raise NotHuman(Message("rw.bot.form_expired")) from None
     if shown_on != page_id or elapsed < app.min_form_seconds:
         raise NotHuman
     if app.captcha is not None:
@@ -278,13 +279,13 @@ class Captcha:
     async def verify(self, token: str, ip: str | None = None) -> None:
         """Ask the provider whether ``token`` was earned by a person; raise ``FieldError`` if not."""
         if not token:
-            raise FieldError("captcha", "Please confirm you are not a robot")
+            raise FieldError("captcha", Message("rw.captcha.required"))
         form = {"secret": self.secret, "response": token}
         if ip and ip != "unknown":
             form["remoteip"] = ip
         try:
             answer = await _http.request("POST", self.verify_url, form=form)
         except _http.HTTPError:
-            raise FieldError("captcha", "The check could not be completed; please try again") from None
+            raise FieldError("captcha", Message("rw.captcha.unavailable")) from None
         if not (isinstance(answer, dict) and answer.get("success") is True):
-            raise FieldError("captcha", "Please confirm you are not a robot")
+            raise FieldError("captcha", Message("rw.captcha.required"))

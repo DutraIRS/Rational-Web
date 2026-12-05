@@ -18,6 +18,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 from .errors import InvalidInput
 from .eventdata import DATA_FOR_EVENT, EventData
 from .events import Event
+from .messages import pydantic_message
 from .typehints import annotations_of
 
 
@@ -27,14 +28,14 @@ class EventValidationError(InvalidInput):
             {"field": ".".join(str(p) for p in err["loc"]), "message": _message(err)}
             for err in exc.errors(include_url=False)
         ]
-        super().__init__("Please correct the highlighted fields", details=details)
+        super().__init__(details=details)
 
 
 def _message(err: Any) -> str:
     # Messages raised in custom validators come prefixed with "Value error, "; users don't need that.
     if err.get("type") == "value_error" and "error" in err.get("ctx", {}):
-        return str(err["ctx"]["error"])
-    return str(err["msg"])
+        return str(err["ctx"]["error"])  # the developer's own text: not Pydantic's to translate
+    return pydantic_message(err)
 
 
 @dataclass(frozen=True)

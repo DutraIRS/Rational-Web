@@ -1,0 +1,199 @@
+"""The framework's own messages for visitors: one key and one English text each.
+
+Every sentence Rational shows to a visitor (the validation summary, the expired-page notice, the 404
+page, rate limits, the browser runtime's notices...) is listed in :data:`MESSAGES` under a key that
+starts with ``rw.``. English is the default. An app that was given an :class:`~rational.i18n.I18n`
+translates a message by defining its key in a catalog::
+
+    I18n({"en": {}, "pt": {"rw.event.expired": "Esta página expirou"}})
+
+A key the catalog does not define keeps its English text, and an app without ``I18n`` behaves as if
+there were no catalogs at all. Messages meant for developers (exceptions, logs, ``--dev`` pages) are not
+in this list: they stay in English.
+
+Code makes a :class:`Message`, which is the English text (a ``str``) that also remembers its key. It
+becomes the visitor's language where a response is built, with :meth:`~rational.context.Context.localize`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, Self
+
+if TYPE_CHECKING:
+    from .context import Context
+    from .i18n import I18n
+
+PREFIX = "rw."
+PYDANTIC_PREFIX = "rw.pydantic."
+
+# key -> English text. {name} is a parameter; {count} also chooses the plural form (see rational.i18n).
+MESSAGES: dict[str, str] = {
+    # Forms and validation
+    "rw.validation.summary": "Please correct the highlighted fields",
+    "rw.accounts.password_too_short": "Use at least {count} characters",
+    "rw.form.submit": "Submit",
+    # Error pages and responses
+    "rw.page.not_found": "Page not found",
+    "rw.page.sign_in_required": "Please sign in to view this page",
+    "rw.page.home_link": "Go to the home page",
+    "rw.error.request_failed": "Request failed",
+    "rw.error.unauthorized": "Authentication required",
+    "rw.error.forbidden": "Not allowed",
+    "rw.error.not_found": "Not found",
+    "rw.error.timeout": "The request took too long",
+    "rw.error.internal": "Something went wrong",
+    "rw.error.server": "Internal Server Error",
+    # Events
+    "rw.event.expired": "This page expired",
+    "rw.event.out_of_date": "The page is out of date",
+    "rw.event.session_mismatch": "Session mismatch",
+    "rw.error.csrf": "Invalid CSRF token",
+    "rw.event.sign_in": "Please sign in to continue",
+    "rw.event.too_large": "Event payload too large",
+    "rw.event.too_many": "Too many events",
+    "rw.event.stale_handler": "This part of the page changed; it has been refreshed",
+    "rw.event.changed_elsewhere": "This page changed in another request; reload it before continuing",
+    "rw.event.changed_on_server": "This page changed on another server; reload it before continuing",
+    "rw.event.restarting": "The server is restarting",
+    # Rate limits, bots and CAPTCHA
+    "rw.rate_limit.retry": "Too many requests; try again in {count} s",
+    "rw.bot.failed": "Something went wrong; please try again",
+    "rw.bot.form_expired": "This form is too old; reload the page and try again",
+    "rw.bot.honeypot_label": "Leave this empty",
+    "rw.captcha.required": "Please confirm you are not a robot",
+    "rw.captcha.unavailable": "The check could not be completed; please try again",
+    # Sign-in and checkout
+    "rw.signin.unknown_provider": "Unknown sign-in provider",
+    "rw.signin.failed": "Could not sign in with {provider}; please try again",
+    "rw.signin.invalid_link": "This sign-in link is not valid; please start again",
+    "rw.signin.cancelled": "Sign-in was cancelled",
+    "rw.signin.not_allowed": "This account cannot sign in here",
+    "rw.checkout.invalid": "This checkout link is not valid or has expired",
+    "rw.checkout.other_visitor": "This checkout link was made for another visitor",
+    "rw.checkout.unavailable": "Checkout is not available right now; please try again",
+    # WebSockets
+    "rw.socket.rate_limited": "Too many messages",
+    "rw.socket.too_large": "Message too large",
+    "rw.socket.invalid": "Invalid message",
+    # Components
+    "rw.dialog.close": "Close",
+    "rw.toast.dismiss": "Dismiss",
+    "rw.suspense.failed": "Could not load this section.",
+    # The browser runtime (they travel in the page's manifest)
+    "rw.browser.bad_response": "Unexpected response",
+    "rw.browser.offline": "Could not reach the server",
+}
+
+# The browser runtime's strings: the manifest carries the ones an app translated.
+BROWSER_KEYS = tuple(key for key in MESSAGES if key.startswith("rw.browser."))
+
+# Pydantic error types whose context holds the length that a plural form can follow.
+_LENGTH_CONTEXT = {
+    "string_too_short": "min_length",
+    "string_too_long": "max_length",
+    "too_short": "min_length",
+    "too_long": "max_length",
+}
+
+
+class _Params(dict[str, Any]):
+    def __missing__(self, key: str) -> str:
+        return "{" + key + "}"
+
+
+def _render(template: str, params: Mapping[str, Any]) -> str:
+    try:
+        return template.format_map(_Params(params))
+    except (ValueError, IndexError, AttributeError):  # a stray brace in a text: show it unformatted
+        return template
+
+
+class Message(str):
+    """An English text for visitors that remembers its ``key`` and ``params`` (a ``str`` in every other way).
+
+    ``Message("rw.rate_limit.retry", count=30)`` is "Too many requests; try again in 30 s".
+    Pass it wherever a message goes: an app with translations turns it into the visitor's language
+    when the response is built (:meth:`~rational.context.Context.localize`).
+
+    Raises:
+        KeyError: ``key`` is not in :data:`MESSAGES`.
+    """
+
+    key: str
+    params: dict[str, Any]
+
+    def __new__(cls, key: str, /, **params: Any) -> Self:
+        return cls.custom(key, MESSAGES[key], params)
+
+    @classmethod
+    def custom(cls, key: str, template: str, params: Mapping[str, Any]) -> Self:
+        """A message with an English ``template`` of its own (Pydantic's, for one) under ``key``."""
+        message = super().__new__(cls, _render(template, params))
+        message.key = key
+        message.params = dict(params)
+        return message
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return str, (str(self),)  # copies and pickles are the plain English text
+
+
+def pydantic_message(error: Mapping[str, Any]) -> Message:
+    """The message for one item of ``ValidationError.errors()``.
+
+    Its key is ``rw.pydantic.<error type>``, its parameters are the error's context (the limits, the
+    expected values; never the input), and its English text is Pydantic's own.
+    """
+    kind = str(error["type"])
+    params = {
+        name: value if isinstance(value, str | int | float | bool | None) else str(value)
+        for name, value in (error.get("ctx") or {}).items()
+    }
+    follows = _LENGTH_CONTEXT.get(kind)
+    if follows is not None and isinstance(params.get(follows), int):
+        params["count"] = params[follows]
+    return Message.custom(PYDANTIC_PREFIX + kind, str(error["msg"]), params)
+
+
+def localize(value: Any, context: Context | None) -> Any:
+    """``value`` with every :class:`Message` in it (also inside lists and dicts) in the context's locale.
+
+    Without ``context``, or when its app has no ``I18n``, ``value`` comes back unchanged.
+    """
+    app = None if context is None else context.app
+    if context is None or app is None or app.i18n is None:
+        return value
+    return _localize(value, app.i18n, context.locale)
+
+
+def _localize(value: Any, i18n: I18n, locale: str) -> Any:
+    if isinstance(value, Message):
+        found = i18n.lookup(locale, value.key, value.params)
+        return value if found is None else found
+    if isinstance(value, dict):
+        return {key: _localize(item, i18n, locale) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_localize(item, i18n, locale) for item in value]
+    return value
+
+
+def render_text(key: str, **params: Any) -> str:
+    """The message ``key`` for the page being rendered, in its visitor's language (for components)."""
+    from ._tracking import current_frame
+
+    frame = current_frame.get()
+    message = Message(key, **params)
+    return str(localize(message, frame.runtime.context if frame is not None else None))
+
+
+def browser_strings(context: Context) -> dict[str, str]:
+    """The browser runtime's strings that the app translated, by short name; ``{}`` without translations."""
+    app = context.app
+    if app is None or app.i18n is None:
+        return {}
+    found: dict[str, str] = {}
+    for key in BROWSER_KEYS:
+        text = app.i18n.lookup(context.locale, key, {})
+        if text is not None:
+            found[key.removeprefix("rw.browser.")] = text
+    return found

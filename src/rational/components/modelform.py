@@ -11,6 +11,7 @@ from typing import Any, Literal, Union, get_args, get_origin
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
+from ..messages import render_text
 from ..rendering.builder import EventValue
 from ..rendering.nodes import Node
 from ..styling.style import Style
@@ -162,7 +163,7 @@ def ModelForm(
     on_submit: EventValue = None,
     values: Mapping[str, Any] | BaseModel | None = None,
     errors: Mapping[str, str] | None = None,
-    submit_label: str = "Submit",
+    submit_label: str | None = None,
     exclude: tuple[str, ...] = (),
     disabled: bool = False,
     style: Style | None = None,
@@ -187,7 +188,9 @@ def ModelForm(
     ]
     return Form(
         *controls,
-        Button(submit_label, type="submit", disabled=disabled),
+        Button(
+            render_text("rw.form.submit") if submit_label is None else submit_label, type="submit", disabled=disabled
+        ),
         on_submit=on_submit,
         style=style,
         key=key,

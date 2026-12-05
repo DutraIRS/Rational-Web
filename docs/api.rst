@@ -174,6 +174,17 @@ Errors and redirects
 
 .. autofunction:: rational.local_path
 
+Internationalization
+--------------------
+
+.. autoclass:: rational.I18n
+   :members: from_directory, locales, resolve, negotiate, translate, lookup
+
+.. automodule:: rational.messages
+   :members: Message, localize, pydantic_message
+
+.. automethod:: rational.context.Context.localize
+
 Concurrency
 -----------
 

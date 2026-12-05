@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from .messages import Message
+
 if TYPE_CHECKING:
     from fastapi import Request
 
@@ -48,7 +50,7 @@ class RationalError(Exception):
         self.details = details
 
     def default_message(self) -> str:
-        return "Request failed"
+        return Message("rw.error.request_failed")
 
     def to_json(self) -> dict[str, Any]:
         out: dict[str, Any] = {"code": self.code, "message": self.message}
@@ -69,7 +71,7 @@ class InvalidInput(RationalError):
     code = "validation_error"
 
     def default_message(self) -> str:
-        return "Please correct the highlighted fields"
+        return Message("rw.validation.summary")
 
 
 class FieldError(InvalidInput):
@@ -91,7 +93,7 @@ class Unauthorized(RationalError):
     code = "unauthorized"
 
     def default_message(self) -> str:
-        return "Authentication required"
+        return Message("rw.error.unauthorized")
 
 
 class Forbidden(RationalError):
@@ -99,7 +101,7 @@ class Forbidden(RationalError):
     code = "forbidden"
 
     def default_message(self) -> str:
-        return "Not allowed"
+        return Message("rw.error.forbidden")
 
 
 class NotFound(RationalError):
@@ -107,7 +109,7 @@ class NotFound(RationalError):
     code = "not_found"
 
     def default_message(self) -> str:
-        return "Not found"
+        return Message("rw.error.not_found")
 
 
 class Redirect(Exception):

@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from typing import Any, Literal
 
 from ..events import js
+from ..messages import render_text
 from ..rendering.builder import EventValue, h
 from ..rendering.nodes import Node
 from ..styling.style import Style, merge
@@ -98,7 +99,13 @@ def Modal(
             h(
                 "div",
                 Heading(title, level=3, id=title_id),
-                Button("\u00d7", on_click=js.close_dialog(), variant="ghost", size="sm", aria_label="Close"),
+                Button(
+                    "\u00d7",
+                    on_click=js.close_dialog(),
+                    variant="ghost",
+                    size="sm",
+                    aria_label=render_text("rw.dialog.close"),
+                ),
                 style=Style(display="flex", justify="space-between", align="center", gap="md"),
             ),
             *children,
@@ -217,7 +224,7 @@ def Toast(
             on_click=js.remove("closest:[data-toast]"),
             variant="ghost",
             size="sm",
-            aria_label="Dismiss",
+            aria_label=render_text("rw.toast.dismiss"),
         )
         if dismissible
         else None,

@@ -34,8 +34,186 @@ matching ``pt``), then the first catalog (or ``default=``). ``<html lang>`` foll
 Number and date formatting is left to ``babel`` or the standard library; ``ctx.locale`` is the tag to
 pass them.
 
-Rational's own messages are in English for now: the validation summary ("Please correct the
-highlighted fields"), "This page expired", the 404 and sign-in pages, rate-limit and CAPTCHA messages.
-Pydantic's field errors are English too; raise ``FieldError`` with your own text where it matters.
-The emails sent by :class:`~rational.accounts.Accounts` can be translated by overriding their
-``*_message`` methods.
+Rational's own messages
+-----------------------
+
+Everything the framework itself shows to a visitor has a key that starts with ``rw.`` (reserved:
+do not use that prefix for your own messages). English is built in. To translate a message, define
+its key in your catalog:
+
+.. code-block:: python
+
+    app = App(i18n=I18n({
+        "en": {},
+        "pt": {
+            "rw.page.not_found": "Página não encontrada",
+            "rw.event.expired": "Esta página expirou",
+            "rw.rate_limit.retry": "Muitas requisições; tente de novo em {count} s",
+            "rw.pydantic.string_too_short": "Use pelo menos {min_length} caracteres",
+        },
+    }))
+
+A key your catalog does not define keeps its English text, so a catalog may translate as little as it
+likes, and the app's default catalog is the fallback for a language that lacks a key, as for your own
+messages. An app without ``I18n`` behaves as it always did. A misspelled key is not an error: it is
+simply never found, so check the table below. Rational ships English only. A message that has a
+``{count}`` parameter also takes plural forms (``key.one``, ``key.other``).
+
+These are the keys. A ``{name}`` in the text is a parameter your translation may use:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 60
+
+   * - Key
+     - English text
+   * - ``rw.validation.summary``
+     - Please correct the highlighted fields
+   * - ``rw.accounts.password_too_short``
+     - Use at least {count} characters
+   * - ``rw.form.submit``
+     - Submit
+   * - ``rw.page.not_found``
+     - Page not found
+   * - ``rw.page.sign_in_required``
+     - Please sign in to view this page
+   * - ``rw.page.home_link``
+     - Go to the home page
+   * - ``rw.error.request_failed``
+     - Request failed
+   * - ``rw.error.unauthorized``
+     - Authentication required
+   * - ``rw.error.forbidden``
+     - Not allowed
+   * - ``rw.error.not_found``
+     - Not found
+   * - ``rw.error.timeout``
+     - The request took too long
+   * - ``rw.error.internal``
+     - Something went wrong
+   * - ``rw.error.server``
+     - Internal Server Error
+   * - ``rw.event.expired``
+     - This page expired
+   * - ``rw.event.out_of_date``
+     - The page is out of date
+   * - ``rw.event.session_mismatch``
+     - Session mismatch
+   * - ``rw.error.csrf``
+     - Invalid CSRF token
+   * - ``rw.event.sign_in``
+     - Please sign in to continue
+   * - ``rw.event.too_large``
+     - Event payload too large
+   * - ``rw.event.too_many``
+     - Too many events
+   * - ``rw.event.stale_handler``
+     - This part of the page changed; it has been refreshed
+   * - ``rw.event.changed_elsewhere``
+     - This page changed in another request; reload it before continuing
+   * - ``rw.event.changed_on_server``
+     - This page changed on another server; reload it before continuing
+   * - ``rw.event.restarting``
+     - The server is restarting
+   * - ``rw.rate_limit.retry``
+     - Too many requests; try again in {count} s
+   * - ``rw.bot.failed``
+     - Something went wrong; please try again
+   * - ``rw.bot.form_expired``
+     - This form is too old; reload the page and try again
+   * - ``rw.bot.honeypot_label``
+     - Leave this empty
+   * - ``rw.captcha.required``
+     - Please confirm you are not a robot
+   * - ``rw.captcha.unavailable``
+     - The check could not be completed; please try again
+   * - ``rw.signin.unknown_provider``
+     - Unknown sign-in provider
+   * - ``rw.signin.failed``
+     - Could not sign in with {provider}; please try again
+   * - ``rw.signin.invalid_link``
+     - This sign-in link is not valid; please start again
+   * - ``rw.signin.cancelled``
+     - Sign-in was cancelled
+   * - ``rw.signin.not_allowed``
+     - This account cannot sign in here
+   * - ``rw.checkout.invalid``
+     - This checkout link is not valid or has expired
+   * - ``rw.checkout.other_visitor``
+     - This checkout link was made for another visitor
+   * - ``rw.checkout.unavailable``
+     - Checkout is not available right now; please try again
+   * - ``rw.socket.rate_limited``
+     - Too many messages
+   * - ``rw.socket.too_large``
+     - Message too large
+   * - ``rw.socket.invalid``
+     - Invalid message
+   * - ``rw.dialog.close``
+     - Close
+   * - ``rw.toast.dismiss``
+     - Dismiss
+   * - ``rw.suspense.failed``
+     - Could not load this section.
+   * - ``rw.browser.bad_response``
+     - Unexpected response
+   * - ``rw.browser.offline``
+     - Could not reach the server
+
+What is translated, and where
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* **Pages.** The 404 page, the sign-in and rate-limit pages, the sign-in and checkout error pages and the
+  plain-text 500 answer use the visitor's language (the one ``ctx.locale`` names), and so does
+  ``<html lang>`` on them.
+* **Events.** The errors that come back to the browser (``error.message`` of an event's answer and the
+  summary of a form that failed validation) are translated. So are the errors of ``@remote`` services,
+  WebSocket classes and the notices of an expired or changed page.
+* **Components.** ``Modal``'s close button, ``Toast``'s dismiss button, ``ModelForm``'s default submit label, the
+  failed state of ``Suspense`` and the hidden label of ``HumanCheck`` are translated when the component is built
+  while a page renders, which is where components are normally built. One built outside a render
+  (in a module-level constant, say) is English.
+* **The browser runtime.** The runtime never writes text into the page itself. The two sentences it
+  produces travel in ``rw-manifest`` as ``msg`` when your catalog translates ``rw.browser.bad_response`` or
+  ``rw.browser.offline``: the first is the ``message`` of the ``rw:error`` event for a reply that was not
+  JSON, and the second is the ``message`` of the ``rw:offline`` event, which fires when a request could not
+  reach the server. Show them from your own listeners if you want visitors to see them.
+
+What stays English
+~~~~~~~~~~~~~~~~~~
+
+* Anything meant for developers: exceptions, log lines, ``--dev`` pages and overlays, warnings in the
+  browser console (``debug``), and the replies to malformed or forged requests (a malformed event, a missing CSRF
+  header for a ``@remote`` call, a body that is too large for the server's limit).
+* Text you wrote. ``raise NotFound("No such user")``, ``FieldError("email", "Taken")`` and ``Toast("Saved")`` show what you
+  wrote. Only the *default* message of ``NotFound()``, ``Forbidden()`` and the like is a framework message.
+* Other HTTP errors that Starlette answers with its own phrase (405, for example), and the JSON of FastAPI's own
+  422 for routes you wrote on ``app.fastapi``.
+* The emails of :class:`~rational.accounts.Accounts`. They are written when no request is at hand,
+  so they cannot know a language: translate them by overriding their ``*_message`` methods. Its error "Use at
+  least N characters" is a message in the table.
+
+Pydantic's validation messages
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+When a form handler is annotated with a Pydantic model and validation fails, each field's message has
+the key ``rw.pydantic.<error type>``, where the type is Pydantic's name for what went wrong
+(``string_too_short``, ``greater_than_equal``, ``int_parsing``, ``missing``...; see Pydantic's list of
+error types). The parameters are the error's context, which holds the constraint's values: ``min_length``,
+``max_length``, ``ge``, ``le``, ``expected`` and so on. The input is never passed on. For the four length errors
+(``string_too_short``, ``string_too_long``, ``too_short``, ``too_long``) ``count`` is the limit too, so
+plural forms work:
+
+.. code-block:: python
+
+    "pt": {
+        "rw.pydantic.string_too_short.one": "Use pelo menos {min_length} caractere",
+        "rw.pydantic.string_too_short.other": "Use pelo menos {min_length} caracteres",
+        "rw.pydantic.missing": "Campo obrigatório",
+    }
+
+Without a translation the field shows Pydantic's own English text. Those texts, and so the exact list of
+types, depend on the Pydantic version you run, which is why they are not in the table above. A message from your
+own validators (``raise ValueError("Pick another name")``) is your text and is not translated; a custom error type
+made with ``PydanticCustomError("too_old", "Too old")`` is keyed ``rw.pydantic.too_old``.
+Only forms checked by a handler's annotation are covered, not Pydantic errors that you catch and show yourself.

@@ -93,6 +93,14 @@ class I18n:
 
     def translate(self, locale: str, key: str, **params: Any) -> str:
         """The message for ``key`` in ``locale`` (falling back to the default, then to the key)."""
+        found = self.lookup(locale, key, params)
+        return key if found is None else found
+
+    def lookup(self, locale: str, key: str, params: Mapping[str, Any]) -> str | None:
+        """Like :meth:`translate`, but ``None`` when no catalog (``locale``'s, its language's, the default) has ``key``.
+
+        The framework's own messages use it: a key the app did not translate keeps its English text.
+        """
         for tag in dict.fromkeys((locale, locale.split("-")[0], self.default)):
             catalog = self.catalogs.get(tag)
             if catalog is None:
@@ -107,4 +115,4 @@ class I18n:
                     return template.format_map(_Missing(params))
                 except (ValueError, IndexError, AttributeError):
                     return template
-        return key
+        return None

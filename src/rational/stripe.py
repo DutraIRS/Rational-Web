@@ -51,6 +51,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from . import _http
 from .concurrency import maybe_await
+from .messages import Message
 from .security import InvalidToken, Signer, same_text
 
 if TYPE_CHECKING:
@@ -168,18 +169,18 @@ class Stripe:
             signed = self._signer.unsign(str(request.query_params.get("c", "")), max_age=self.link_ttl)
             params, bound = dict(signed["p"]), signed["s"]
         except (InvalidToken, TypeError, ValueError, KeyError):
-            return error_page(self.app, request, 404, "This checkout link is not valid or has expired")
+            return error_page(self.app, request, 404, Message("rw.checkout.invalid"))
         if bound is not None:
             visitor = await self.app.load_session(request)
             if visitor is None or not same_text(_session_tag(visitor.id), str(bound)):
-                return error_page(self.app, request, 403, "This checkout link was made for another visitor")
+                return error_page(self.app, request, 403, Message("rw.checkout.other_visitor"))
         origin = str(request.base_url).rstrip("/") if self.app.debug else ""
         try:
             session = await self.checkout(**self._absolute(params, origin))
             return RedirectResponse(str(session["url"]), status_code=303)
         except (StripeError, KeyError, TypeError, ValueError):
             log.exception("could not create a Stripe Checkout Session")
-            return error_page(self.app, request, 502, "Checkout is not available right now; please try again")
+            return error_page(self.app, request, 502, Message("rw.checkout.unavailable"))
 
     async def _webhook(self, request: Request) -> Response:
         payload = await request.body()

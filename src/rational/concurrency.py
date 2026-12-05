@@ -24,6 +24,7 @@ import anyio.to_thread
 
 from . import markers
 from .errors import RationalError
+from .messages import Message
 
 F = TypeVar("F", bound=Callable[..., Any])
 
@@ -137,7 +138,7 @@ class HandlerTimeout(RationalError):  # noqa: N818 - public name mirrors NotFoun
     code = "timeout"
 
     def default_message(self) -> str:
-        return "The request took too long"
+        return Message("rw.error.timeout")
 
 
 def timeout(seconds: float | None) -> Callable[[F], F]:

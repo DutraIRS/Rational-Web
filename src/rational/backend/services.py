@@ -20,6 +20,7 @@ from pydantic import create_model
 from .. import markers
 from ..errors import RationalError, Unauthorized
 from ..http import CSRF_HEADER, csrf_ok, json_error
+from ..messages import Message
 from ..typehints import annotations_of
 
 if TYPE_CHECKING:
@@ -116,7 +117,7 @@ async def call_remote(
     return await app.invoke(getattr(service(ctx), name), kwargs=kwargs)
 
 
-def _refuse_cross_site(request: Request, session: Session | None) -> Response | None:
+def _refuse_cross_site(request: Request, session: Session | None, context: Context) -> Response | None:
     """An error if another site's page could have sent this call with the visitor's cookies.
 
     With a framework session the CSRF token must match. Without one, a call that carries cookies (the
@@ -127,7 +128,7 @@ def _refuse_cross_site(request: Request, session: Session | None) -> Response | 
     """
     if session is not None:
         if not csrf_ok(request, session):
-            return json_error(403, "csrf", "Invalid CSRF token")
+            return json_error(403, "csrf", Message("rw.error.csrf"), context=context)
     elif request.cookies and CSRF_HEADER not in request.headers and "authorization" not in request.headers:
         return json_error(403, "csrf", "Missing CSRF header")
     has_body = request.headers.get("content-length", "0") != "0" or "transfer-encoding" in request.headers
@@ -167,7 +168,7 @@ def _add_route(app: App, cls: type[Service], name: str, fn: Callable[..., Any], 
         request: Request = kwargs.pop("request")
         response: Response = kwargs.pop("response")
         ctx = await app.context_for(request)
-        refusal = _refuse_cross_site(request, ctx.peek_session()) if spec.method != "GET" else None
+        refusal = _refuse_cross_site(request, ctx.peek_session(), ctx) if spec.method != "GET" else None
         if refusal is not None:
             await app.finish(request, refusal, ctx)
             return refusal
@@ -178,7 +179,9 @@ def _add_route(app: App, cls: type[Service], name: str, fn: Callable[..., Any], 
             try:
                 result = await call_remote(app, ctx, cls, name, fn, kwargs)
             except RationalError as e:
-                error_response = json_error(e.status, e.code, e.message, details=e.details, headers=e.headers)
+                error_response = json_error(
+                    e.status, e.code, e.message, details=e.details, headers=e.headers, context=ctx
+                )
                 await app.finish(request, error_response, ctx)
                 return error_response
             except Exception as e:  # noqa: BLE001 - a 500, and the error hooks hear of it
@@ -186,7 +189,7 @@ def _add_route(app: App, cls: type[Service], name: str, fn: Callable[..., Any], 
                 await app.report_error(
                     e, "remote", message, request=request, context=ctx, service=cls.__name__, method=name
                 )
-                error_response = json_error(500, "internal", "Something went wrong")
+                error_response = json_error(500, "internal", Message("rw.error.internal"), context=ctx)
                 await app.finish(request, error_response, ctx)
                 return error_response
             await app.finish(request, response, ctx)

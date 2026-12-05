@@ -42,6 +42,7 @@ from .concurrency import cancel_and_wait
 from .errors import RationalError
 from .http import same_origin
 from .limits import TokenBucket
+from .messages import Message
 from .typehints import annotations_of
 from .wire import POLICY_VIOLATION, SERVER_ERROR, TRY_AGAIN_LATER
 
@@ -230,6 +231,10 @@ def _message_adapter(cls: type[Socket]) -> TypeAdapter[Any]:
     return TypeAdapter(types[message[0]] if message else Any)
 
 
+def _refusal(socket: Socket, code: str, message: Message) -> dict[str, Any]:
+    return {"error": socket.context.localize({"code": code, "message": message})}
+
+
 async def _messages(socket: Socket, adapter: TypeAdapter[Any]) -> None:
     """Receive until the client leaves or, for ``auth = "required"``, stops being signed in."""
     cls, websocket = type(socket), socket.websocket
@@ -239,11 +244,11 @@ async def _messages(socket: Socket, adapter: TypeAdapter[Any]) -> None:
         if frame["type"] == "websocket.disconnect":
             return
         if not messages.take(cls.burst, cls.rate):
-            await socket.send({"error": {"code": "rate_limited", "message": "Too many messages"}})
+            await socket.send(_refusal(socket, "rate_limited", Message("rw.socket.rate_limited")))
             continue
         text = frame.get("text")
         if text is not None and len(text.encode()) > cls.max_message_bytes:
-            await socket.send({"error": {"code": "too_large", "message": "Message too large"}})
+            await socket.send(_refusal(socket, "too_large", Message("rw.socket.too_large")))
             continue
         if cls.auth == "required" and not await socket._signed_in():
             await socket._close(POLICY_VIOLATION)
@@ -251,12 +256,12 @@ async def _messages(socket: Socket, adapter: TypeAdapter[Any]) -> None:
         try:
             message = adapter.validate_python(json.loads(text if text is not None else "invalid"))
         except (ValueError, ValidationError):  # binary frames too: messages are JSON text
-            await socket.send({"error": {"code": "bad_message", "message": "Invalid message"}})
+            await socket.send(_refusal(socket, "bad_message", Message("rw.socket.invalid")))
             continue
         try:
             await socket.receive(message)
         except RationalError as e:
-            await socket.send({"error": e.to_json()})
+            await socket.send(socket.context.localize({"error": e.to_json()}))
 
 
 async def _serve(app: App, socket: Socket, adapter: TypeAdapter[Any]) -> None:

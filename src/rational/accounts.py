@@ -44,6 +44,7 @@ from .components.basic import ButtonLink, Heading, Text
 from .components.layout import Column
 from .errors import FieldError
 from .jobs import MemoryJobStore, RedisJobStore
+from .messages import Message
 from .security import InvalidToken, Signer, ahash_password
 from .stores import KeyValueStore, MemorySessionDriver, PersistentSessionStore, claim_once
 
@@ -164,7 +165,7 @@ class Accounts(ABC):
     async def reset(self, token: str, password: str) -> Any:
         """Set a new password from a reset link and return the user. Raises ``InvalidToken`` or ``FieldError``."""
         if len(password) < self.min_password_length:
-            raise FieldError("password", f"Use at least {self.min_password_length} characters")
+            raise FieldError("password", Message("rw.accounts.password_too_short", count=self.min_password_length))
         user = await self._check("reset", token, self.reset_ttl, self.password_of)
         await self.save_password(user, await ahash_password(password))
         return user

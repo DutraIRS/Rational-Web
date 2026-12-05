@@ -23,15 +23,16 @@ from pydantic import BaseModel, ValidationError
 from starlette.requests import HTTPConnection
 
 from . import dev
+from .context import Context
 from .errors import InvalidInput, RationalError, Redirect
 from .http import csrf_ok, declared_length, json_error, same_origin
+from .messages import Message
 from .metrics import refused
 from .runtime import PageRuntime, StaleHandlerError
 from .wire import POLICY_VIOLATION, PROTOCOL_VERSION, SERVICE_RESTART, STREAM_KEEPALIVE_SECONDS, TRY_AGAIN_LATER
 
 if TYPE_CHECKING:
     from .app import App
-    from .context import Context
     from .push import Queue
     from .session import Session
 
@@ -53,15 +54,15 @@ class Refusal:
     message: str
     close_code: int = POLICY_VIOLATION
 
-    def response(self) -> JSONResponse:
-        return _error(self.status, self.code, self.message)
+    def response(self, context: Context) -> JSONResponse:
+        return _error(self.status, self.code, self.message, context)
 
 
-def _error(status: int, code: str, message: str) -> JSONResponse:
-    return json_error(status, code, message, v=PROTOCOL_VERSION)
+def _error(status: int, code: str, message: str, context: Context) -> JSONResponse:
+    return json_error(status, code, message, context=context, v=PROTOCOL_VERSION)
 
 
-def _stale(runtime: PageRuntime, message: str) -> JSONResponse:
+def _stale(runtime: PageRuntime, message: str, context: Context) -> JSONResponse:
     """409: the browser's view of the page is out of date; it reloads."""
     return JSONResponse(
         {
@@ -70,7 +71,7 @@ def _stale(runtime: PageRuntime, message: str) -> JSONResponse:
             "patches": [],
             "css": [],
             "actions": [{"op": "reload"}],
-            "error": {"code": "stale_revision", "message": message},
+            "error": context.localize({"code": "stale_revision", "message": message}),
         },
         status_code=409,
         headers={"Cache-Control": "no-store"},
@@ -90,10 +91,10 @@ async def _page_and_session(
     else:
         runtime = app.pages.get(page_id)
     if runtime is None:
-        return Refusal(410, "expired", "This page expired")
+        return Refusal(410, "expired", Message("rw.event.expired"))
     session = await app.load_session(conn)
     if session is None or session is not runtime.session:
-        return Refusal(403, "session", "Session mismatch")
+        return Refusal(403, "session", Message("rw.event.session_mismatch"))
     return runtime, session
 
 
@@ -106,15 +107,15 @@ async def _failure(
         return None, 200
     if isinstance(exc, StaleHandlerError):
         runtime.resend()  # unknown handler: the browser is out of sync, so it gets the whole page
-        return exc.to_json(), 200
+        return ctx.localize(exc.to_json()), 200
     if isinstance(exc, InvalidInput):
-        return exc.to_json(), 200  # an expected outcome of user input, not a failed request
+        return ctx.localize(exc.to_json()), 200  # an expected outcome of user input, not a failed request
     if isinstance(exc, RationalError):
-        return exc.to_json(), exc.status
+        return ctx.localize(exc.to_json()), exc.status
     await app.report_error(
         exc, "event", f"error in event handler {handler}", request=request, context=ctx, handler=handler
     )
-    error: dict[str, Any] = {"code": "internal", "message": "Something went wrong"}
+    error: dict[str, Any] = ctx.localize({"code": "internal", "message": Message("rw.error.internal")})
     if app.debug:
         error.update(message=f"{type(exc).__name__}: {exc}", debug=dev.describe(exc))
     return error, 500
@@ -130,10 +131,10 @@ async def handle_event(app: App, request: Request) -> Response:
     runtime, session = admitted
     ctx = await app.context_for(request, session)
     if runtime.requires_user and ctx.user is None:
-        return _stale(runtime, "Please sign in to continue")  # the reload leads to the login page
+        return _stale(runtime, Message("rw.event.sign_in"), ctx)  # the reload leads to the login page
     async with app.session_lock(ctx), runtime.lock:
         if event.rev != runtime.revision:
-            return _stale(runtime, "This page changed in another request; reload it before continuing")
+            return _stale(runtime, Message("rw.event.changed_elsewhere"), ctx)
         runtime.context = ctx
         try:
             return await _handle(app, runtime, event, request, ctx)
@@ -162,13 +163,13 @@ async def _read_event(app: App, request: Request) -> EventRequest | Response:
     """The event in the request body, or the error that answers a body that is not one."""
     limit = app.limits.max_event_bytes
     if declared_length(request) > limit or len(body := await request.body()) > limit:
-        return _error(413, "too_large", "Event payload too large")
+        return _error(413, "too_large", Message("rw.event.too_large"), Context(app, request))
     try:
         event = EventRequest.model_validate(json.loads(body))
     except (ValueError, ValidationError):
-        return _error(400, "bad_request", "Malformed event")
+        return _error(400, "bad_request", "Malformed event", Context(app, request))
     if event.v != PROTOCOL_VERSION:
-        return _error(410, "version", "The page is out of date")
+        return _error(410, "version", Message("rw.event.out_of_date"), Context(app, request))
     return event
 
 
@@ -176,13 +177,13 @@ async def _admit(app: App, request: Request, event: EventRequest) -> tuple[PageR
     """The page and session an event may act on: the page's own session, with its CSRF token, within its rate."""
     found = await _page_and_session(app, request, event.page, rev=event.rev)
     if isinstance(found, Refusal):
-        return found.response()
+        return found.response(Context(app, request))
     runtime, session = found
     if not csrf_ok(request, session):
-        return _error(403, "csrf", "Invalid CSRF token")
+        return _error(403, "csrf", Message("rw.error.csrf"), Context(app, request))
     if not session.allow_event(app.limits.event_burst, app.limits.event_rate):
         refused(app, "events")
-        return _error(429, "rate_limited", "Too many events")
+        return _error(429, "rate_limited", Message("rw.event.too_many"), Context(app, request))
     app.pages.promote(runtime)  # the browser kept the cookie: no longer a first-time visitor's page
     return runtime, session
 
@@ -229,7 +230,7 @@ async def _reply(
     runtime.revision += 1
     runtime.seq += 1
     if app.resume is not None and not await app.resume.advance(runtime, expect_revision=stored_revision):
-        return _stale(runtime, "This page changed on another server; reload it before continuing")
+        return _stale(runtime, Message("rw.event.changed_on_server"), ctx)
     payload = {**runtime.batch(patches), "rev": runtime.revision}
     if error is not None:
         payload["error"] = error
@@ -245,12 +246,12 @@ async def _admit_stream(app: App, conn: HTTPConnection) -> PageRuntime | Refusal
         return found
     runtime, session = found
     if runtime.requires_user and (await app.context_for(conn, session)).user is None:
-        return Refusal(403, "session", "Please sign in to continue")
+        return Refusal(403, "session", Message("rw.event.sign_in"))
     app.pages.promote(runtime)  # the browser kept the session cookie, as with an event
     if app.resume is not None:
         await app.resume.keep(runtime)
     if app.stopping:  # the browser tries again a little later, and reaches the next process
-        return Refusal(503, "stopping", "The server is restarting", SERVICE_RESTART)
+        return Refusal(503, "stopping", Message("rw.event.restarting"), SERVICE_RESTART)
     return runtime
 
 
@@ -258,10 +259,10 @@ async def handle_stream(app: App, request: Request) -> Response:
     """``GET /_rational/stream?page=ID``: server-sent events carrying patches pushed by background tasks."""
     runtime = await _admit_stream(app, request)
     if isinstance(runtime, Refusal):
-        return runtime.response()
+        return runtime.response(Context(app, request))
     queue = runtime.push.subscribe()
     if queue is None:
-        return _error(429, "too_many_streams", "Too many open streams for this page")
+        return _error(429, "too_many_streams", "Too many open streams for this page", Context(app, request))
     return StreamingResponse(
         _server_sent_events(app, runtime, queue),
         media_type="text/event-stream",

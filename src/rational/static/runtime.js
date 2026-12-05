@@ -20,6 +20,10 @@
   const queue = [];
   const timers = new Map();
 
+  // The runtime's own notices: English here, the visitor's language when the page's manifest carries it
+  // (the app translated rw.browser.<name>).
+  const say = (name, english) => (M.msg && M.msg[name]) || english;
+
   // ---- event delegation ------------------------------------------------------------
   // Events that bubble are caught once, on the document. Focus is caught as focusin/focusout, which bubble.
   const DOM_EVENTS = {
@@ -380,7 +384,7 @@
       });
       if (mine !== epoch) return;  // we navigated away while this was in flight
       if (res.status === 410) { location.reload(); return; }
-      const data = await res.json().catch(() => ({ error: { code: "bad_response", message: "Unexpected response" } }));
+      const data = await res.json().catch(() => ({ error: { code: "bad_response", message: say("bad_response", "Unexpected response") } }));
       if (mine !== epoch) return;
       const refused = data.error?.code;  // the event did not run (a handler's own 403 has other codes)
       if (res.status === 403 && (refused === "session" || refused === "csrf")) {
@@ -402,7 +406,7 @@
     } catch (err) {
       while (held.length) apply(held.shift());
       rollback(item, null);
-      emit(document, "rw:offline", { error: String(err) });
+      emit(document, "rw:offline", { error: String(err), message: say("offline", "Could not reach the server") });
       if (M.debug) console.error("[rational]", err);
     } finally {
       if (el) el.removeAttribute("aria-busy");

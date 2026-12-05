@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
 from ._tracking import track_read
 from .i18n import LANG_COOKIE
+from .messages import localize
 from .session import USER_KEY
 
 _UNRESOLVED: Any = object()
@@ -110,8 +111,9 @@ class Context:
             elif app.i18n is None:
                 self._locale = app.lang
             else:
-                headers = self.request.headers if self.request is not None else {}
-                cookies = self.request.cookies if self.request is not None else {}
+                conn = self.request if self.request is not None else self.websocket  # a Socket has no request
+                headers = conn.headers if conn is not None else {}
+                cookies = conn.cookies if conn is not None else {}
                 self._locale = app.i18n.negotiate(cookies.get(LANG_COOKIE), headers.get("accept-language"))
         return self._locale
 
@@ -120,6 +122,10 @@ class Context:
         if self.app is None or self.app.i18n is None:
             return key
         return self.app.i18n.translate(self.locale, key, **params)
+
+    def localize(self, value: Any) -> Any:
+        """``value`` with the framework's :class:`~rational.messages.Message` texts in this request's locale."""
+        return localize(value, self)
 
     @property
     def user(self) -> Any:

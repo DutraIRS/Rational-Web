@@ -8,6 +8,7 @@ from typing import Any, ClassVar
 
 from ..component import Component
 from ..concurrency import maybe_await
+from ..messages import render_text
 from ..rendering import h
 from ..state import State
 from ..styling import Style
@@ -63,5 +64,7 @@ class Suspense(Component):
         if self.phase == "ready":
             return h("div", self.content, data_rw_suspense="ready")
         if self.phase == "failed":
-            return h("div", self.error or Text("Could not load this section."), role="alert", data_rw_suspense="failed")
+            return h(
+                "div", self.error or Text(render_text("rw.suspense.failed")), role="alert", data_rw_suspense="failed"
+            )
         return h("div", self.fallback, aria_busy="true", data_rw_suspense="loading")

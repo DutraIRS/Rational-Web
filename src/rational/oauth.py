@@ -47,6 +47,7 @@ from . import _http
 from .concurrency import maybe_await
 from .errors import RationalError
 from .http import base_path, local_path
+from .messages import Message
 from .security import InvalidToken, b64url_decode, b64url_encode, same_text
 
 if TYPE_CHECKING:
@@ -330,11 +331,11 @@ class OAuth:
     async def _login(self, request: Request, provider: str) -> Response:
         chosen = self.providers.get(provider)
         if chosen is None:
-            return self._fail(request, 404, "Unknown sign-in provider")
+            return self._fail(request, 404, Message("rw.signin.unknown_provider"))
         try:
             await chosen.endpoints()
         except (_http.HTTPError, KeyError, TypeError, ValueError):  # ValueError: another issuer answered
-            return self._fail(request, 502, f"Could not sign in with {provider}; please try again")
+            return self._fail(request, 502, Message("rw.signin.failed", provider=provider))
         verifier = secrets.token_urlsafe(48)
         flow = {
             "provider": provider,
@@ -390,25 +391,25 @@ class OAuth:
     async def _complete(self, request: Request, provider: str, ctx: Context, flow: Any) -> Response:
         chosen = self.providers.get(provider)
         if request.method == "POST" and (chosen is None or chosen.response_mode != "form_post"):
-            return self._fail(request, 405, "This sign-in link is not valid; please start again")
+            return self._fail(request, 405, Message("rw.signin.invalid_link"))
         query = await _provider_answer(request)  # Apple answers with a form post, the others with a redirect
         if chosen is None or not isinstance(flow, dict) or flow.get("provider") != provider:
-            return self._fail(request, 400, "This sign-in link is not valid; please start again")
+            return self._fail(request, 400, Message("rw.signin.invalid_link"))
         if not same_text(str(query.get("state", "")), str(flow["state"])):
-            return self._fail(request, 400, "This sign-in link is not valid; please start again")
+            return self._fail(request, 400, Message("rw.signin.invalid_link"))
         if "error" in query or "code" not in query:
-            return self._fail(request, 400, "Sign-in was cancelled")
+            return self._fail(request, 400, Message("rw.signin.cancelled"))
         try:
             form_user = query.get("user") if request.method == "POST" else None  # Apple: the name, first time only
             person = await self._person(chosen, provider, query, flow, form_user)
         except (_http.HTTPError, KeyError, TypeError, ValueError, AttributeError):  # a service's unexpected answer
-            return self._fail(request, 502, f"Could not sign in with {provider}; please try again")
+            return self._fail(request, 502, Message("rw.signin.failed", provider=provider))
         try:
             principal = await maybe_await(self.on_login(ctx, person))
         except RationalError as e:
             return self._fail(request, e.status, e.message)
         if principal is None:
-            return self._fail(request, 403, "This account cannot sign in here")
+            return self._fail(request, 403, Message("rw.signin.not_allowed"))
         ctx.session.login(principal)
         return RedirectResponse(base_path(request) + flow["next"], status_code=303)
 

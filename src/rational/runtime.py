@@ -28,6 +28,7 @@ from .diff import diff
 from .errors import RationalError
 from .events import ops_json, throttle_ms
 from .limits import client_network
+from .messages import Message
 from .push import Batch, PushChannel
 from .rendering.builder import h, normalize_children
 from .rendering.html import to_html
@@ -52,7 +53,7 @@ class StaleHandlerError(RationalError):
     code = "stale"
 
     def default_message(self) -> str:
-        return "This part of the page changed; it has been refreshed"
+        return Message("rw.event.stale_handler")
 
 
 class PageRuntime:
