@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from fastapi import Request
 
+    from .context import Context
+
 
 @dataclass(frozen=True)
 class ErrorInfo:
@@ -23,7 +25,7 @@ class ErrorInfo:
     exc: BaseException
     kind: str
     request: Request | None = None
-    context: Any = None
+    context: Context | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
 

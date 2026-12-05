@@ -9,6 +9,7 @@ import builtins
 import inspect
 import json
 
+from ... import markers
 from ...component import Component
 from ...events import ClientOp, ops_json
 from .base import js_name, module_key
@@ -158,8 +159,8 @@ class Calls(FunctionCore):
         if not node.args:
             raise self.error(node, "self.remote() takes the service method first: self.remote(Service.method, ...)")
         method = self.lookup(node.args[0])
-        spec = getattr(method, "__rw_remote__", None)
-        service = getattr(method, "__rw_service__", None)
+        spec = getattr(method, markers.REMOTE, None)
+        service = getattr(method, markers.SERVICE, None)
         if spec is None or service is None:
             raise self.error(node, f"{ast.unparse(node.args[0])} is not a @remote method of a registered service")
         from ...backend.services import service_slug

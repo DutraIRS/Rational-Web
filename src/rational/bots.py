@@ -25,7 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
-from . import _http
+from . import _http, markers
 from .component import Component
 from .errors import FieldError, InvalidInput, RationalError
 from .rendering.builder import h
@@ -93,7 +93,7 @@ def limit(rate: str, *, per: Literal["ip", "user", "session"] = "ip") -> Callabl
     spec = parse_rate(rate, per)
 
     def decorator(target: T) -> T:
-        target.__rw_limit__ = spec  # type: ignore[attr-defined]
+        setattr(target, markers.LIMIT, spec)
         return target
 
     return decorator
@@ -109,7 +109,7 @@ class Limiter:
 
     async def check(self, target: Any, context: Context) -> None:
         """Count one call to ``target`` if it has a ``@limit``; raise ``TooManyRequests`` past it."""
-        spec: Limit | None = getattr(target, "__rw_limit__", None)
+        spec: Limit | None = getattr(target, markers.LIMIT, None)
         if spec is not None:
             await self.hit(getattr(target, "__qualname__", type(target).__name__), spec, context)
 
@@ -147,7 +147,7 @@ def _client(context: Context, per: str) -> str:
 
 def human(handler: T) -> T:
     """Require a form submit to pass the bot checks of :class:`HumanCheck` before ``handler`` runs."""
-    handler.__rw_human__ = True  # type: ignore[attr-defined]
+    setattr(handler, markers.HUMAN, True)
     return handler
 
 
@@ -192,7 +192,7 @@ async def check_submit(handler: Any, context: Context, form: dict[str, Any], pag
     app = context.require_app("@human")
     trap, started = form.pop(HONEYPOT, None), form.pop(STARTED, None)
     token = form.pop(app.captcha.field, None) if app.captcha is not None else None
-    if not getattr(handler, "__rw_human__", False):
+    if not getattr(handler, markers.HUMAN, False):
         return
     if trap:
         raise NotHuman()

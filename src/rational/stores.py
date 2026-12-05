@@ -19,12 +19,15 @@ import logging
 import math
 import time
 from collections.abc import Callable
-from typing import Any, NamedTuple, Protocol
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
 from .limits import NEW_VISITOR_TTL
 from .redisclient import RedisBacked
 from .session import Session, SessionStore, hashed_id
 from .state import json_plain, values_equal
+
+if TYPE_CHECKING:
+    from .backend.database import Database
 
 log = logging.getLogger("rational.session")
 
@@ -173,7 +176,7 @@ class SQLSessionDriver:
     is a single guarded ``UPDATE``, so it holds across every worker and server.
     """
 
-    def __init__(self, database: Any, *, table: str = "rational_sessions") -> None:
+    def __init__(self, database: str | Database, *, table: str = "rational_sessions") -> None:
         try:
             from sqlalchemy import Column, Float, LargeBinary, MetaData, String, Table
         except ImportError as e:

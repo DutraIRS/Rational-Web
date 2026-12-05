@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar
 from fastapi import Request, Response
 from pydantic import create_model
 
+from .. import markers
 from ..errors import RationalError, Unauthorized
 from ..http import CSRF_HEADER, csrf_ok, json_error
 from ..typehints import annotations_of
@@ -73,7 +74,7 @@ def remote(
     """
 
     def decorate(f: F) -> F:
-        f.__rw_remote__ = RemoteSpec(method.upper(), auth, path)  # type: ignore[attr-defined]
+        setattr(f, markers.REMOTE, RemoteSpec(method.upper(), auth, path))
         return f
 
     return decorate(fn) if fn is not None else decorate
@@ -96,9 +97,9 @@ def register_service(app: App, cls: type) -> None:
         tags.append({"name": tag, "description": inspect.getdoc(cls) or ""})
         app.fastapi.openapi_tags = tags
     for name, fn in inspect.getmembers(cls, predicate=inspect.isfunction):
-        spec: RemoteSpec | None = getattr(fn, "__rw_remote__", None)
+        spec: RemoteSpec | None = getattr(fn, markers.REMOTE, None)
         if spec is not None:
-            fn.__rw_service__ = cls  # type: ignore[attr-defined]  # ClientComponent.remote(Service.method) finds its route
+            setattr(fn, markers.SERVICE, cls)  # ClientComponent.remote(Service.method) finds its route
             _add_route(app, cls, name, fn, spec)
 
 
@@ -108,7 +109,7 @@ async def call_remote(
     """Run the ``@remote`` method ``name`` of ``service`` for ``ctx``: its sign-in check, its ``@limit``
     budget and the app's handler policy. The HTTP endpoint and :meth:`ClientComponent.remote` both use it.
     """
-    spec: RemoteSpec = getattr(fn, "__rw_remote__")  # noqa: B009 - a marker set by @remote
+    spec: RemoteSpec = getattr(fn, markers.REMOTE)
     if spec.auth == "required" and ctx.user is None:
         raise Unauthorized()
     await app.limiter.check(fn, ctx)

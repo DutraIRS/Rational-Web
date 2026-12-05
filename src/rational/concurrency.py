@@ -22,6 +22,7 @@ from typing import Any, Literal, TypeVar, overload
 
 import anyio.to_thread
 
+from . import markers
 from .errors import RationalError
 
 F = TypeVar("F", bound=Callable[..., Any])
@@ -29,9 +30,6 @@ F = TypeVar("F", bound=Callable[..., Any])
 log = logging.getLogger("rational")
 
 SyncHandlers = Literal["loop", "thread"]
-
-_TIMEOUT_ATTR = "__rational_timeout__"
-_THREAD_ATTR = "__rational_threaded__"
 
 
 async def maybe_await(value: Any) -> Any:
@@ -152,7 +150,7 @@ def timeout(seconds: float | None) -> Callable[[F], F]:
         raise ValueError("timeout must be a positive number of seconds or None")
 
     def decorator(fn: F) -> F:
-        setattr(fn, _TIMEOUT_ATTR, seconds)
+        setattr(fn, markers.TIMEOUT, seconds)
         return fn
 
     return decorator
@@ -170,7 +168,7 @@ def threaded(fn: F | None = None, *, enabled: bool = True) -> F | Callable[[F], 
     """
 
     def decorator(target: F) -> F:
-        setattr(target, _THREAD_ATTR, enabled)
+        setattr(target, markers.THREADED, enabled)
         return target
 
     return decorator(fn) if fn is not None else decorator
@@ -188,8 +186,8 @@ async def invoke(
 
     ``timeout`` and ``threads`` are the app defaults; the decorators above take precedence.
     """
-    limit = getattr(fn, _TIMEOUT_ATTR, timeout)
-    offload = getattr(fn, _THREAD_ATTR, threads)
+    limit = getattr(fn, markers.TIMEOUT, timeout)
+    offload = getattr(fn, markers.THREADED, threads)
     call = functools.partial(fn, *args, **(kwargs or {}))
 
     async def run() -> Any:

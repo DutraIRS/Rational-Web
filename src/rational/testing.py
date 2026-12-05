@@ -14,11 +14,14 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from html.parser import HTMLParser
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from starlette.testclient import TestClient as _StarletteClient
 
 from .rendering.html import VOID_TAGS
+
+if TYPE_CHECKING:
+    from .app import App
 
 
 class El:
@@ -231,7 +234,7 @@ class PageView:
 class TestClient:
     __test__ = False  # not a pytest test class
 
-    def __init__(self, app: Any) -> None:
+    def __init__(self, app: App) -> None:
         self.app = app
         self.http = _StarletteClient(app)
 

@@ -7,6 +7,7 @@ from typing import Any, ClassVar
 
 from fastapi.encoders import jsonable_encoder
 
+from .. import markers
 from ..component import Component
 from ..errors import RationalError, RemoteError
 from ..state import State
@@ -52,8 +53,8 @@ class ClientComponent(Component):
         budget as its HTTP endpoint. Either way the result is plain JSON data
         (dicts, lists, strings, numbers), and any failure is raised as :class:`~rational.RemoteError`.
         """
-        service = getattr(method, "__rw_service__", None)
-        if service is None or getattr(method, "__rw_remote__", None) is None:
+        service = getattr(method, markers.SERVICE, None)
+        if service is None or getattr(method, markers.REMOTE, None) is None:
             raise TypeError(
                 f"{getattr(method, '__qualname__', method)!r} is not a @remote method of a registered service"
             )
