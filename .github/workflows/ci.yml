@@ -38,7 +38,7 @@ jobs:
       - run: python -m pytest --ignore=tests/browser --cov
 
   servers:
-    # The Redis and SQL drivers, the Redis job store and the Redis bus against real servers, not fakes.
+    # The Redis and SQL drivers, the Redis job store and the Redis and PostgreSQL buses against real servers, not fakes.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
@@ -61,7 +61,82 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install -e ".[dev]" asyncpg
-      - run: python -m pytest tests/test_session_drivers.py tests/test_jobs.py tests/test_bus.py
+      - run: python -m pytest tests/test_session_drivers.py tests/test_jobs.py tests/test_bus.py tests/test_postgres_bus.py
+
+  workers:
+    # Three worker processes of one app on real Redis and PostgreSQL: a push, a session, a rate limit and
+    # a job each cross workers (tests/multiworker). Run twice, with the Redis bus and with the PostgreSQL bus.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      RATIONAL_TEST_WORKERS: "1"
+      RATIONAL_TEST_POSTGRES: postgresql+asyncpg://postgres:postgres@localhost:5432/postgres
+      RATIONAL_TEST_REDIS: redis://localhost:6379/0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -e ".[dev]"
+      - run: python -m pytest tests/multiworker -v
+
+  docker:
+    # The recipe of docs/running.rst ("Containers") on a project written by `rational new`, built and started.
+    # The one change: the wheel of this checkout is installed, not the release on PyPI.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install build
+      - run: python -m build --wheel
+      - run: python -m pip install dist/*.whl
+      - name: Write the project and the Dockerfile
+        run: |
+          rational new demo
+          mkdir demo/wheels
+          cp dist/*.whl demo/wheels/
+          (cd demo && ls wheels/*.whl > requirements.txt)
+          cat > demo/Dockerfile <<'EOF'
+          FROM python:3.13-slim
+          WORKDIR /srv
+          COPY requirements.txt .
+          COPY wheels wheels
+          RUN pip install --no-cache-dir -r requirements.txt
+          COPY . .
+          ENV RATIONAL_ENV=production
+          CMD ["python", "app.py", "--prod"]
+          EOF
+      - run: docker build --tag rational-demo demo
+      - name: Start it and ask for the home page
+        run: |
+          docker run --detach --name demo --publish 8000:8000 rational-demo
+          for attempt in $(seq 1 30); do
+            curl --fail --silent --output page.html http://127.0.0.1:8000/ && break
+            sleep 1
+          done
+          grep -F "Demo" page.html
+      - name: Stop it with SIGTERM
+        run: |
+          docker stop --time 20 demo
+          code=$(docker inspect demo --format '{{.State.ExitCode}}')
+          echo "exit code $code"
+          docker logs demo
+          test "$code" != 137  # 137: it did not stop in 20 seconds and was killed
+          docker logs demo 2>&1 | grep -F "Application shutdown complete"
 
   quality:
     runs-on: ubuntu-24.04
