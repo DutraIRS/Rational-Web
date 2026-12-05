@@ -27,6 +27,7 @@ from .concurrency import invoke, maybe_await
 from .diff import diff
 from .errors import RationalError
 from .events import ops_json, throttle_ms
+from .filetypes import UploadRule
 from .limits import client_network
 from .messages import Message
 from .push import Batch, PushChannel
@@ -74,6 +75,7 @@ class PageRuntime:
         self.resync = False  # the browser is out of sync: the next flush sends full morphs
         self.handlers: dict[str, tuple[Component, Callable[..., Any], str]] = {}
         self.component_handlers: dict[str, list[str]] = {}
+        self.upload_rules: dict[str, UploadRule] = {}  # by handler id: the file inputs this page rendered
         self.deps: dict[Cell, set[str]] = {}
         self.component_deps: dict[str, set[Cell]] = {}
         self.page_state: dict[str, Any] = {}
@@ -333,9 +335,12 @@ class PageRuntime:
             self.interactive = True  # the runtime script provides their keyboard support
         if not client:  # a client component's handlers are attached by the browser when it takes over
             for event, handler in node.events:
-                attrs.append((f"data-rw-on-{event}", self._register(frame, handler, event)))
+                hid = self._register(frame, handler, event)
+                attrs.append((f"data-rw-on-{event}", hid))
                 if (ms := throttle_ms(handler, event)) is not None:
                     attrs.append((f"data-rw-throttle-{event}", ms))
+                if event == "upload":
+                    self._allow_uploads(hid, node)
         for event, ops in node.client:
             payload = ops_json(ops)
             attrs.append((f"data-rw-js-{event}", payload))
@@ -356,6 +361,13 @@ class PageRuntime:
         self.component_handlers.setdefault(cid, []).append(hid)
         self.interactive = True
         return hid
+
+    def _allow_uploads(self, hid: str, node: Node) -> None:
+        """Remember what the file input that ``hid`` handles accepts: only these handlers take uploads."""
+        if self.context.app is not None and self.context.app.storage is None:
+            raise RuntimeError("a file input (FileInput) needs somewhere to keep files: App(storage=LocalStorage(...))")
+        rule = node.attr("data-rw-upload")
+        self.upload_rules[hid] = UploadRule.from_attr(rule) if isinstance(rule, str) else UploadRule()
 
     def track(self, cid: str | None, cell: Cell) -> None:
         if cid is None:
@@ -489,6 +501,7 @@ class PageRuntime:
     def _forget_render(self, cid: str) -> None:
         for hid in self.component_handlers.pop(cid, ()):
             self.handlers.pop(hid, None)
+            self.upload_rules.pop(hid, None)
         for cell in self.component_deps.pop(cid, ()):
             readers = self.deps.get(cell)
             if readers is not None:
@@ -544,15 +557,19 @@ class PageRuntime:
 
     # -- events ------------------------------------------------------------------------------
 
-    async def dispatch(self, handler_id: str, payload: dict[str, Any]) -> None:
-        """Run the handler registered as ``handler_id`` with the event's ``payload``, under the app's limits."""
+    async def dispatch(self, handler_id: str, payload: dict[str, Any], *, limited: bool = False) -> None:
+        """Run the handler registered as ``handler_id`` with the event's ``payload``, under the app's limits.
+
+        ``limited``: the handler's ``@limit`` was counted already (an upload is, before its body is read).
+        """
         entry = self.handlers.get(handler_id)
         if entry is None:
             raise StaleHandlerError
         _component, handler, event = entry
         app = self.context.app
         if app is not None:
-            await app.limiter.check(handler, self.context)
+            if not limited:
+                await app.limiter.check(handler, self.context)
             if event == "submit" and isinstance(payload.get("form"), dict):
                 payload = {**payload, "form": dict(payload["form"])}
                 await check_submit(handler, self.context, payload["form"], self.id)

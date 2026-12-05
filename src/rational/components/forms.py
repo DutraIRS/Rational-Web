@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from .._tracking import dom_id
+from ..filetypes import TypeRules, UploadRule
 from ..rendering.builder import EventValue, h
 from ..rendering.nodes import Node
 from ..styling.style import Style, merge
@@ -283,3 +285,72 @@ def Checkbox(
     )
     row = h("label", box, h("span", label), for_=control_id, style=CHECK_ROW)
     return h("div", row, *_messages(control_id, name, help, error), key=key, style=merge(FIELD, style))
+
+
+UPLOADS = Style(layout="vertical", gap=4, list_style="none", margin=0, padding=0, font_size="sm")
+
+
+def FileInput(
+    label: str,
+    *,
+    on_upload: EventValue,
+    name: str | None = None,
+    accept: Sequence[str] | str | None = None,
+    max_size: int | None = None,
+    multiple: bool = False,
+    required: bool = False,
+    disabled: bool = False,
+    help: str | None = None,
+    error: str | None = None,
+    hide_label: bool = False,
+    style: Style | None = None,
+    key: str | int | None = None,
+    **attrs: Any,
+) -> Node:
+    """A labelled file input that uploads each chosen file at once, to the app's storage.
+
+    ``on_upload`` receives an :class:`~rational.storage.UploadedFile` for each file, after the server has
+    checked it and stored it; it is called once per file, so ``multiple=True`` needs nothing more. If the
+    handler raises, the file is deleted again.
+
+    ``accept``: the types the input takes, as in HTML (``"image/*"``, ``"application/pdf"``, ``".csv"``, or
+    a list). ``max_size``: the most bytes one file may have (never more than ``Limits.max_upload_bytes``).
+    The browser checks both before it sends a file, and the server checks them again against the file's
+    first bytes: never rely on the browser's check.
+
+    Progress and failures are shown under the input, and sent as ``rw:upload`` events on it. Inside a
+    ``Form``, an upload does not wait for the submit: keep the file's ``key`` in state and submit that.
+
+    Raises:
+        ValueError: ``accept`` is not a list of types or known extensions, or ``max_size`` is not positive.
+        TypeError: ``on_upload`` is not a handler.
+    """
+    if not callable(on_upload) and not isinstance(on_upload, list):
+        raise TypeError("FileInput needs on_upload=a handler that takes an UploadedFile")
+    if max_size is not None and max_size < 1:
+        raise ValueError("max_size must be a positive number of bytes")
+    types = TypeRules.parse(accept)
+    entries = [accept] if isinstance(accept, str) else list(accept or ())
+    name = name or _name_from(label)
+    control_id = dom_id(name)
+    control = h(
+        "input",
+        id=control_id,
+        name=name,
+        type="file",
+        accept=",".join(entries) or None,
+        multiple=multiple,
+        required=required,
+        disabled=disabled,
+        data_rw_upload=UploadRule(types, max_size).to_attr(),
+        **_a11y(control_id, help, error),
+        on_upload=on_upload,
+        style=CONTROL,
+        **attrs,
+    )
+    # The runtime fills this list in; a re-render must not wipe it.
+    progress = h(
+        "ul", id=f"{control_id}-files", data_rw_upload_list=True, data_rw_ignore=True, aria_live="polite", style=UPLOADS
+    )
+    node = _field(label, control_id, name, control, help=help, error=error, hide_label=hide_label, style=style, key=key)
+    return replace(node, children=(*node.children[:2], progress, *node.children[2:]))  # after label and control

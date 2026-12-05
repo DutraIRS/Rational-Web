@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 AttrValue: TypeAlias = str | int | float | bool | None
 
 EVENT_NAMES = frozenset(
-    {"click", "input", "change", "submit", "keydown", "enter", "blur"}
+    {"click", "input", "change", "submit", "keydown", "enter", "blur", "upload"}
     | {"keyup", "focus", "hover", "scroll"}
     | {"pointerdown", "pointerup", "pointermove", "pointercancel", "pointerenter", "pointerleave"}
     | {"touchstart", "touchmove", "touchend", "touchcancel"}

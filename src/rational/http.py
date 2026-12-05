@@ -192,12 +192,13 @@ class BodyLimitMiddleware:
     is being read (chunked encoding) stops at the limit. Either way the answer is 413.
     """
 
-    def __init__(self, app: ASGIApp, *, limit: int) -> None:
+    def __init__(self, app: ASGIApp, *, limit: int, exempt: Sequence[str] = ()) -> None:
         self.app = app
         self.limit = limit
+        self.exempt = tuple(exempt)  # paths whose handler counts the bytes itself (uploads)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
+        if scope["type"] != "http" or str(scope["path"]).endswith(self.exempt):
             await self.app(scope, receive, send)
             return
         declared = next((value for name, value in scope["headers"] if name == b"content-length"), b"")

@@ -178,6 +178,35 @@ class PageView:
             },
             headers={"X-RW-CSRF": self.manifest["csrf"]},
         )
+        return self._take(response, check=check)
+
+    def upload(
+        self, label: str, name: str, data: bytes, content_type: str | None = None, *, check: bool = True
+    ) -> dict[str, Any]:
+        """Upload ``data`` as a file called ``name`` through the file input labelled ``label``, the way the
+        browser does: the handler receives an :class:`~rational.storage.UploadedFile`, and the reply's patches
+        are applied. ``content_type`` is what the browser would say the file is (``None``: it says nothing).
+
+        Raises:
+            LookupError: the page has no such file input.
+            EventFailedError: the upload was refused (unless ``check=False``, which returns the reply).
+        """
+        handler = self.field(label).get("data-rw-on-upload")
+        if handler is None:
+            raise LookupError(f"control {label!r} is not a file input with an on_upload handler")
+        if self.manifest is None or not self.manifest.get("upload"):
+            raise EventFailedError("page is not interactive, or the app has no storage")
+        response = self.client.http.post(
+            self.manifest["upload"],
+            params={"page": self.manifest["page"], "rev": self.manifest["rev"], "handler": handler, "name": name},
+            content=data,
+            headers={"X-RW-CSRF": self.manifest["csrf"], **({"Content-Type": content_type} if content_type else {})},
+        )
+        return self._take(response, check=check)
+
+    def _take(self, response: Any, *, check: bool) -> dict[str, Any]:
+        if self.manifest is None:
+            raise EventFailedError("page is not interactive")
         data: dict[str, Any] = response.json()
         self.last = data
         self.manifest["rev"] = data.get("rev", self.manifest["rev"])

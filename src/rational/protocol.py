@@ -13,7 +13,7 @@ import contextlib
 import json
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -129,26 +129,62 @@ async def handle_event(app: App, request: Request) -> Response:
     if isinstance(admitted, Response):
         return admitted
     runtime, session = admitted
-    ctx = await app.context_for(request, session)
+    return await run_event(app, request, runtime, session, event)
+
+
+async def run_event(
+    app: App,
+    request: Request,
+    runtime: PageRuntime,
+    session: Session,
+    event: EventRequest,
+    *,
+    ctx: Context | None = None,
+    limited: bool = False,
+    discard: Callable[[], Awaitable[None]] | None = None,
+) -> Response:
+    """Run an admitted event under the page's locks and answer with its patches.
+
+    ``limited``: the handler's ``@limit`` was counted already. ``discard`` is awaited if the handler did
+    not complete (an error, a stale page, an exception): an upload uses it to delete the file that no
+    handler took.
+    """
+    ctx = await app.context_for(request, session) if ctx is None else ctx
+    try:
+        response, completed = await _locked_event(app, request, runtime, ctx, event, limited)
+    except BaseException:
+        if discard is not None:
+            await discard()
+        raise
+    finally:
+        ctx.release_request()  # the page view keeps this context until its next event, not the request's body
+    if not completed and discard is not None:
+        await discard()
+    return response
+
+
+async def _locked_event(
+    app: App, request: Request, runtime: PageRuntime, ctx: Context, event: EventRequest, limited: bool
+) -> tuple[Response, bool]:
+    """The reply to the event, and whether its handler ran to the end."""
     denied = await access.refusal(ctx, runtime.auth)  # on every event: a role may be gone since the page opened
     if isinstance(denied, Forbidden):
-        return _error(denied.status, denied.code, denied.message, ctx)
+        return _error(denied.status, denied.code, denied.message, ctx), False
     if denied is not None:
-        return _stale(runtime, Message("rw.event.sign_in"), ctx)  # the reload leads to the login page
+        return _stale(runtime, Message("rw.event.sign_in"), ctx), False  # the reload leads to the login page
     async with app.session_lock(ctx), runtime.lock:
         if event.rev != runtime.revision:
-            return _stale(runtime, Message("rw.event.changed_elsewhere"), ctx)
+            return _stale(runtime, Message("rw.event.changed_elsewhere"), ctx), False
         runtime.context = ctx
-        try:
-            return await _handle(app, runtime, event, request, ctx)
-        finally:
-            ctx.release_request()  # the page view keeps this context until its next event, not the event's body
+        return await _handle(app, runtime, event, request, ctx, limited)
 
 
-async def _handle(app: App, runtime: PageRuntime, event: EventRequest, request: Request, ctx: Context) -> Response:
-    """Run the event's handler on its page and answer with what changed."""
+async def _handle(
+    app: App, runtime: PageRuntime, event: EventRequest, request: Request, ctx: Context, limited: bool
+) -> tuple[Response, bool]:
+    """Run the event's handler on its page: the reply with what changed, and whether the handler ran to the end."""
     runtime.refresh_session_state()
-    error, status = await _dispatch(app, runtime, event, request, ctx)
+    error, status = await _dispatch(app, runtime, event, request, ctx, limited)
     patches: list[dict[str, Any]] = []
     try:
         patches = await runtime.flush()
@@ -159,7 +195,7 @@ async def _handle(app: App, runtime: PageRuntime, event: EventRequest, request: 
             error, status = failure
     response = await _reply(app, runtime, ctx, patches, error, status)
     await app.finish(request, response, ctx)
-    return response
+    return response, error is None and response.status_code == 200
 
 
 async def _read_event(app: App, request: Request) -> EventRequest | Response:
@@ -192,7 +228,7 @@ async def _admit(app: App, request: Request, event: EventRequest) -> tuple[PageR
 
 
 async def _dispatch(
-    app: App, runtime: PageRuntime, event: EventRequest, request: Request, ctx: Context
+    app: App, runtime: PageRuntime, event: EventRequest, request: Request, ctx: Context, limited: bool = False
 ) -> tuple[dict[str, Any] | None, int]:
     """Run the handler, traced and logged; the error the browser hears about, if any, and the status."""
     error: dict[str, Any] | None = None
@@ -200,7 +236,7 @@ async def _dispatch(
     started = time.perf_counter()
     with app.logging.span("rational.event.dispatch", {"event.handler": event.handler, "page.id": event.page}) as span:
         try:
-            await runtime.dispatch(event.handler, event.payload)
+            await runtime.dispatch(event.handler, event.payload, limited=limited)
         except Exception as e:  # noqa: BLE001 - the browser and the error hooks hear of it
             error, status = await _failure(app, runtime, e, request, ctx, event.handler)
         finally:

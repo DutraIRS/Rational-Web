@@ -76,6 +76,12 @@ MESSAGES: dict[str, str] = {
     "rw.socket.rate_limited": "Too many messages",
     "rw.socket.too_large": "Message too large",
     "rw.socket.invalid": "Invalid message",
+    # Uploads
+    "rw.upload.too_large": "The file is too large (at most {size})",
+    "rw.upload.type_not_accepted": "Files of type {type} are not accepted",
+    "rw.upload.content_mismatch": "The file's content does not match its type",
+    "rw.upload.not_stored": "The file could not be stored",
+    "rw.upload.input_changed": "This file input changed; reload the page",
     # Components
     "rw.dialog.close": "Close",
     "rw.toast.dismiss": "Dismiss",

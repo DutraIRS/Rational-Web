@@ -18,7 +18,9 @@ from .http import base_path
 from .messages import Message
 from .pages import error_page
 from .protocol import handle_event, handle_stream, handle_websocket
-from .wire import CSRF_PATH, EVENT_PATH, STREAM_PATH, WS_PATH
+from .storage import FILES_PATH, LocalStorage
+from .uploads import handle_download, handle_upload
+from .wire import CSRF_PATH, EVENT_PATH, STREAM_PATH, UPLOAD_PATH, WS_PATH
 
 if TYPE_CHECKING:
     from .app import App
@@ -39,9 +41,11 @@ def install(app: App) -> None:
         (CSRF_PATH, _csrf(app), "GET"),
         (EVENT_PATH, _event(app), "POST"),
         (STREAM_PATH, _stream(app), "GET"),
+        *([(UPLOAD_PATH, _upload(app), "POST")] if app.storage is not None else []),
     ]
     routes: list[tuple[str, Endpoint, str]] = [
         *([(f"{app.api_prefix}/docs", _api_docs(app), "GET")] if app.api_docs else []),
+        *([(f"{FILES_PATH}/{{token}}", _download(app), "GET")] if isinstance(app.storage, LocalStorage) else []),
         *([] if app.api_only else page_routes),
         (DEV_SCRIPT_PATH, _dev_script(app), "GET"),
         (BOOT_PATH, _dev_boot(app), "GET"),
@@ -85,6 +89,20 @@ def _stream(app: App) -> Endpoint:
         return await handle_stream(app, request)
 
     return stream
+
+
+def _upload(app: App) -> Endpoint:
+    async def upload(request: Request) -> Response:
+        return await handle_upload(app, request)
+
+    return upload
+
+
+def _download(app: App) -> Endpoint:
+    async def download(token: str) -> Response:
+        return await handle_download(app, token)
+
+    return download
 
 
 def _csrf(app: App) -> Endpoint:

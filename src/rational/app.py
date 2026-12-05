@@ -55,6 +55,7 @@ from .storage import LocalStorage, Storage
 from .styling.compiler import StyleCompiler
 from .styling.responsive import Breakpoint
 from .styling.theme import Theme, ThemeMode, get_theme
+from .wire import UPLOAD_PATH
 
 if TYPE_CHECKING:
     from .backend.database import Database
@@ -233,7 +234,8 @@ class App:
             redoc_url=None,
             openapi_url=f"{self.api_prefix}/openapi.json" if api_docs else None,
         )
-        self.fastapi.add_middleware(BodyLimitMiddleware, limit=self.limits.max_request_bytes)
+        # An upload counts its own bytes (Limits.max_upload_bytes): a file may be larger than a request body.
+        self.fastapi.add_middleware(BodyLimitMiddleware, limit=self.limits.max_request_bytes, exempt=(UPLOAD_PATH,))
         self.fastapi.add_middleware(TelemetryMiddleware, telemetry=self.logging)
         self.fastapi.add_middleware(SecurityHeadersMiddleware)
         if self.cors_origins:

@@ -8,12 +8,15 @@ as a path.
 
 from __future__ import annotations
 
+import json
 import mimetypes
 import re
 import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from urllib.parse import quote
+
+from .messages import Message
 
 HEAD_BYTES = 2048  # how much of a file's start is looked at
 GENERIC = "application/octet-stream"
@@ -201,6 +204,29 @@ class TypeRules:
         return f"{content_type.split('/', 1)[0]}/*" in self.patterns
 
 
+@dataclass(frozen=True)
+class UploadRule:
+    """What one file input accepts: its types and its size. The page renders it into the input (for the
+    browser's convenience) and the server keeps its own copy, which is the one that counts."""
+
+    types: TypeRules = TypeRules()
+    max_size: int | None = None
+
+    def to_attr(self) -> str:
+        """The rule as the JSON the browser runtime reads from ``data-rw-upload``."""
+        return json.dumps({"accept": list(self.types.patterns), "max": self.max_size}, separators=(",", ":"))
+
+    @classmethod
+    def from_attr(cls, text: str) -> UploadRule:
+        """The rule in ``text``; a malformed one is the strictest there is: nothing is accepted."""
+        try:
+            data = json.loads(text)
+            patterns, size = tuple(map(str, data["accept"])), data["max"]
+            return cls(TypeRules(patterns), size if isinstance(size, int) and size > 0 else None)
+        except (ValueError, KeyError, TypeError):
+            return cls(TypeRules(("-/-",)), 1)
+
+
 def check_type(declared: str | None, head: bytes, rules: TypeRules) -> str:
     """The type of a file, if its declared type is accepted and its first bytes agree with it.
 
@@ -217,16 +243,16 @@ def check_type(declared: str | None, head: bytes, rules: TypeRules) -> str:
     shown = sniff(head)
     generic = kind == GENERIC
     if not generic and not rules.allows(kind):
-        raise UnsupportedTypeError(f"Files of type {kind} are not accepted")
+        raise UnsupportedTypeError(Message("rw.upload.type_not_accepted", type=kind))
     if shown is not None and not generic and not _honest(kind, shown):
-        raise UnsupportedTypeError("The file's content does not match its type")
+        raise UnsupportedTypeError(Message("rw.upload.content_mismatch"))
     if shown is None and not generic and kind in _SNIFFABLE:
-        raise UnsupportedTypeError("The file's content does not match its type")
+        raise UnsupportedTypeError(Message("rw.upload.content_mismatch"))
     if shown is None and _TEXTUAL.match(kind) and b"\x00" in head:
-        raise UnsupportedTypeError("The file's content does not match its type")
+        raise UnsupportedTypeError(Message("rw.upload.content_mismatch"))
     effective = shown if generic and shown is not None else kind
     if not rules.allows(effective):
-        raise UnsupportedTypeError(f"Files of type {effective} are not accepted")
+        raise UnsupportedTypeError(Message("rw.upload.type_not_accepted", type=effective))
     return effective
 
 

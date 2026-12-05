@@ -28,7 +28,7 @@ from .resume import UNUSED_TTL
 from .runtime import PageRuntime
 from .styling.compiler import StyleSheet
 from .typehints import annotations_of
-from .wire import EVENT_PATH, PROTOCOL_VERSION, STREAM_PATH, WS_PATH
+from .wire import EVENT_PATH, PROTOCOL_VERSION, STREAM_PATH, UPLOAD_PATH, WS_PATH
 
 if TYPE_CHECKING:
     from .access import Auth
@@ -218,6 +218,8 @@ class PageRoute:
                 "endpoint": base + EVENT_PATH,
                 "stream": base + STREAM_PATH if runtime.wants_stream else None,
                 "ws": base + WS_PATH if app.websocket else None,
+                "upload": base + UPLOAD_PATH if app.storage is not None else None,
+                "upload_max": app.limits.max_upload_bytes,
             }
         if app.client_nav or runtime.islands:
             # No server events here, but the runtime still handles links and client components.

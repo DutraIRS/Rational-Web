@@ -174,6 +174,16 @@ These are the keys. A ``{name}`` in the text is a parameter your translation may
      - Message too large
    * - ``rw.socket.invalid``
      - Invalid message
+   * - ``rw.upload.too_large``
+     - The file is too large (at most {size})
+   * - ``rw.upload.type_not_accepted``
+     - Files of type {type} are not accepted
+   * - ``rw.upload.content_mismatch``
+     - The file's content does not match its type
+   * - ``rw.upload.not_stored``
+     - The file could not be stored
+   * - ``rw.upload.input_changed``
+     - This file input changed; reload the page
    * - ``rw.dialog.close``
      - Close
    * - ``rw.toast.dismiss``

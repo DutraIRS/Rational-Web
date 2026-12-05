@@ -2,7 +2,7 @@
 
 from .basic import Avatar, Badge, Button, ButtonLink, Heading, Image, Link, Text
 from .datagrid import DataGrid, GridColumn, GridView, grid_view
-from .forms import Checkbox, Form, Input, Select, Textarea
+from .forms import Checkbox, FileInput, Form, Input, Select, Textarea
 from .layout import (
     Article,
     Aside,
@@ -40,6 +40,7 @@ __all__ = [
     "DataGrid",
     "DatePicker",
     "Divider",
+    "FileInput",
     "Footer",
     "Form",
     "Grid",

@@ -28,6 +28,7 @@ from .components import (
     DataGrid,
     DatePicker,
     Divider,
+    FileInput,
     Footer,
     Form,
     Grid,
@@ -73,8 +74,10 @@ from .metrics import Metrics
 from .postgresbus import PostgresBus
 from .rendering import h, unsafe_html
 from .router import Router
+from .s3 import S3Storage
 from .sockets import Socket
 from .state import Binding, State, computed, watch
+from .storage import LocalStorage, Storage, UploadedFile
 from .stores import PersistentSessionStore, RedisSessionDriver, SQLSessionDriver
 from .styling import Breakpoint, Style, Theme
 
@@ -110,6 +113,7 @@ __all__ = [
     "Drag",
     "Event",
     "FieldError",
+    "FileInput",
     "Footer",
     "Forbidden",
     "Form",
@@ -125,6 +129,7 @@ __all__ = [
     "KeyPress",
     "Limits",
     "Link",
+    "LocalStorage",
     "Logging",
     "Main",
     "MemoryBus",
@@ -145,6 +150,7 @@ __all__ = [
     "RemoteError",
     "Router",
     "Row",
+    "S3Storage",
     "SQLSessionDriver",
     "Scroll",
     "Section",
@@ -154,6 +160,7 @@ __all__ = [
     "Spacer",
     "Stack",
     "State",
+    "Storage",
     "Style",
     "Suspense",
     "Table",
@@ -166,6 +173,7 @@ __all__ = [
     "Touch",
     "TouchPoint",
     "Unauthorized",
+    "UploadedFile",
     "bootstrap",
     "cached",
     "computed",

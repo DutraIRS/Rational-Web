@@ -7,6 +7,7 @@ PROTOCOL_VERSION = 1
 EVENT_PATH = "/_rational/event"
 CSRF_PATH = "/_rational/csrf"
 STREAM_PATH = "/_rational/stream"
+UPLOAD_PATH = "/_rational/upload"
 WS_PATH = "/_rational/ws"
 STREAM_KEEPALIVE_SECONDS = 15
 
