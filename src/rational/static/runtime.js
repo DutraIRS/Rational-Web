@@ -126,6 +126,7 @@
   }
 
   function valueOf(el) {
+    if (el.getAttribute("role") === "radiogroup") return el.querySelector("input:checked")?.value ?? null;
     if (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) return el.checked;
     if (el instanceof HTMLSelectElement && el.multiple) return Array.from(el.selectedOptions, (o) => o.value);
     return "value" in el ? el.value : null;
@@ -397,6 +398,7 @@
       while (held.length) apply(held.shift());
       if (data.error) { rollback(item, data); showError(data.error, el); }
       else if (el && item.name === "submit") clearErrors(el);
+      else if (el) { const field = el.closest("[data-rw-field]"); if (field) clearErrors(field); }
     } catch (err) {
       while (held.length) apply(held.shift());
       rollback(item, null);
@@ -521,13 +523,14 @@
 
   // ---- errors ------------------------------------------------------------------------------
   function showError(error, el) {
-    const form = el && el.closest("form");
+    const form = el && el.closest("form, [data-rw-field]");  // a control outside a form has its own wrapper
     if (error.code === "validation_error" && form) {
       clearErrors(form);
       let first = null;
       for (const d of error.details || []) {
         const name = String(d.field).split(".")[0];
-        const field = form.querySelector(`[name="${CSS.escape(name)}"]`);
+        let field = form.querySelector(`[name="${CSS.escape(name)}"]`);
+        if (field && field.type === "hidden") field = field.closest("[data-rw-combobox]")?.querySelector("[role=combobox]") ?? null;
         const slot = form.querySelector(`[data-rw-error-for="${CSS.escape(name)}"]`);
         if (field) { field.setAttribute("aria-invalid", "true"); first = first || field; }
         if (slot) { slot.textContent = d.message; slot.hidden = false; }
@@ -806,6 +809,140 @@
       if (next !== undefined) { e.preventDefault(); items[(next + items.length) % items.length].focus(); }
       else if (e.key === "Tab") closeMenus();
     }
+  });
+
+  // ---- combobox ------------------------------------------------------------------------------------
+  // WAI-ARIA Authoring Practices: editable combobox with list autocomplete and a listbox popup. Focus stays
+  // in the text box; aria-activedescendant names the highlighted option. A static list is filtered here; a
+  // list from the server (data-rw-remote) arrives in a patch and is shown as it is.
+  const fold = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
+
+  function cbParts(cb) {
+    return {
+      input: cb.querySelector("[role=combobox]"),
+      hidden: cb.querySelector("input[type=hidden]"),
+      list: cb.querySelector("[role=listbox]"),
+      status: cb.querySelector("[role=status]"),
+    };
+  }
+
+  const cbOptions = (cb) => Array.from(cb.querySelectorAll("[role=option]")).filter((o) => !o.hidden);
+
+  function cbHighlight(cb, option) {
+    const { input, list } = cbParts(cb);
+    for (const o of list.querySelectorAll("[role=option]")) o.setAttribute("aria-selected", o === option ? "true" : "false");
+    if (option) {
+      input.setAttribute("aria-activedescendant", option.id);
+      option.scrollIntoView({ block: "nearest" });
+    } else {
+      input.removeAttribute("aria-activedescendant");
+    }
+  }
+
+  // Filter (a static list, once the user has typed), then show the list if it has options and `open`.
+  function cbRefresh(cb, open) {
+    const { input, list, status } = cbParts(cb);
+    const query = cb.rwTyped && !cb.hasAttribute("data-rw-remote") ? fold(input.value) : "";
+    for (const o of list.querySelectorAll("[role=option]")) o.hidden = query !== "" && !fold(o.textContent).includes(query);
+    const count = cbOptions(cb).length;
+    const shown = open && count > 0;
+    cb.rwOpen = open;
+    list.hidden = !shown;
+    input.setAttribute("aria-expanded", shown ? "true" : "false");
+    if (!shown) cbHighlight(cb, null);
+    const more = cb.getAttribute("data-rw-more");
+    status.textContent = !open ? "" : count === 0 ? "No results"
+      : `${count} ${count === 1 ? "result" : "results"} available` + (more ? `. Showing the first ${more}; keep typing to narrow them` : "");
+  }
+
+  function cbChoose(cb, option) {
+    const { input, hidden } = cbParts(cb);
+    const value = option.getAttribute("data-value");
+    cb.rwTyped = false;
+    if (hidden) {
+      input.value = option.textContent;
+      hidden.setAttribute("data-label", option.textContent);
+      if (hidden.value !== value) {
+        hidden.value = value;
+        hidden.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    } else {
+      input.value = value;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    cbRefresh(cb, false);
+  }
+
+  // The box lost focus: a strict combobox ends on a chosen option, or on none.
+  function cbLeave(cb) {
+    const { input, hidden, list } = cbParts(cb);
+    cbRefresh(cb, false);
+    cb.rwTyped = false;
+    if (!hidden) return;
+    const text = input.value.trim();
+    if (text === "") {
+      input.value = "";
+      if (hidden.value !== "") { hidden.value = ""; hidden.setAttribute("data-label", ""); hidden.dispatchEvent(new Event("change", { bubbles: true })); }
+      return;
+    }
+    const match = Array.from(list.querySelectorAll("[role=option]")).find((o) => fold(o.textContent) === fold(text));
+    if (match) cbChoose(cb, match); else input.value = hidden.getAttribute("data-label") ?? "";
+  }
+
+  function cbKey(e, cb) {
+    const { list } = cbParts(cb);
+    const options = cbOptions(cb);
+    const at = options.findIndex((o) => o.getAttribute("aria-selected") === "true");
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const wasOpen = !list.hidden;
+      if (!wasOpen) cbRefresh(cb, true);
+      if (e.altKey && e.key === "ArrowDown") return;  // Alt+Down only opens
+      const now = cbOptions(cb);
+      if (!now.length) return;
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      const next = !wasOpen ? (step === 1 ? 0 : now.length - 1) : (at < 0 ? (step === 1 ? 0 : now.length - 1) : (at + step + now.length) % now.length);
+      cbHighlight(cb, now[next]);
+    } else if (e.key === "Enter" && !list.hidden && at >= 0) {
+      e.preventDefault();  // choosing is not submitting the form
+      cbChoose(cb, options[at]);
+    } else if (e.key === "Escape" && !list.hidden) {
+      e.preventDefault();  // closes the list, not the dialog around it
+      cbRefresh(cb, false);
+    } else if (e.key === "Tab") {
+      cbRefresh(cb, false);
+    }
+  }
+
+  const comboboxOf = (el) => (el instanceof Element ? el.closest("[data-rw-combobox]") : null);
+
+  document.addEventListener("input", (e) => {
+    const cb = e.target instanceof Element && e.target.matches("[role=combobox]") ? comboboxOf(e.target) : null;
+    if (cb) { cb.rwTyped = true; cbRefresh(cb, true); }
+  });
+  document.addEventListener("keydown", (e) => {
+    const cb = e.target instanceof Element && e.target.matches("[role=combobox]") ? comboboxOf(e.target) : null;
+    if (cb && !e.isComposing) cbKey(e, cb);
+  });
+  document.addEventListener("mousedown", (e) => {
+    if (e.target instanceof Element && e.target.closest("[role=listbox]") && comboboxOf(e.target)) e.preventDefault();  // keep focus in the box
+  });
+  document.addEventListener("click", (e) => {
+    const target = e.target instanceof Element ? e.target : null;
+    const cb = comboboxOf(target);
+    if (!cb) return;
+    const option = target.closest("[role=option]");
+    if (option) cbChoose(cb, option);
+    else if (target.matches("[role=combobox]") && cbParts(cb).list.hidden) cbRefresh(cb, true);
+  });
+  document.addEventListener("focusout", (e) => {
+    const cb = comboboxOf(e.target);
+    if (cb && !(e.relatedTarget instanceof Element && cb.contains(e.relatedTarget))) cbLeave(cb);
+  });
+  // A patch puts the server's attributes back: show again what the user had open.
+  document.addEventListener("rw:updated", () => {
+    const cb = comboboxOf(document.activeElement);
+    if (cb) cbRefresh(cb, Boolean(cb.rwOpen));
   });
 
   // ---- client-side navigation (App(client_nav=True)) ---------------------------------------

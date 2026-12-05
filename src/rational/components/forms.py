@@ -81,7 +81,9 @@ def _field(
     hide_label: bool,
     style: Style | None,
     key: str | int | None,
+    standalone: bool = False,
 ) -> Node:
+    """``standalone``: the control is not in a ``<form>``, so the browser shows its errors in this wrapper."""
     label_node = h(
         "label",
         label,
@@ -89,7 +91,15 @@ def _field(
         class_="rw-sr-only" if hide_label else None,
         style=None if hide_label else LABEL,
     )
-    return h("div", label_node, control, *_messages(control_id, name, help, error), key=key, style=merge(FIELD, style))
+    return h(
+        "div",
+        label_node,
+        control,
+        *_messages(control_id, name, help, error),
+        data_rw_field=True if standalone else None,
+        key=key,
+        style=merge(FIELD, style),
+    )
 
 
 def _messages(control_id: str, name: str, help: str | None, error: str | None) -> list[Node]:

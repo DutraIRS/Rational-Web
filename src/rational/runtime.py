@@ -327,8 +327,8 @@ class PageRuntime:
             classes.append(self.sheet.use(node.style))
         if classes:
             attrs.insert(0, ("class", " ".join(classes)))
-        if any(n == "data-rw-menu" for n, _ in attrs):
-            self.interactive = True  # the runtime script provides the menu's keyboard support
+        if any(n in ("data-rw-menu", "data-rw-combobox") for n, _ in attrs):
+            self.interactive = True  # the runtime script provides their keyboard support
         if not client:  # a client component's handlers are attached by the browser when it takes over
             for event, handler in node.events:
                 attrs.append((f"data-rw-on-{event}", self._register(frame, handler, event)))

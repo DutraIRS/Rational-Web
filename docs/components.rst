@@ -257,6 +257,10 @@ panel and shows the selected one; a server re-render that changes the tabs reset
 Toasts are dismissed in the browser; render them from state to show one on demand. ``id`` values
 must be unique on the page and CSS-safe.
 
+``RadioGroup``, ``DatePicker``, ``Combobox`` and ``DataGrid`` are described in :doc:`more-components`.
+``ModelForm`` uses ``RadioGroup`` for a required ``Literal`` or ``Enum`` of up to four strings and
+``DatePicker`` for a ``date`` field.
+
 Escape hatches
 --------------
 

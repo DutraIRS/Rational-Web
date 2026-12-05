@@ -40,6 +40,12 @@ Primitives
 .. automodule:: rational.components.forms
    :members: Form, Input, Textarea, Select, Checkbox
 
+.. automodule:: rational.components.pickers
+   :members: RadioGroup, DatePicker, Combobox
+
+.. automodule:: rational.components.datagrid
+   :members: DataGrid, GridColumn, GridView, grid_view
+
 .. automodule:: rational.components.modelform
    :members: ModelForm
 

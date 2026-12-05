@@ -1,0 +1,115 @@
+"""Server handlers that stand between the browser and the handler a developer passed in.
+
+A component that offers a fixed set of choices installs one of these instead of the developer's
+handler, so a value the component never offered (a forged request) never reaches that handler.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Collection
+from datetime import date
+from typing import Any
+
+from .. import markers
+from ..errors import FieldError
+from ..rendering.builder import EventValue
+
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_MARKS = (markers.LIMIT, markers.HUMAN, markers.TIMEOUT, markers.THREADED)
+
+
+def _inherit_marks(source: Callable[..., Any], target: Callable[..., Any]) -> None:
+    """Keep ``@limit``, ``@human``, ``@timeout`` and ``@threaded`` working on the handler that is wrapped.
+
+    A rate limit is counted under the handler's name, so the wrapper takes it over too.
+    """
+    target.__qualname__ = getattr(source, "__qualname__", target.__qualname__)
+    for name in _MARKS:
+        if hasattr(source, name):
+            setattr(target, name, getattr(source, name))
+
+
+def each_handler(value: EventValue, wrap: Callable[[Callable[..., Any]], Callable[..., Any]]) -> EventValue:
+    """``value`` (what ``on_change=`` takes) with ``wrap`` applied to each server handler (not to ``js.*``)."""
+    if isinstance(value, list):
+        return [wrap(item) if callable(item) else item for item in value]
+    return wrap(value) if callable(value) else value
+
+
+def one_of(handler: Callable[..., Any], field: str, allowed: Collection[str], message: str) -> Callable[..., Any]:
+    """A handler that passes the browser's value on to ``handler`` only if it is in ``allowed``.
+
+    Anything else is refused with a field error (``message``) and ``handler`` does not run.
+    """
+
+    def checked(value: str) -> Any:
+        if value not in allowed:
+            raise FieldError(field, message)
+        return handler(value)
+
+    _inherit_marks(handler, checked)
+    return checked
+
+
+def text_of(handler: Callable[..., Any], field: str, check: Callable[[str], str | None]) -> Callable[..., Any]:
+    """A handler that passes the browser's text on to ``handler`` unless ``check`` returns a complaint."""
+
+    def checked(value: str) -> Any:
+        complaint = check(value)
+        if complaint is not None:
+            raise FieldError(field, complaint)
+        return handler(value)
+
+    _inherit_marks(handler, checked)
+    return checked
+
+
+def a_date(
+    handler: Callable[..., Any], field: str, *, minimum: date | None, maximum: date | None, required: bool
+) -> Callable[..., Any]:
+    """A handler that turns the browser's ``YYYY-MM-DD`` text into a ``date`` for ``handler``.
+
+    An empty value gives ``None``, unless ``required``. A date that is malformed, or before ``minimum`` or after
+    ``maximum``, is refused with a field error and ``handler`` does not run.
+    """
+
+    def checked(value: str) -> Any:
+        if value == "":
+            if required:
+                raise FieldError(field, "Choose a date.")
+            return handler(None)
+        try:
+            if not _ISO_DATE.fullmatch(value):
+                raise ValueError(value)  # fromisoformat also takes forms a date input never sends
+            chosen = date.fromisoformat(value)
+        except ValueError:
+            raise FieldError(field, "Enter a valid date.") from None
+        if minimum is not None and chosen < minimum:
+            raise FieldError(field, f"Choose a date on or after {minimum.isoformat()}.")
+        if maximum is not None and chosen > maximum:
+            raise FieldError(field, f"Choose a date on or before {maximum.isoformat()}.")
+        return handler(chosen)
+
+    _inherit_marks(handler, checked)
+    return checked
+
+
+def forwarding(handler: Callable[..., Any], *args: Any) -> Callable[[], Any]:
+    """A handler without payload that calls ``handler(*args)``: the browser sends nothing the handler uses."""
+
+    def forward() -> Any:
+        return handler(*args)
+
+    _inherit_marks(handler, forward)
+    return forward
+
+
+def toggling(handler: Callable[..., Any], on: Callable[[bool], Any]) -> Callable[..., Any]:
+    """A handler for a checkbox: the browser's ``True``/``False`` goes through ``on`` to ``handler``."""
+
+    def toggled(checked: bool) -> Any:
+        return handler(on(checked))
+
+    _inherit_marks(handler, toggled)
+    return toggled

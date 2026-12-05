@@ -1,3 +1,4 @@
+import datetime
 import enum
 from typing import Literal
 
@@ -44,7 +45,8 @@ def test_controls_follow_the_annotations():
     assert 'type="number"' in html and 'min="18"' in html and 'max="120"' in html
     assert 'type="checkbox"' in html and "<select" in html and "<textarea" in html
     assert "Guest" in html and ">pro<" in html
-    assert html.count("<select") == 2 and "required" in html
+    assert html.count("<select") == 1 and "required" in html  # plan is optional: a select with an empty choice
+    assert 'role="radiogroup"' in html and html.count('type="radio"') == 2  # role: two options, answered
 
 
 def test_values_errors_and_password_redaction():
@@ -113,3 +115,53 @@ def test_end_to_end_validation_shows_under_the_field():
 @pytest.mark.parametrize("kwargs", [{"exclude": ("nope",)}])
 def test_unknown_exclude_is_ignored(kwargs):
     assert ModelForm(Signup, **kwargs).tag == "form"
+
+
+def test_a_few_required_options_become_radio_buttons_and_more_become_a_select():
+    class Form(BaseModel):
+        size: Literal["s", "m", "l", "xl"]
+        country: Literal["a", "b", "c", "d", "e"]
+        tier: Literal["x", "y"] | None = None
+        shade: Literal["dark", "light"] = Field("dark", json_schema_extra={"widget": "select"})
+        fruit: Literal["apple", "pear"] = Field("pear", json_schema_extra={"widget": "combobox"})
+        mood: Literal["a", "b", "c", "d", "e", "f"] = Field("a", json_schema_extra={"widget": "radio"})
+
+    html = render(ModelForm(Form))
+    assert html.count('role="radiogroup"') == 2 and html.count('type="radio"') == 4 + 6
+    assert html.count("<select") == 3 and 'role="combobox"' in html
+    assert 'name="fruit"' in html and 'value="pear"' in html and 'type="hidden"' in html
+
+
+def test_a_date_field_gets_a_date_picker_with_its_limits():
+    class Trip(BaseModel):
+        start: datetime.date = Field(ge=datetime.date(2026, 1, 1), lt=datetime.date(2027, 1, 1))
+        end: datetime.date | None = Field(None, gt=datetime.date(2026, 1, 1))
+
+    html = render(ModelForm(Trip, values={"start": datetime.date(2026, 5, 6)}))
+    assert html.count('type="date"') == 2 and 'value="2026-05-06"' in html
+    assert 'min="2026-01-01"' in html and 'max="2026-12-31"' in html and 'min="2026-01-02"' in html
+
+
+def test_radio_and_date_fields_validate_on_submit_and_show_errors_under_the_field():
+    class Trip(BaseModel):
+        size: Literal["s", "m"]
+        start: datetime.date = Field(ge=datetime.date(2026, 1, 1))
+
+    app = App()
+
+    @app.page("/")
+    class Home(Page):
+        done = State("")
+
+        def submit(self, data: Trip):
+            self.done = f"{data.size} {data.start}"
+
+        def render(self):
+            return [ModelForm(Trip, on_submit=self.submit), Text(f"done={self.done}")]
+
+    with TestClient(app) as client:
+        view = client.open("/")
+        bad = view.submit({"size": "xl", "start": "2025-01-01"}, check=False)
+        assert {d["field"] for d in bad["error"]["details"]} == {"size", "start"}
+        view.submit({"size": "m", "start": "2026-03-04"})
+        assert "done=m 2026-03-04" in view.text

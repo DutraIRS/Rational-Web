@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import enum
 import types
 from collections.abc import Mapping
@@ -15,8 +16,10 @@ from ..rendering.nodes import Node
 from ..styling.style import Style
 from .basic import Button
 from .forms import Checkbox, Form, Input, Select, Textarea
+from .pickers import Combobox, DatePicker, RadioGroup
 
 LONG_TEXT = 200  # a max_length above this gets a textarea
+RADIO_MAX = 4  # a required choice of up to this many options gets radio buttons, more get a select
 
 
 def _unwrap(annotation: Any) -> Any:
@@ -53,6 +56,44 @@ def _options(annotation: Any) -> list[tuple[str, str]] | None:
     return None
 
 
+def _date_limits(info: FieldInfo) -> dict[str, Any]:
+    """``min`` and ``max`` of a ``date`` field. They are inclusive, so ``gt`` and ``lt`` move by a day."""
+    day = datetime.timedelta(days=1)
+    low, high = _constraint(info, "ge"), _constraint(info, "le")
+    above, below = _constraint(info, "gt"), _constraint(info, "lt")
+    return {
+        "min": low if low is not None else above + day if above is not None else None,
+        "max": high if high is not None else below - day if below is not None else None,
+    }
+
+
+def _choice(
+    options: list[tuple[str, str]],
+    info: FieldInfo,
+    label: str,
+    value: Any,
+    required: bool,
+    common: dict[str, Any],
+    *,
+    optional: bool,
+) -> Node:
+    """Radio buttons for a few options that must be answered, a select otherwise.
+
+    ``json_schema_extra={"widget": "select" | "radio" | "combobox"}`` chooses.
+    """
+    extra = info.json_schema_extra
+    widget = extra.get("widget") if isinstance(extra, dict) else None
+    if widget is None and not optional and len(options) <= RADIO_MAX:
+        widget = "radio"
+    if widget == "radio":
+        return RadioGroup(label, options, value=value, required=required, **common)
+    if widget == "combobox":
+        return Combobox(label, options, value=value or "", required=required, **common)
+    if not required:
+        options = [("", ""), *options]
+    return Select(label, options, value=value, required=required, **common)
+
+
 def _initial(values: Mapping[str, Any] | BaseModel | None, name: str, info: FieldInfo) -> Any:
     if isinstance(values, BaseModel):
         value = getattr(values, name, None)
@@ -79,11 +120,11 @@ def _control(
 
     if annotation is bool:
         return Checkbox(label, checked=bool(value), **common)
+    if annotation is datetime.date:
+        return DatePicker(label, value=value, required=required, **common, **_date_limits(info))
     options = _options(annotation)
     if options is not None:
-        if not required:
-            options = [("", ""), *options]
-        return Select(label, options, value=value, required=required, **common)
+        return _choice(options, info, label, value, required, common, optional=annotation is not info.annotation)
     max_length = _constraint(info, "max_length")
     extra = info.json_schema_extra
     widget = extra.get("widget") if isinstance(extra, dict) else None
