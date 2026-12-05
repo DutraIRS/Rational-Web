@@ -174,6 +174,19 @@ for other channels (``await app.bus.publish(channel, text)`` and
 ``await app.bus.subscribe(channel, callback)``). The bus reconnects by itself after losing Redis.
 CI runs the Redis bus and driver against a live server, with the SQL drivers against real Postgres.
 
+No Redis? ``PostgresBus`` carries the same messages over PostgreSQL ``LISTEN``/``NOTIFY``, so that
+several workers need only the database (``pip install "rational[postgres]"``)::
+
+    from rational import PostgresBus
+
+    app = App(live_session=True, session_store=PersistentSessionStore(driver), bus=PostgresBus(DATABASE_URL))
+
+It takes a DSN, or an ``asyncpg`` pool you already have (one connection of it listens, so the pool
+needs at least two). A message of any size up to 16 MiB arrives whole, although one notification
+holds less than 8,000 bytes: larger messages travel in pieces. If the connection is lost, the bus
+connects again with a growing delay and issues ``LISTEN`` again. Messages sent while it was away are
+missed, as they are with Redis pub/sub, which keeps nothing for a client that is not there.
+
 Client-side navigation
 ----------------------
 

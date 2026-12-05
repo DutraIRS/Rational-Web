@@ -100,6 +100,15 @@ Sessions
    :members: PersistentSessionStore, RedisSessionDriver, SQLSessionDriver, MemorySessionDriver, KeyValueStore,
       claim_once
 
+Bus
+---
+
+.. automodule:: rational.bus
+   :members: Bus, MemoryBus, RedisBus
+
+.. automodule:: rational.postgresbus
+   :members: PostgresBus
+
 Security, cookies and sockets
 -----------------------------
 
