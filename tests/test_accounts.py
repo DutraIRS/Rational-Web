@@ -122,11 +122,22 @@ async def test_sign_in_links_work_once():
 
 async def test_the_lookups_must_be_written():
     app = App(secret_key=SECRET)
-    accounts = Accounts(app, Mailer(app, Memory(), sender="a@x"), base_url="https://x")
-    lookups = (accounts.find("a@x"), accounts.get("1"), accounts.save_password(None, ""), accounts.mark_verified(None))
-    for call in lookups:
-        with pytest.raises(NotImplementedError):
-            await call
+    mailer = Mailer(app, Memory(), sender="a@x")
+    with pytest.raises(TypeError, match="find"):  # at once, not at the first email
+        Accounts(app, mailer, base_url="https://x")  # type: ignore[abstract]
+
+    class Lookups(Accounts):
+        async def find(self, email):
+            return None
+
+        async def get(self, user_id):
+            return None
+
+    accounts = Lookups(app, mailer, base_url="https://x")
+    with pytest.raises(NotImplementedError, match="save_password is needed to reset passwords"):
+        await accounts.save_password(None, "")
+    with pytest.raises(NotImplementedError, match="mark_verified is needed to verify addresses"):
+        await accounts.mark_verified(None)
 
 
 async def test_sending_never_waits_for_a_mail_server():
@@ -169,4 +180,4 @@ def test_a_job_store_is_refused_as_the_accounts_store():
 
     app = App(secret_key=SECRET)
     with pytest.raises(TypeError, match="key-value store"):
-        Accounts(app, Mailer(app, Memory(), sender="hi@shop.example"), base_url="https://x", store=MemoryJobStore())
+        ShopAccounts(app, Mailer(app, Memory(), sender="hi@shop.example"), base_url="https://x", store=MemoryJobStore())

@@ -58,6 +58,14 @@ All notable changes to this project are documented here. The format follows
   caller across every worker.
 - `RedisBus()` without a client or URL raises `ValueError` (it raised `TypeError`), like the Redis session
   driver and job store. All three name the `rational[redis]` extra when `redis` is missing.
+- OAuth: a provider learns who signed in through `Provider.identify(tokens, nonce=..., form_user=...)`,
+  which asks the userinfo endpoint by default and reads the ID token for Apple. Override it for a provider
+  that names the person in its token answer; the sign-in flow no longer checks for `Apple` by type.
+  `Apple.user()` raises `NotImplementedError` (Apple has no userinfo endpoint).
+- `rational.security.b64url_encode()` and `b64url_decode()` are public.
+- `Accounts` is an abstract class: a subclass without `find()` and `get()` fails when it is created, not at
+  the first email. `save_password()` and `mark_verified()` stay optional; they are needed only for password
+  resets and email verification, and their errors now say so.
 
 ### Fixed
 - `RedisBus.subscribe()` waits until Redis confirms the subscription (up to `subscribe_timeout`, five

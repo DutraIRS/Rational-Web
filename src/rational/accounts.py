@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import urlencode
 
@@ -52,8 +53,11 @@ if TYPE_CHECKING:
     from .rendering.nodes import Node
 
 
-class Accounts:
+class Accounts(ABC):
     """Password recovery, email verification and sign-in links for your users.
+
+    Subclass it and write :meth:`find` and :meth:`get` for your user model; :meth:`save_password` too
+    for password resets, and :meth:`mark_verified` for email verification.
 
     ``store`` remembers used sign-in links and recent messages, so a link works once on every worker. It
     defaults to the app's persistent session store's, and to this process's memory without one.
@@ -96,21 +100,21 @@ class Accounts:
 
     # -- your user model ----------------------------------------------------------------------------
 
+    @abstractmethod
     async def find(self, email: str) -> Any | None:
         """The user with this email address, or ``None``."""
-        raise NotImplementedError
 
+    @abstractmethod
     async def get(self, user_id: str) -> Any | None:
         """The user with this id (as text), or ``None``."""
-        raise NotImplementedError
 
     async def save_password(self, user: Any, password_hash: str) -> None:
-        """Store a new password hash (from :func:`~rational.security.hash_password`)."""
-        raise NotImplementedError
+        """Store a new password hash (from :func:`~rational.security.hash_password`). Needed for resets."""
+        raise NotImplementedError(f"{type(self).__name__}.save_password is needed to reset passwords")
 
     async def mark_verified(self, user: Any) -> None:
-        """Record that the user controls their email address."""
-        raise NotImplementedError
+        """Record that the user controls their email address. Needed for verification links."""
+        raise NotImplementedError(f"{type(self).__name__}.mark_verified is needed to verify addresses")
 
     def user_id(self, user: Any) -> str:
         return str(user.id)

@@ -30,7 +30,6 @@ Match people by ``person.id``. Email addresses can change hands, and only trust 
 
 from __future__ import annotations
 
-import base64
 import contextlib
 import hashlib
 import inspect
@@ -48,7 +47,7 @@ from fastapi.responses import RedirectResponse
 from . import _http
 from .errors import RationalError
 from .http import base_path, local_path
-from .security import InvalidToken, _b64, same_text
+from .security import InvalidToken, b64url_decode, b64url_encode, same_text
 
 if TYPE_CHECKING:
     from .app import App
@@ -102,7 +101,16 @@ class Provider:
         endpoints = config["authorization_endpoint"], config["token_endpoint"], config["userinfo_endpoint"]
         self.authorize_url, self.token_url, self.userinfo_url = endpoints  # all of them, or none
 
+    async def identify(self, tokens: dict[str, Any], *, nonce: str, form_user: str | None = None) -> OAuthUser:
+        """Who signed in, from the token endpoint's answer: here, by asking the userinfo endpoint.
+
+        ``nonce`` is the one this sign-in sent; ``form_user`` is what the provider posted back about the
+        person, if anything (Apple sends the name that way, once).
+        """
+        return await self.user(tokens["access_token"])
+
     async def user(self, access_token: str) -> OAuthUser:
+        """The person behind ``access_token``, from the provider's userinfo endpoint."""
         info = await _http.request("GET", self.userinfo_url, headers={"Authorization": f"Bearer {access_token}"})
         return OAuthUser(
             provider=self.name,
@@ -214,13 +222,22 @@ class Apple(Provider):
             "aud": "https://appleid.apple.com",
             "sub": self.client_id,
         }
-        signing_input = ".".join(_b64(json.dumps(part, separators=(",", ":")).encode()) for part in (header, payload))
+        parts = (b64url_encode(json.dumps(part, separators=(",", ":")).encode()) for part in (header, payload))
+        signing_input = ".".join(parts)
         key = serialization.load_pem_private_key(self.private_key.encode(), password=None)
         if not isinstance(key, ec.EllipticCurvePrivateKey):
             raise TypeError("Sign in with Apple needs the EC P-256 key of a Services ID")
         der = key.sign(signing_input.encode(), ec.ECDSA(hashes.SHA256()))
         r, s = decode_dss_signature(der)  # a JWT carries the raw r || s, not DER (RFC 7518, 3.4)
-        return signing_input + "." + _b64(r.to_bytes(32, "big") + s.to_bytes(32, "big"))
+        return signing_input + "." + b64url_encode(r.to_bytes(32, "big") + s.to_bytes(32, "big"))
+
+    async def identify(self, tokens: dict[str, Any], *, nonce: str, form_user: str | None = None) -> OAuthUser:
+        """Who signed in, from the ID token: Apple has no userinfo endpoint."""
+        return self.from_id_token(tokens["id_token"], nonce=nonce, form_user=form_user)
+
+    async def user(self, access_token: str) -> OAuthUser:
+        """Apple has no userinfo endpoint; :meth:`identify` reads the ID token instead."""
+        raise NotImplementedError("Sign in with Apple names the person in the ID token: use identify()")
 
     def from_id_token(self, id_token: str, *, nonce: str, form_user: str | None = None) -> OAuthUser:
         """Who signed in, from the ID token the token endpoint returned.
@@ -263,7 +280,7 @@ def _id_token_claims(id_token: str) -> dict[str, Any]:
     parts = id_token.split(".")
     if len(parts) != 3:
         raise ValueError("malformed ID token")
-    claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+    claims = json.loads(b64url_decode(parts[1]))
     if not isinstance(claims, dict):
         raise ValueError("malformed ID token")
     return claims
@@ -326,7 +343,7 @@ class OAuth:
             "verifier": verifier,
             "next": local_path(request.query_params.get("next"), self.after),
         }
-        challenge = _b64(hashlib.sha256(verifier.encode()).digest())
+        challenge = b64url_encode(hashlib.sha256(verifier.encode()).digest())
         params = {
             "response_type": "code",
             "client_id": chosen.client_id,
@@ -413,9 +430,7 @@ class OAuth:
                 **({"code_verifier": flow["verifier"]} if chosen.pkce else {}),
             },
         )
-        if isinstance(chosen, Apple):
-            return chosen.from_id_token(tokens["id_token"], nonce=flow["nonce"], form_user=form_user)
-        return await chosen.user(tokens["access_token"])
+        return await chosen.identify(tokens, nonce=flow["nonce"], form_user=form_user)
 
     def _fail(self, request: Request, status: int, message: str) -> Response:
         from .pages import error_page
