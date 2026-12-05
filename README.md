@@ -257,7 +257,7 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [x] `--dev` warns about static URLs whose capitals differ from the file's (a 404 on Linux)
 
 **0.6: more batteries**
-- [ ] File uploads and storage (local, S3), with size and type checks
+- [ ] File uploads and storage (local, S3-compatible), with size and type checks
 - [ ] Admin panel generated from SQLAlchemy models
 - [ ] Two-factor sign-in (TOTP), then passkeys
 - [ ] Roles and permissions
@@ -266,7 +266,23 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [ ] Content collections: Markdown with front matter as pages
 - [ ] Notifications: in-app, email and web push
 - [ ] Translatable framework messages (validation summary, expired page, 404, rate limits)
-- [ ] Progressive web apps (manifest, offline service worker), then desktop builds and mobile shells
+- [ ] Plurals by each language's rules (CLDR), and number and date formatting
+- [ ] Progressive web apps (manifest, offline service worker), then desktop builds
+- [ ] More events: pointer, hover, focus, key up, scroll, touch, drag and drop
+- [ ] Error boundaries: a part of the page that fails shows a fallback, not an error page
+- [ ] Client components: DOM refs, browser APIs and JavaScript modules from npm
+- [ ] More components: radio group, date picker, combobox, data grid, virtual lists, sortable lists
+- [ ] Devtools: the component tree, state and patches of a page, in `--dev`
+- [ ] Hot reload that keeps the page's state
+- [ ] A PostgreSQL bus (`LISTEN`/`NOTIFY`), so several workers need only the database
+- [ ] CI runs several workers against a real Redis, and builds and starts the Docker recipe
+
+**0.7: platforms and real services** (these need a paid developer account or a cloud account)
+- [ ] Mobile shells for iOS and Android (Apple's developer account costs $99 a year, Google Play $25 once)
+- [ ] Sign in with Apple tested against Apple
+- [ ] OAuth sign-in tested end to end against Google, GitHub and Microsoft
+- [ ] Stripe tested end to end in test mode
+- [ ] File storage tested against AWS S3 (0.6 tests against MinIO)
 
 **1.0: stability**
 - [ ] Frozen public API with a deprecation policy
