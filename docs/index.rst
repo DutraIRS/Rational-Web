@@ -76,6 +76,7 @@ Not sure where *you* should start?
    :maxdepth: 2
    :caption: Guide
 
+   how-it-works
    components
    client-components
    styling
@@ -90,6 +91,16 @@ Not sure where *you* should start?
    i18n
    security
    testing
+
+.. toctree::
+   :maxdepth: 2
+   :caption: How-to guides
+
+   howto/signin
+   howto/routing
+   howto/proxy
+   howto/workers
+   troubleshooting
 
 .. toctree::
    :maxdepth: 2

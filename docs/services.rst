@@ -25,6 +25,13 @@ Components call services **in-process**::
 
    todos = await self.use(TodoService).list_todos()
 
+.. warning::
+
+   An in-process call is plain Python: ``auth="required"`` and ``@limit`` are applied where a request
+   arrives (the HTTP endpoint, and a client component's ``self.remote(...)``), not by calling the
+   method. Put ``auth="required"`` on the page that calls the service, and call ``self.require_user()``
+   at the top of every method that must never run for an anonymous caller. See :doc:`howto/signin`.
+
 The JSON API
 ------------
 

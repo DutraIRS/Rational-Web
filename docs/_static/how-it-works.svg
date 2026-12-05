@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 810 480" width="810" height="480" role="img" aria-labelledby="hiw-title hiw-desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+  <title id="hiw-title">How a Rational Web page works</title>
+  <desc id="hiw-desc">The browser loads a page from the server as HTML, sends each event as a POST request and gets patches back, receives pushed patches over a stream, and calls services as JSON. The server keeps the page view and the session in memory; several workers share session store, page snapshots, bus and database.</desc>
+  <!-- Every box has its own solid fill and dark text, and the lines between zones are mid-grey, so the
+       picture reads the same on a light and on a dark page. -->
+  <defs>
+    <marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#7a8794"/>
+    </marker>
+  </defs>
+
+  <!-- Browser -->
+  <rect x="20" y="20" width="210" height="290" rx="12" fill="#eef3f9" stroke="#2f6fa8" stroke-width="2"/>
+  <text x="36" y="48" font-size="16" font-weight="700" fill="#16324d">Browser</text>
+  <g fill="#cfe2f5" stroke="#2f6fa8" stroke-width="1.5">
+    <rect x="40" y="68" width="170" height="64" rx="8"/>
+    <rect x="40" y="146" width="170" height="64" rx="8"/>
+    <rect x="40" y="224" width="170" height="64" rx="8"/>
+  </g>
+  <g fill="#16324d" font-size="12">
+    <text x="52" y="90" font-size="14" font-weight="700">The page</text>
+    <text x="52" y="108">Real HTML, shown before</text>
+    <text x="52" y="123">any script runs</text>
+    <text x="52" y="168" font-size="14" font-weight="700">runtime.js</text>
+    <text x="52" y="186">Sends events, applies</text>
+    <text x="52" y="201">patches (about 9 KiB)</text>
+    <text x="52" y="246" font-size="14" font-weight="700">Client components</text>
+    <text x="52" y="264">Python compiled to JS,</text>
+    <text x="52" y="279">run in the browser</text>
+  </g>
+
+  <!-- Server -->
+  <rect x="430" y="20" width="360" height="290" rx="12" fill="#eef7f1" stroke="#0c7d56" stroke-width="2"/>
+  <text x="446" y="48" font-size="16" font-weight="700" fill="#0b3a2a">Server (one worker)</text>
+  <g fill="#cdeedd" stroke="#0c7d56" stroke-width="1.5">
+    <rect x="450" y="68" width="155" height="104" rx="8"/>
+    <rect x="620" y="68" width="155" height="104" rx="8"/>
+    <rect x="450" y="186" width="325" height="46" rx="8"/>
+    <rect x="450" y="246" width="325" height="46" rx="8"/>
+  </g>
+  <g fill="#0b3a2a" font-size="12">
+    <text x="462" y="90" font-size="14" font-weight="700">Page view</text>
+    <text x="462" y="110">The page's components</text>
+    <text x="462" y="125">and their State, held in</text>
+    <text x="462" y="140">memory; one per visit</text>
+    <text x="632" y="90" font-size="14" font-weight="700">Session</text>
+    <text x="632" y="110">Who is signed in, the</text>
+    <text x="632" y="125">CSRF token, session</text>
+    <text x="632" y="140">data; one per browser</text>
+    <text x="462" y="206" font-size="14" font-weight="700">Services</text>
+    <text x="462" y="223">@remote methods: the JSON API at /api</text>
+    <text x="462" y="266" font-size="14" font-weight="700">Background tasks</text>
+    <text x="462" y="283">Page tasks and Suspense; their changes are pushed</text>
+  </g>
+
+  <!-- Flows between browser and server -->
+  <g stroke="#7a8794" stroke-width="2" fill="none">
+    <line x1="232" y1="85" x2="428" y2="85" marker-start="url(#head)" marker-end="url(#head)"/>
+    <line x1="232" y1="125" x2="428" y2="125" marker-start="url(#head)" marker-end="url(#head)"/>
+    <line x1="232" y1="165" x2="428" y2="165" marker-start="url(#head)"/>
+    <line x1="232" y1="209" x2="428" y2="209" marker-start="url(#head)" marker-end="url(#head)"/>
+  </g>
+  <g fill="#f4f6f8" stroke="#7a8794" stroke-width="1.5">
+    <rect x="245" y="71" width="170" height="28" rx="14"/>
+    <rect x="245" y="111" width="170" height="28" rx="14"/>
+    <rect x="245" y="151" width="170" height="28" rx="14"/>
+    <rect x="245" y="195" width="170" height="28" rx="14"/>
+  </g>
+  <g fill="#1d2630" font-size="12" text-anchor="middle">
+    <text x="330" y="89">1  GET page, HTML back</text>
+    <text x="330" y="129">2  POST event, patches back</text>
+    <text x="330" y="169">3  push: SSE or WebSocket</text>
+    <text x="330" y="213">4  fetch /api, JSON back</text>
+  </g>
+
+  <!-- Shared by several workers -->
+  <line x1="610" y1="312" x2="610" y2="348" stroke="#7a8794" stroke-width="2" marker-start="url(#head)" marker-end="url(#head)"/>
+  <rect x="470" y="318" width="280" height="24" rx="12" fill="#f4f6f8" stroke="#7a8794" stroke-width="1.5"/>
+  <text x="610" y="335" font-size="12" fill="#1d2630" text-anchor="middle">5  only with several workers</text>
+  <rect x="20" y="350" width="770" height="115" rx="12" fill="#fdf6e6" stroke="#a0670a" stroke-width="2"/>
+  <text x="36" y="378" font-size="16" font-weight="700" fill="#4a3004">Shared by every worker</text>
+  <g fill="#f8e2b0" stroke="#a0670a" stroke-width="1.5">
+    <rect x="40" y="394" width="170" height="58" rx="8"/>
+    <rect x="230" y="394" width="170" height="58" rx="8"/>
+    <rect x="420" y="394" width="170" height="58" rx="8"/>
+    <rect x="610" y="394" width="160" height="58" rx="8"/>
+  </g>
+  <g fill="#4a3004" font-size="12">
+    <text x="52" y="416" font-size="14" font-weight="700">Session store</text>
+    <text x="52" y="434">Logins and CSRF tokens</text>
+    <text x="242" y="416" font-size="14" font-weight="700">Page snapshots</text>
+    <text x="242" y="434">Rebuild a page anywhere</text>
+    <text x="432" y="416" font-size="14" font-weight="700">Bus</text>
+    <text x="432" y="434">Messages between workers</text>
+    <text x="622" y="416" font-size="14" font-weight="700">Database</text>
+    <text x="622" y="434">Your data</text>
+  </g>
+</svg>

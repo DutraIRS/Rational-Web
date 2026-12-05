@@ -52,3 +52,5 @@ This page used to hold all of them. If you followed an old link, this is where e
      - :doc:`batteries/jobs`
    * - Email
      - :doc:`batteries/email`
+
+To build a complete sign-in from these parts, follow :doc:`howto/signin`.
