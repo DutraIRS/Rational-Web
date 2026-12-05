@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import Request
 
+from . import access
 from .http import base_path
 from .limits import NEW_VISITOR_TTL
 from .runtime import PageRuntime
@@ -189,7 +190,7 @@ class PageResumer:
         if route is None or session is None or hashed_id(session.id) != snap.get("sid"):
             return None
         ctx = await app.context_for(request, session)
-        if route.auth == "required" and ctx.user is None:
+        if await access.refusal(ctx, route.auth) is not None:  # signed out, or the role is gone
             return None
         runtime: PageRuntime | None = None
         try:
@@ -198,7 +199,7 @@ class PageResumer:
             runtime.base = base_path(request)
             runtime.id = page_id
             runtime.origin = (route.path, snap["params"])
-            runtime.requires_user = route.auth == "required"
+            runtime.auth = route.auth
             runtime.page_state.update(snap["page_state"])
             runtime.restore = snap["components"]
             runtime.resuming = True

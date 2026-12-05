@@ -6,6 +6,7 @@ events and applies patches. Styles are typed Python values compiled to CSS.
 
 from importlib import metadata as _metadata
 
+from .access import permission, requires, role
 from .app import App
 from .assets import Adapter, Asset, bootstrap, cx, tailwind
 from .bus import Bus, MemoryBus, RedisBus
@@ -173,7 +174,10 @@ __all__ = [
     "h",
     "js",
     "local_path",
+    "permission",
     "redirect",
+    "requires",
+    "role",
     "tailwind",
     "threaded",
     "throttle",

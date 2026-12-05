@@ -17,13 +17,14 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar
 from fastapi import Request, Response
 from pydantic import create_model
 
-from .. import markers
-from ..errors import RationalError, Unauthorized
+from .. import access, markers
+from ..errors import RationalError
 from ..http import CSRF_HEADER, csrf_ok, json_error
 from ..messages import Message
 from ..typehints import annotations_of
 
 if TYPE_CHECKING:
+    from ..access import Auth
     from ..app import App
     from ..context import Context
     from ..session import Session
@@ -53,11 +54,19 @@ class Service:
     def require_user(self) -> Any:
         return self.context.require_user()
 
+    async def require_role(self, *names: str) -> Any:
+        """The user, if they have one of these roles; else ``Unauthorized`` or ``Forbidden``."""
+        return await self.context.require_role(*names)
+
+    async def require_permission(self, *names: str) -> Any:
+        """The user, if they have one of these permissions; else ``Unauthorized`` or ``Forbidden``."""
+        return await self.context.require_permission(*names)
+
 
 @dataclass(frozen=True, slots=True)
 class RemoteSpec:
     method: str
-    auth: str | None
+    auth: Auth | None
     path: str | None
 
 
@@ -65,16 +74,25 @@ def remote(
     fn: F | None = None,
     *,
     method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"] = "POST",
-    auth: Literal["required"] | None = None,
+    auth: Auth | None = None,
     path: str | None = None,
 ) -> Any:
     """Expose a service method as an HTTP endpoint.
 
-    Use ``GET`` only for safe, idempotent reads. ``auth="required"`` rejects
-    anonymous callers with 401.
+    Use ``GET`` only for safe, idempotent reads. ``auth="required"`` rejects anonymous callers with 401.
+    ``auth=role("admin")`` or ``auth=permission("users.delete")`` (see :mod:`rational.access`) also refuses
+    signed-in callers who lack it, with 403, and holds for calls from your own code as well (see
+    :func:`~rational.access.requires`); ``"required"`` guards the endpoint only.
+
+    Raises:
+        ValueError: ``auth`` is a text other than ``"required"``.
+        TypeError: ``auth`` is a role or permission and the method is not ``async def``.
     """
+    access.needs(auth)  # an unknown text such as auth="admin" must not quietly leave the method open
 
     def decorate(f: F) -> F:
+        if auth is not None and any(need.kind != "signed_in" for need in access.needs(auth)):
+            f = access.requires(auth)(f)
         setattr(f, markers.REMOTE, RemoteSpec(method.upper(), auth, path))
         return f
 
@@ -111,8 +129,7 @@ async def call_remote(
     budget and the app's handler policy. The HTTP endpoint and :meth:`ClientComponent.remote` both use it.
     """
     spec: RemoteSpec = getattr(fn, markers.REMOTE)
-    if spec.auth == "required" and ctx.user is None:
-        raise Unauthorized
+    await access.enforce(ctx, spec.auth)  # before anything of the method runs, and before it counts as a call
     await app.limiter.check(fn, ctx)
     return await app.invoke(getattr(service(ctx), name), kwargs=kwargs)
 

@@ -91,6 +91,7 @@ Not sure where *you* should start?
    concurrency
    i18n
    security
+   roles
    testing
 
 .. toctree::

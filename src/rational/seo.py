@@ -94,7 +94,7 @@ class Seo:
         """Every public page: no sign-in, not ``noindex``, parameter routes through ``paths=``."""
         urls = []
         for route in self.app.routes.values():
-            if (route.auth or "") == "required" or route.page.noindex or route.path == "/404.html":
+            if route.auth is not None or route.page.noindex or route.path == "/404.html":
                 continue
             urls += route.urls()
         return urls

@@ -5,7 +5,7 @@ Application
 -----------
 
 .. autoclass:: rational.App
-   :members: page, socket, service, include, url_for, on_startup, on_shutdown, on_error, authenticate, signer, box, static, run
+   :members: page, socket, service, include, url_for, on_startup, on_shutdown, on_error, authenticate, roles, signer, box, static, run
 
 .. autoclass:: rational.Limits
 
@@ -17,6 +17,9 @@ Application
 
 .. autoclass:: rational.Context
    :members:
+
+.. automodule:: rational.access
+   :members: role, permission, requires, Need
 
 Components
 ----------

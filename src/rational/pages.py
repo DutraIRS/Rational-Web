@@ -15,11 +15,11 @@ from fastapi import Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import TypeAdapter, ValidationError
 
-from . import dev
+from . import access, dev
 from .component import Page
 from .context import Context
 from .document import render_document
-from .errors import RationalError, Redirect
+from .errors import Forbidden, RationalError, Redirect
 from .http import base_path, request_target
 from .messages import Message, browser_strings
 from .rendering.html import escape_attr, escape_text, to_html
@@ -31,6 +31,7 @@ from .typehints import annotations_of
 from .wire import EVENT_PATH, PROTOCOL_VERSION, STREAM_PATH, WS_PATH
 
 if TYPE_CHECKING:
+    from .access import Auth
     from .app import App
 
 PATH_PARAM = re.compile(r"{(\w+)(?::(\w+))?}")
@@ -57,7 +58,7 @@ class PageRoute:
     path: str
     page: type[Page]
     title: str | None = None
-    auth: str | None = None
+    auth: Auth | None = None
     paths: PathValues | Callable[[], PathValues] | None = None  # parameter values to export
     adapters: dict[str, TypeAdapter[Any]] = field(init=False)
 
@@ -71,7 +72,8 @@ class PageRoute:
         if missing:
             raise TypeError(f"{self.page.__name__} must declare path parameter(s) {missing} as annotated props")
         self.adapters = {p: TypeAdapter(annotation) for p, annotation in _path_types(self.page, params).items()}
-        self.auth = self.auth or self.page.auth
+        self.auth = self.page.auth if self.auth is None else self.auth
+        access.needs(self.auth)  # a mistake such as auth="admin" fails when the page is declared
         if self.paths is not None and not callable(self.paths):
             self.paths = list(self.paths)  # a generator could be read only once
 
@@ -127,7 +129,7 @@ class PageRoute:
         runtime = PageRuntime(page, ctx, StyleSheet(app.compiler))
         runtime.base = base_path(request)
         runtime.origin = (self.path, {k: str(v) for k, v in request.path_params.items()})
-        runtime.requires_user = self.auth == "required"
+        runtime.auth = self.auth
         try:
             try:
                 root = await self._render(runtime, request)
@@ -149,8 +151,11 @@ class PageRoute:
             await app.limiter.check(self.page, ctx)
         except RationalError as e:
             return error_page(app, request, e.status, e.message, e.headers)
-        if self.auth != "required" or ctx.user is not None:
+        error = await access.refusal(ctx, self.auth)
+        if error is None:
             return None
+        if isinstance(error, Forbidden):  # signed in, but not for this page: nothing says what is here
+            return error_page(app, request, error.status, error.message)
         if app.login_path:
             target = urlencode({"next": request_target(request)}, safe="/")
             return RedirectResponse(f"{base_path(request)}{app.login_path}?{target}", status_code=303)

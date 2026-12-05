@@ -15,6 +15,7 @@ from .state import Binding, State, values_equal
 from .typehints import own_annotations
 
 if TYPE_CHECKING:
+    from .access import Auth
     from .app import App
     from .backend.services import Service
     from .context import Context
@@ -207,7 +208,7 @@ class Page(Component):
     One instance exists per page view; it is the root of that view's component tree.
     """
 
-    auth: ClassVar[str | None] = None
+    auth: ClassVar[Auth | None] = None
     _rw_reserved = frozenset(
         {"title", "description", "lang", "dir", "favicon", "head_start", "head_end"}
         | {"image", "canonical", "noindex", "alternates", "structured_data"}

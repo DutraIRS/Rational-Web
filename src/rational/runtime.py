@@ -39,6 +39,7 @@ from .styling.style import merge
 from .wire import PROTOCOL_VERSION
 
 if TYPE_CHECKING:
+    from .access import Auth
     from .client.compiler import ClientModule
     from .context import Context
 
@@ -82,7 +83,7 @@ class PageRuntime:
         self.origin: tuple[str, dict[str, str]] | None = None  # route path and its params, for snapshots
         self.restore: dict[str, dict[str, Any]] = {}  # saved component state by path, applied while resuming
         self.resuming = False  # being rebuilt from a snapshot: saved page state must still fit the code
-        self.requires_user = False  # the route has auth="required"
+        self.auth: Auth | None = None  # the route's auth=, checked again on every event and stream
         self.dirty: set[str] = set()
         self.actions: list[dict[str, Any]] = []
         self.revision = 0

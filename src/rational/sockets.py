@@ -15,8 +15,10 @@ In the browser: ``new WebSocket(...)`` to the path, sending and receiving JSON.
 
 Every connection is checked like a page event: the ``Origin`` must be this site (or one listed in
 ``origins``), the session comes from its cookie, and messages are size- and rate-limited.
-``auth = "required"`` refuses anonymous visitors, and keeps checking: with every message, when the
-session changes and every ``recheck_seconds``, so signing out ends the connection. ``publish()``
+``auth = "required"`` refuses anonymous visitors, and ``auth = role("moderator")`` or
+``permission("chat.send")`` (see :mod:`rational.access`) refuses signed-in visitors without it, with
+a 403 before the connection opens. Either keeps checking: with every message, when the session changes
+and every ``recheck_seconds``, so signing out, or losing the role, ends the connection. ``publish()``
 reaches the room's members on every worker when the app has a bus (``App(bus=...)``); otherwise on
 this worker.
 
@@ -38,6 +40,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from pydantic import TypeAdapter, ValidationError
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
+from . import access
 from .concurrency import cancel_and_wait
 from .errors import RationalError
 from .http import same_origin
@@ -47,6 +50,7 @@ from .typehints import annotations_of
 from .wire import POLICY_VIOLATION, SERVER_ERROR, TRY_AGAIN_LATER
 
 if TYPE_CHECKING:
+    from .access import Auth
     from .app import App
     from .context import Context
 
@@ -63,13 +67,13 @@ def _dumps(data: Any) -> str:
 class Socket:
     """One live connection. Override ``connect``, ``receive`` and ``disconnect``."""
 
-    auth: ClassVar[str | None] = None
+    auth: ClassVar[Auth | None] = None
     origins: ClassVar[Sequence[str]] = ()  # other allowed origins, e.g. ("https://app.example",)
     max_message_bytes: ClassVar[int] = 64 * 1024
     burst: ClassVar[int] = 30
     rate: ClassVar[float] = 10.0  # messages per second, sustained
     queue_size: ClassVar[int] = 256  # messages waiting for a slow client, before it is disconnected
-    recheck_seconds: ClassVar[float] = 30.0  # how often auth = "required" is checked between messages
+    recheck_seconds: ClassVar[float] = 30.0  # how often auth is checked between messages
 
     def __init__(self, context: Context, websocket: WebSocket, app: App) -> None:
         self.context = context
@@ -139,16 +143,17 @@ class Socket:
         with contextlib.suppress(TimeoutError, RuntimeError, WebSocketDisconnect):
             await asyncio.wait_for(self.websocket.close(code=code), CLOSE_SECONDS)
 
-    async def _signed_in(self) -> bool:
-        """Is the visitor still signed in? Their session may have ended elsewhere, even on another worker."""
+    async def _allowed(self) -> bool:
+        """Is the visitor still signed in, with the role or permission the socket needs? Their session may have
+        ended elsewhere, even on another worker, and a role may have been taken away."""
         session = self.context.peek_session()
         if session is not None and await self.app.sessions.load(session.id) is None:
             return False
         await self.app.resolve_user(self.context)
-        return self.context.user is not None
+        return await access.refusal(self.context, self.auth) is None
 
     async def _check_auth(self) -> None:
-        if not self._closing and not await self._signed_in():
+        if not self._closing and not await self._allowed():
             self._kick(POLICY_VIOLATION)
 
     def on_session_changed(self) -> None:
@@ -236,7 +241,7 @@ def _refusal(socket: Socket, code: str, message: Message) -> dict[str, Any]:
 
 
 async def _messages(socket: Socket, adapter: TypeAdapter[Any]) -> None:
-    """Receive until the client leaves or, for ``auth = "required"``, stops being signed in."""
+    """Receive until the client leaves or, for a socket with ``auth``, stops being allowed in."""
     cls, websocket = type(socket), socket.websocket
     messages = TokenBucket()
     while True:
@@ -250,7 +255,7 @@ async def _messages(socket: Socket, adapter: TypeAdapter[Any]) -> None:
         if text is not None and len(text.encode()) > cls.max_message_bytes:
             await socket.send(_refusal(socket, "too_large", Message("rw.socket.too_large")))
             continue
-        if cls.auth == "required" and not await socket._signed_in():
+        if cls.auth is not None and not await socket._allowed():
             await socket._close(POLICY_VIOLATION)
             return
         try:
@@ -268,7 +273,7 @@ async def _serve(app: App, socket: Socket, adapter: TypeAdapter[Any]) -> None:
     cls = type(socket)
     workers = [asyncio.create_task(socket._write())]
     session = socket.context.peek_session()
-    if cls.auth == "required":
+    if cls.auth is not None:
         workers.append(asyncio.create_task(socket._keep_checking_auth()))
         if session is not None:
             session.listeners.add(socket)
@@ -309,13 +314,14 @@ async def _end(app: App, socket: Socket, workers: list[asyncio.Task[None]]) -> N
 
 def socket_endpoint(app: App, cls: type[Socket]) -> Any:
     adapter = _message_adapter(cls)
+    access.needs(cls.auth)  # a mistake such as auth = "admin" fails when the socket is registered
 
     async def endpoint(websocket: WebSocket) -> None:
         if not same_origin(websocket, cls.origins):
             await websocket.close(code=POLICY_VIOLATION)
             return
         context = await app.context_for(websocket)
-        if cls.auth == "required" and context.user is None:
+        if await access.refusal(context, cls.auth) is not None:
             await websocket.close(code=POLICY_VIOLATION)
             return
         await websocket.accept()

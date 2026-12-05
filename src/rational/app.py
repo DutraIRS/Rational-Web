@@ -9,7 +9,7 @@ import logging
 import os
 import secrets
 import traceback
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from importlib import resources
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
@@ -19,6 +19,7 @@ from starlette.requests import HTTPConnection
 from starlette.types import Receive, Scope, Send
 
 from . import endpoints
+from .access import Access, Auth
 from .assets import Adapter, Asset, as_asset, render_assets
 from .bots import Limiter
 from .client.registry import ClientModules
@@ -194,6 +195,7 @@ class App:
             self.pages.on_dropped = self.resume.forget_soon  # a quota bounds what the store holds, too
         self.services: list[type] = []
         self.authenticator: Callable[[Context], Any] | None = None
+        self.access = Access()  # where roles come from and what they grant: see App.roles
         self._startup: list[Callable[[], Any]] = []
         self._shutdown: list[Callable[[], Any]] = []
         self._error_hooks: list[Callable[[ErrorInfo], Any]] = []
@@ -240,7 +242,7 @@ class App:
         path: str,
         *,
         title: str | None = None,
-        auth: str | None = None,
+        auth: Auth | None = None,
         paths: PathValues | Callable[[], PathValues] | None = None,
     ) -> Callable[[P], P]:
         """Register a ``Page`` subclass at ``path``. ``{name}`` segments become typed props.
@@ -378,6 +380,32 @@ class App:
         """
         self.authenticator = fn
         return fn
+
+    def roles(
+        self, fn: Callable[[Any], Any] | None = None, *, permissions: Mapping[str, Iterable[str]] | None = None
+    ) -> Any:
+        """Say where roles come from, and optionally what each role may do.
+
+        ``fn(user)`` (sync or async) gets the user the authenticator returned and returns their roles: a
+        list of names, or one. It runs on every request that needs a role, so read the roles from your
+        database or the user you just loaded, never from the session. ``permissions`` maps a role to the
+        permissions it grants, for ``permission("users.delete")``::
+
+            @app.roles(permissions={"admin": ["users.read", "users.delete"], "support": ["users.read"]})
+            async def roles_of(user):
+                return user.roles
+
+        Raises:
+            TypeError: a role's permissions are one text instead of a list, or a name is not text.
+        """
+        if permissions is not None:
+            self.access.grant(permissions)  # a mistake in the mapping fails here, not on the first request
+
+        def decorator(source: Callable[[Any], Any]) -> Callable[[Any], Any]:
+            self.access.source = source
+            return source
+
+        return decorator(fn) if fn is not None else decorator
 
     def static(self, path: str, directory: str) -> None:
         """Serve the files in ``directory`` under ``path``. In ``--dev``, a URL whose capitals differ from

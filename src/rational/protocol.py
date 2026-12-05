@@ -22,9 +22,9 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ValidationError
 from starlette.requests import HTTPConnection
 
-from . import dev
+from . import access, dev
 from .context import Context
-from .errors import InvalidInput, RationalError, Redirect
+from .errors import Forbidden, InvalidInput, RationalError, Redirect
 from .http import csrf_ok, declared_length, json_error, same_origin
 from .messages import Message
 from .metrics import refused
@@ -130,7 +130,10 @@ async def handle_event(app: App, request: Request) -> Response:
         return admitted
     runtime, session = admitted
     ctx = await app.context_for(request, session)
-    if runtime.requires_user and ctx.user is None:
+    denied = await access.refusal(ctx, runtime.auth)  # on every event: a role may be gone since the page opened
+    if isinstance(denied, Forbidden):
+        return _error(denied.status, denied.code, denied.message, ctx)
+    if denied is not None:
         return _stale(runtime, Message("rw.event.sign_in"), ctx)  # the reload leads to the login page
     async with app.session_lock(ctx), runtime.lock:
         if event.rev != runtime.revision:
@@ -245,7 +248,10 @@ async def _admit_stream(app: App, conn: HTTPConnection) -> PageRuntime | Refusal
     if isinstance(found, Refusal):
         return found
     runtime, session = found
-    if runtime.requires_user and (await app.context_for(conn, session)).user is None:
+    denied = await access.refusal(await app.context_for(conn, session), runtime.auth)
+    if isinstance(denied, Forbidden):
+        return Refusal(denied.status, denied.code, denied.message)
+    if denied is not None:
         return Refusal(403, "session", Message("rw.event.sign_in"))
     app.pages.promote(runtime)  # the browser kept the session cookie, as with an event
     if app.resume is not None:
@@ -264,13 +270,23 @@ async def handle_stream(app: App, request: Request) -> Response:
     if queue is None:
         return _error(429, "too_many_streams", "Too many open streams for this page", Context(app, request))
     return StreamingResponse(
-        _server_sent_events(app, runtime, queue),
+        _server_sent_events(app, request, runtime, queue),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
 
 
-async def _server_sent_events(app: App, runtime: PageRuntime, queue: Queue) -> AsyncIterator[str]:
+async def _still_allowed(app: App, conn: HTTPConnection, runtime: PageRuntime) -> bool:
+    """Is the page's visitor still allowed to follow it? A sign-out or a removed role ends the stream."""
+    if runtime.auth is None:
+        return True
+    session = await app.load_session(conn)
+    if session is None or session is not runtime.session:
+        return False
+    return await access.refusal(await app.context_for(conn, session), runtime.auth) is None
+
+
+async def _server_sent_events(app: App, conn: HTTPConnection, runtime: PageRuntime, queue: Queue) -> AsyncIterator[str]:
     def frame(data: dict[str, Any]) -> str:
         return f"data: {json.dumps(data, separators=(',', ':'))}\n\n"
 
@@ -281,6 +297,8 @@ async def _server_sent_events(app: App, runtime: PageRuntime, queue: Queue) -> A
                 batch = await asyncio.wait_for(queue.get(), STREAM_KEEPALIVE_SECONDS)
             except TimeoutError:
                 app.pages.get(runtime.id)  # an open stream keeps the page alive
+                if not await _still_allowed(app, conn, runtime):
+                    return
                 yield ": keepalive\n\n"
                 continue
             if batch is None:
@@ -329,6 +347,8 @@ async def _forward(app: App, websocket: WebSocket, runtime: PageRuntime, queue: 
             if not getter.done():
                 getter.cancel()
                 app.pages.get(runtime.id)  # an open socket keeps the page alive
+                if not await _still_allowed(app, websocket, runtime):
+                    break
                 continue
             batch = getter.result()
             if batch is None:

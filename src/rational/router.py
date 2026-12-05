@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from .component import Page
 
 if TYPE_CHECKING:
+    from .access import Auth
     from .pages import PathValues
 
 P = TypeVar("P", bound=type[Page])
@@ -35,7 +36,7 @@ class PageEntry:
     path: str
     page: type[Page]
     title: str | None = None
-    auth: str | None = None
+    auth: Auth | None = None
     paths: PathValues | Callable[[], PathValues] | None = None
 
 
@@ -56,7 +57,7 @@ class Router:
         path: str,
         *,
         title: str | None = None,
-        auth: str | None = None,
+        auth: Auth | None = None,
         paths: PathValues | Callable[[], PathValues] | None = None,
     ) -> Callable[[P], P]:
         """Record a ``Page`` subclass at ``path`` (relative to the router's prefix); see ``App.page``."""

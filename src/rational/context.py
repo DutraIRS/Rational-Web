@@ -32,6 +32,7 @@ class Context:
         self._session = session
         self.session_created = False
         self._user: Any = _UNRESOLVED
+        self._roles: tuple[Any, frozenset[str]] | None = None  # as looked up for this user, for this request
         self._locale: str | None = None
         self._cookies: Cookies | None = None
         self.websocket: Any = None  # set for Socket connections, which have no request
@@ -141,6 +142,52 @@ class Context:
     def set_user(self, user: Any) -> None:
         """Used by custom authenticators (``App.authenticator``)."""
         self._user = user
+        self._roles = None  # looked up again for whoever this is
+
+    async def roles(self) -> frozenset[str]:
+        """The roles of the signed-in user, from the function given to ``App.roles`` (none when signed out).
+
+        Looked up when first asked in a request, never kept across requests.
+        """
+        user = self.user
+        if user is None:
+            return frozenset()
+        if self._roles is None or self._roles[0] is not user:  # another user signed in meanwhile
+            roles = await self.require_app("roles").access.roles_of(user)
+            self._roles = (user, roles)
+        return self._roles[1]
+
+    async def permissions(self) -> frozenset[str]:
+        """What the user's roles grant, by the mapping given to ``App.roles``."""
+        roles = await self.roles()
+        return self.require_app("permissions").access.permissions_of(roles)
+
+    async def has_role(self, *names: str) -> bool:
+        """Does the user have any one of these roles? ``False`` when signed out."""
+        return not set(names).isdisjoint(await self.roles())
+
+    async def has_permission(self, *names: str) -> bool:
+        """Does the user have any one of these permissions? ``False`` when signed out."""
+        return not set(names).isdisjoint(await self.permissions())
+
+    async def require_role(self, *names: str) -> Any:
+        """The user, if they have any one of these roles.
+
+        Raises:
+            Unauthorized: not signed in (401).
+            Forbidden: signed in without the role (403).
+        """
+        from .access import enforce, role
+
+        await enforce(self, role(*names))
+        return self.user
+
+    async def require_permission(self, *names: str) -> Any:
+        """The user, if they have any one of these permissions. Raises like :meth:`require_role`."""
+        from .access import enforce, permission
+
+        await enforce(self, permission(*names))
+        return self.user
 
     @property
     def db(self) -> Database:
