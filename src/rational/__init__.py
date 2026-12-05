@@ -61,6 +61,7 @@ from .i18n import I18n
 from .limits import Limits
 from .logging import Logging
 from .metrics import Metrics
+from .postgresbus import PostgresBus
 from .rendering import h, unsafe_html
 from .router import Router
 from .sockets import Socket
@@ -120,6 +121,7 @@ __all__ = [
     "NotFound",
     "Page",
     "PersistentSessionStore",
+    "PostgresBus",
     "RedisBus",
     "RedisSessionDriver",
     "RemoteError",
