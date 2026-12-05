@@ -60,6 +60,9 @@ logs a warning the first time a URL under ``app.static`` is spelled differently 
    (below). Otherwise run one worker per container, or use sticky sessions when you run several
    (``--workers N`` prints a reminder without them).
 
+Probes for a load balancer or an orchestrator, and Prometheus metrics, are described in
+:doc:`health-and-metrics`.
+
 Stopping
 --------
 

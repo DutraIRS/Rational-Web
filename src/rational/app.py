@@ -28,6 +28,7 @@ from .context import Context
 from .dev import BOOT_PATH, DEV_SCRIPT_PATH, is_dev_environment
 from .dev import error_page as dev_error_page
 from .errors import ErrorInfo
+from .health import Health
 from .http import (
     SESSION_COOKIE,
     THEME_COOKIE,
@@ -164,6 +165,7 @@ class App:
         self.csp = csp
         self.session_ttl = session_ttl
         self.logging = Logging()
+        self.health = Health(self)  # /_rational/live and /_rational/ready; @app.health.check adds to them
 
         self.compiler = StyleCompiler(self.theme or get_theme("modern"), breakpoints, containers)
         self.sessions: SessionBackend = SessionStore(ttl=session_ttl) if session_store is None else session_store

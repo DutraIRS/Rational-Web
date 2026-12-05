@@ -83,6 +83,7 @@ Not sure where *you* should start?
    batteries
    projects
    running
+   health-and-metrics
    serverless
    concurrency
    i18n

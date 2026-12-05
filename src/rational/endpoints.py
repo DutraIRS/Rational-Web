@@ -47,6 +47,7 @@ def install(app: App) -> None:
     ]
     for path, endpoint, method in routes:
         app.fastapi.add_api_route(path, endpoint, methods=[method], include_in_schema=False)
+    app.health.install()
     if app.websocket:
         app.fastapi.add_api_websocket_route(WS_PATH, websocket_endpoint(app))
     app.fastapi.add_exception_handler(StarletteHTTPException, _http_error(app))  # type: ignore[arg-type]

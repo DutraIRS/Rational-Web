@@ -127,6 +127,9 @@ Jobs and email
 .. automodule:: rational.accounts
    :members: Accounts
 
+.. automodule:: rational.health
+   :members: Health, ping
+
 .. automodule:: rational.seo
    :members: Seo, structured
 

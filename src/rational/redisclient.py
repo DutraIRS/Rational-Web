@@ -48,3 +48,7 @@ class RedisBacked:
         if self._owns_client:
             self._owns_client = False
             await self.client.aclose()
+
+    async def ping(self) -> None:
+        """Round-trip to Redis (the health check of the app uses it); raises if it cannot be reached."""
+        await self.client.ping()
