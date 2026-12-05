@@ -108,8 +108,11 @@ class PageRoute:
     async def __call__(self, request: Request) -> Response:
         app = self.app
         ctx = await app.context_for(request)
-        async with app.session_lock(ctx):
-            return await self._serve(request, ctx)
+        try:
+            async with app.session_lock(ctx):
+                return await self._serve(request, ctx)
+        finally:
+            ctx.release_request()  # a page view keeps this context: not the server's connection with it
 
     async def _serve(self, request: Request, ctx: Context) -> Response:
         app = self.app

@@ -48,6 +48,13 @@ All notable changes to this project are documented here. The format follows
     not resume after an hour);
   - a page view dropped because its session or address is over its quota loses its snapshot too;
   - signing in or out deletes the snapshots of the session's page views, which nothing could resume anyway.
+- A page view no longer grows in memory while it is open:
+  - it kept the request of its last event, body included (up to `Limits.max_request_bytes`, 64 KiB), until
+    the next one. The request is let go when its response is built;
+  - a style built from a changing value (`Style(width=f"{n}px")`) added a class on every change, on the
+    server and in the browser, and none was ever dropped: 5,000 clicks left 5,002 classes. Past 2,000
+    classes (or twice what the page really uses) the browser is told to drop its rules (`css_reset` in the
+    reply) and gets the page again with the rules it uses now.
 
 ### Added
 - `State(..., snapshot=False)` keeps a value out of page snapshots (a card number, a one-time code). It

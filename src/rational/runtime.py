@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from .context import Context
 
 MAX_FLUSH_PASSES = 8
+MAX_PAGE_STYLES = 2_000  # style classes a page view gathers before its style sheet starts again
 
 log = logging.getLogger("rational")
 
@@ -94,6 +95,7 @@ class PageRuntime:
         self.seq = 0  # bumped for every batch of patches sent, over HTTP or the stream
         self.served = False  # the page HTML has been delivered to the browser
         self.snapshot_kept = False  # its snapshot is stored for the full time (the page has been used)
+        self._styles_in_use = 0  # style classes the page used when its style sheet last started again
         self.closed = False
         self.wants_stream = False
         self.tasks: dict[asyncio.Task[None], str] = {}
@@ -420,10 +422,29 @@ class PageRuntime:
             "css": self.sheet.drain(),
             "actions": self.take_actions(),
         }
+        if self.sheet.take_restart():
+            batch["css_reset"] = True  # "css" is every rule the page uses now: the browser drops the others
+            self._styles_in_use = len(self.sheet)
         scripts = self.take_scripts(self.base)
         if scripts:
             batch["load"] = scripts
         return batch
+
+    def _restart_styles(self) -> None:
+        """Start the page's style sheet again once it holds far more classes than the page uses.
+
+        A style built from a changing value (``Style(width=f"{n}px")``) adds a class on every change, here
+        and in the browser, for as long as the page view lives. Past ``MAX_PAGE_STYLES`` (or twice what
+        the page used after the last time, for a page that really uses that many) the browser is told to
+        drop the rules it holds, and the whole page is sent again with the rules it uses now.
+        """
+        if len(self.sheet) <= max(MAX_PAGE_STYLES, 2 * self._styles_in_use):
+            return
+        self.sheet.restart()
+        for module in self.islands.values():  # sent once per page, not gathered by rendering
+            for style in module.styles:
+                self.sheet.use(style)
+        self.resend()
 
     def on_session_changed(self) -> None:
         """Called by the session whenever it changes (from any tab); pushes the result to our streams."""
@@ -538,6 +559,7 @@ class PageRuntime:
         """Rerender dirty components (outermost first) into morph patches."""
         await self.run_watchers()
         self.refresh_session_state()
+        self._restart_styles()
         patches: list[dict[str, Any]] = []
         for _ in range(MAX_FLUSH_PASSES):
             if not self.dirty:

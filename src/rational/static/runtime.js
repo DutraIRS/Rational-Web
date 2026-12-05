@@ -223,6 +223,7 @@
     load(data.load);
     if (typeof data.rev === "number") rev = data.rev;
     if (data.csrf) M.csrf = data.csrf;
+    if (data.css_reset) dropCss();  // data.css is then every rule the page uses, and its patch is the whole page
     if (data.css && data.css.length) insertCss(data.css);
     for (const p of data.patches || []) {
       const el = document.querySelector(`[data-rw-c="${CSS.escape(p.id)}"]`);
@@ -251,6 +252,11 @@
       else if (a.op === "js") runOps(a.ops, document.body);
     }
     emit(document, "rw:updated", { rev });
+  }
+
+  function dropCss() {
+    const sheet = document.getElementById("rw-styles").sheet;
+    while (sheet.cssRules.length) sheet.deleteRule(sheet.cssRules.length - 1);
   }
 
   function insertCss(rules) {

@@ -55,6 +55,18 @@ class Context:
         client = connection.client if connection is not None else None
         return client.host if client else None
 
+    def release_request(self) -> None:
+        """Keep what describes the request (its URL, headers and client address), and let the rest go.
+
+        A page view holds the context of its latest request until the next one arrives. The request
+        itself would keep its body alive with it (an event's payload, up to ``max_event_bytes``), and
+        the server's connection.
+        """
+        if self.request is not None:
+            from starlette.requests import Request as StarletteRequest
+
+            self.request = StarletteRequest(self.request.scope)
+
     def apply_cookies(self, response: Any, *, secure: bool) -> None:
         if self._cookies is not None:
             self._cookies.apply(response, secure=secure)

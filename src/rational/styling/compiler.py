@@ -298,6 +298,22 @@ class StyleSheet:
         self.compiler = compiler
         self._seen: set[str] = set()
         self._pending: list[str] = []
+        self._restarted = False
+
+    def __len__(self) -> int:
+        """How many classes the browser holds, or is about to be sent."""
+        return len(self._seen)
+
+    def restart(self) -> None:
+        """Forget what the browser holds: it is told to drop it, and is sent what the page uses from here on."""
+        self._seen.clear()
+        self._pending.clear()
+        self._restarted = True
+
+    def take_restart(self) -> bool:
+        """Whether the browser must drop the rules it holds before adding the drained ones (asked once)."""
+        restarted, self._restarted = self._restarted, False
+        return restarted
 
     def use(self, style: Style) -> str:
         compiled = self.compiler.compile(style)

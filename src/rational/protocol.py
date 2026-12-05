@@ -1,8 +1,9 @@
 """The browser <-> server protocol (v1): events over HTTP POST, patches pushed over SSE or a WebSocket.
 
 Event request: ``{v, page, rev, handler, payload}`` + ``X-RW-CSRF`` header + session cookie.
-Event reply: ``{v, rev, seq, patches, css: [rule], actions: [...], load?, error?, csrf?}`` where a patch
-is ``{op: "morph", id, html}`` or ``{op: "edit", id, edits}``. A pushed batch is the same without ``rev``.
+Event reply: ``{v, rev, seq, patches, css: [rule], actions: [...], load?, error?, csrf?, css_reset?}``
+where a patch is ``{op: "morph", id, html}`` or ``{op: "edit", id, edits}``. A pushed batch is the same
+without ``rev``. With ``css_reset`` the browser first drops the rules earlier batches gave it.
 """
 
 from __future__ import annotations
@@ -133,19 +134,27 @@ async def handle_event(app: App, request: Request) -> Response:
         if event.rev != runtime.revision:
             return _stale(runtime, "This page changed in another request; reload it before continuing")
         runtime.context = ctx
-        runtime.refresh_session_state()
-        error, status = await _dispatch(app, runtime, event, request, ctx)
-        patches: list[dict[str, Any]] = []
         try:
-            patches = await runtime.flush()
-        except Exception as e:  # noqa: BLE001 - a re-render failed: the page stays usable; the next event resends it
-            runtime.resend()
-            failure = await _failure(app, runtime, e, request, ctx, event.handler)
-            if failure[0] is not None:
-                error, status = failure
-        response = await _reply(app, runtime, ctx, patches, error, status)
-        await app.finish(request, response, ctx)
-        return response
+            return await _handle(app, runtime, event, request, ctx)
+        finally:
+            ctx.release_request()  # the page view keeps this context until its next event, not the event's body
+
+
+async def _handle(app: App, runtime: PageRuntime, event: EventRequest, request: Request, ctx: Context) -> Response:
+    """Run the event's handler on its page and answer with what changed."""
+    runtime.refresh_session_state()
+    error, status = await _dispatch(app, runtime, event, request, ctx)
+    patches: list[dict[str, Any]] = []
+    try:
+        patches = await runtime.flush()
+    except Exception as e:  # noqa: BLE001 - a re-render failed: the page stays usable; the next event resends it
+        runtime.resend()
+        failure = await _failure(app, runtime, e, request, ctx, event.handler)
+        if failure[0] is not None:
+            error, status = failure
+    response = await _reply(app, runtime, ctx, patches, error, status)
+    await app.finish(request, response, ctx)
+    return response
 
 
 async def _read_event(app: App, request: Request) -> EventRequest | Response:
