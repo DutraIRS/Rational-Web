@@ -258,24 +258,41 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 
 **0.6: more batteries**
 - [ ] File uploads and storage (local, S3-compatible), with size and type checks
+      *(in progress: storage and the server side are built; the browser side and the docs are not)*
 - [ ] Admin panel generated from SQLAlchemy models
 - [ ] Two-factor sign-in (TOTP), then passkeys
 - [ ] Roles and permissions
+      *(built; waiting for review)*
 - [ ] Caching (`@cached`, memory or Redis)
+      *(built; waiting for review)*
 - [ ] Health checks and Prometheus metrics
+      *(built; waiting for review)*
 - [ ] Content collections: Markdown with front matter as pages
 - [ ] Notifications: in-app, email and web push
 - [ ] Translatable framework messages (validation summary, expired page, 404, rate limits)
+      *(built; waiting for review)*
 - [ ] Plurals by each language's rules (CLDR), and number and date formatting
+      *(in progress: plurals are built; number and date formatting is not)*
 - [ ] Progressive web apps (manifest, offline service worker), then desktop builds
 - [ ] More events: pointer, hover, focus, key up, scroll, touch, drag and drop
+      *(in progress: built and tested; the docs are not written)*
 - [ ] Error boundaries: a part of the page that fails shows a fallback, not an error page
 - [ ] Client components: DOM refs, browser APIs and JavaScript modules from npm
 - [ ] More components: radio group, date picker, combobox, data grid, virtual lists, sortable lists
+      *(in progress: radio group, date picker (the native input), combobox and data grid are built)*
 - [ ] Devtools: the component tree, state and patches of a page, in `--dev`
 - [ ] Hot reload that keeps the page's state
 - [ ] A PostgreSQL bus (`LISTEN`/`NOTIFY`), so several workers need only the database
+      *(built; waiting for review)*
 - [ ] CI runs several workers against a real Redis, and builds and starts the Docker recipe
+      *(written; it has not run in CI yet)*
+- [x] Page views that cannot pile up: a quota per address, page snapshots deleted once nothing can use
+      them, and a bounded amount of memory per page view
+- [ ] Personal pages kept out of shared caches (`private`, no `ETag`), and `no-store` on `@remote` responses
+- [ ] Account-link tokens kept out of the access log; API docs off in production unless asked for
+- [ ] A docstring on every public name
+- [ ] Docs: one learning path, every `App` argument and CLI flag, an upgrading page
+      *(in progress: how-to guides, a troubleshooting page and a "How it works" page are built)*
 
 **0.7: platforms and real services** (these need a paid developer account or a cloud account)
 - [ ] Mobile shells for iOS and Android (Apple's developer account costs $99 a year, Google Play $25 once)
