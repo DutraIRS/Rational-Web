@@ -216,8 +216,9 @@ component is restored to how it looked before::
 
    Button("Like", on_click=[js.optimistic(js.add_class("liked")), self.like])
 
-The full set, each taking an optional ``target`` selector (default: the element itself;
-``closest:<selector>`` searches ancestors):
+The full set. Most take an optional ``target`` selector (default: the element itself;
+``closest:<selector>`` searches ancestors); ``focus``, ``scroll_to`` and ``open_dialog`` need one,
+and ``confirm``, ``optimistic`` and the theme and locale operations take none:
 
 * classes and attributes: ``toggle_class``, ``add_class``, ``remove_class``, ``set_attr``, ``toggle_attr``
 * visibility: ``show``, ``hide``, ``toggle`` (the ``hidden`` attribute) and ``remove``

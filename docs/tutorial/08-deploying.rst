@@ -10,7 +10,8 @@ The same ``app.py`` runs in production:
 Production mode serves everything from one origin: your pages at ``/``, the JSON API under
 ``/api`` (with Swagger UI at ``/api/docs``) and Rational's own assets under ``/_rational``. It
 turns off debug output, listens on ``$HOST`` and ``$PORT``, and trusts ``X-Forwarded-*``
-headers from your reverse proxy.
+headers from the proxies listed in ``$FORWARDED_ALLOW_IPS`` (by default only ``127.0.0.1``, a
+proxy on the same machine).
 
 Point the database at a real server through the environment:
 
@@ -33,6 +34,11 @@ A container image:
 
    Live page state is kept in the server's memory. Run one process per container, or use sticky
    sessions or page snapshots when you run several.
+
+   When the reverse proxy runs elsewhere (another container, a load balancer), set
+   ``FORWARDED_ALLOW_IPS`` to its address. Otherwise the app ignores the proxy's headers: every
+   visitor seems to come from the proxy, so they all share one rate limit, and cookies lose the
+   ``Secure`` flag.
 
 :doc:`../running` covers the other options: any ASGI server, ``python -m rational``,
 mounting inside an existing FastAPI app, sub-paths behind a proxy and Content Security Policy.

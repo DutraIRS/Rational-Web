@@ -160,7 +160,7 @@ class Statements(FunctionCore):
             first = True
             for handler in node.handlers:
                 types = self.exception_types(handler)
-                test = "true" if types is None else f"$rt.caught($e, {json.dumps(types)})"
+                test = "$rt.caught($e)" if types is None else f"$rt.caught($e, {json.dumps(types)})"
                 self.emit(f"{'if' if first else '} else if'} ({test}) {{")
                 first = False
                 self.depth += 1

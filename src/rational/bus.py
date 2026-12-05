@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections import defaultdict
 from collections.abc import Callable
 from typing import Any, Protocol
 
@@ -36,7 +35,7 @@ class MemoryBus:
     """In-process bus. Share one instance between apps to simulate several workers in tests."""
 
     def __init__(self) -> None:
-        self._subscribers: dict[str, list[Callback]] = defaultdict(list)
+        self._subscribers: dict[str, list[Callback]] = {}
 
     async def publish(self, channel: str, message: str) -> None:
         for callback in list(self._subscribers.get(channel, ())):
@@ -46,11 +45,14 @@ class MemoryBus:
                 log.exception("bus subscriber failed")
 
     async def subscribe(self, channel: str, callback: Callback) -> Unsubscribe:
-        self._subscribers[channel].append(callback)
+        self._subscribers.setdefault(channel, []).append(callback)
 
         async def unsubscribe() -> None:
-            with contextlib.suppress(ValueError):
-                self._subscribers[channel].remove(callback)
+            callbacks = self._subscribers.get(channel, [])
+            if callback in callbacks:
+                callbacks.remove(callback)
+            if not callbacks:
+                self._subscribers.pop(channel, None)  # channels come and go with rooms: keep only those in use
 
         return unsubscribe
 
@@ -86,24 +88,18 @@ class RedisBus:
             self._pubsub = self.client.pubsub()
         first = channel not in self._callbacks
         self._callbacks.setdefault(channel, []).append(callback)
-        if first:
-            confirmed = self._pending[channel] = asyncio.Event()
-            try:
+        try:
+            if first:
+                self._pending[channel] = asyncio.Event()
                 await self._pubsub.subscribe(channel)
-            except Exception:
-                self._callbacks.pop(channel, None)
-                self._pending.pop(channel, None)
-                raise
-        if self._reader is None or self._reader.done():
-            self._reader = asyncio.get_running_loop().create_task(self._read())
-        if first:
-            # PUBLISH travels on another connection: until Redis has confirmed the SUBSCRIBE, it may handle a
-            # publish first and drop the message.
-            try:
-                await asyncio.wait_for(confirmed.wait(), self.subscribe_timeout)
-            except TimeoutError:
-                log.warning("Redis has not confirmed the subscription to %s yet", channel)
-            finally:
+            if self._reader is None or self._reader.done():
+                self._reader = asyncio.get_running_loop().create_task(self._read())
+            await self._confirmation(channel)
+        except BaseException:  # failed or cancelled: the caller gets no unsubscribe, so leave nothing behind
+            self._forget(channel, callback)
+            raise
+        finally:
+            if first:
                 self._pending.pop(channel, None)
 
         async def unsubscribe() -> None:
@@ -117,6 +113,27 @@ class RedisBus:
 
         return unsubscribe
 
+    async def _confirmation(self, channel: str) -> None:
+        """Wait for Redis to confirm the SUBSCRIBE to ``channel``, if it has not yet.
+
+        PUBLISH travels on another connection: until Redis has confirmed the SUBSCRIBE, it may handle a publish
+        first and drop the message. A second subscriber waits for the first one's confirmation too.
+        """
+        confirmed = self._pending.get(channel)
+        if confirmed is None:
+            return
+        try:
+            await asyncio.wait_for(confirmed.wait(), self.subscribe_timeout)
+        except TimeoutError:
+            log.warning("Redis has not confirmed the subscription to %s yet", channel)
+
+    def _forget(self, channel: str, callback: Callback) -> None:
+        callbacks = self._callbacks.get(channel, [])
+        if callback in callbacks:
+            callbacks.remove(callback)
+        if not callbacks:
+            self._callbacks.pop(channel, None)
+
     async def _read(self) -> None:
         while True:
             try:
@@ -124,7 +141,10 @@ class RedisBus:
                     self._dispatch(item)
                 if not self._callbacks:
                     return  # the last channel was unsubscribed; the next subscribe starts a new reader
-                # A subscribe arrived while this loop was ending, and saw this reader still running: go on.
+                # A subscribe arrived while this loop was ending, and saw this reader still running. redis-py records
+                # a channel only once its SUBSCRIBE is sent, and listen() returns at once while it holds none: subscribe
+                # to what is held again, so that listen() waits for messages instead of this loop spinning.
+                await self._pubsub.subscribe(*self._callbacks)
             except Exception:
                 if not self._callbacks:
                     return

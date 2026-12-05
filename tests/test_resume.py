@@ -1,5 +1,6 @@
 """Resumable pages: state survives eviction of the in-memory runtime."""
 
+import asyncio
 import logging
 
 import pytest
@@ -7,6 +8,9 @@ import pytest
 from rational import App, Button, Column, Component, Page, PersistentSessionStore, State, Text
 from rational.stores import MemorySessionDriver
 from rational.testing import EventFailedError, TestClient
+
+from .test_live_session import handler_of
+from .test_push import Raw
 
 
 def make_app(snapshots=None, **kwargs):
@@ -177,6 +181,59 @@ def deployed(driver, version):
             return Counter()
 
     return TestClient(app)
+
+
+def ticking_deployment(driver, version, running):
+    """A page whose ``mount()`` starts a task, as served by one release of the app."""
+    app = App(page_snapshots=driver, session_store=PersistentSessionStore(driver))
+
+    class Ticker(Component):
+        def mount(self):
+            self.run_task(self.tick)
+
+        async def tick(self):
+            running.append(version)
+            try:
+                await asyncio.Event().wait()
+            finally:
+                running.remove(version)
+
+        def render(self):
+            return Text("ticking")
+
+    class Counter(Component):
+        if version == "old":
+            n = State(0)
+        else:
+            count = State(0)  # renamed: the old snapshot no longer fits
+
+        def inc(self):
+            if version == "old":
+                self.n += 1
+
+        def render(self):
+            return Button("+", on_click=self.inc)
+
+    @app.page("/")
+    class Home(Page):
+        def render(self):
+            return Column(Ticker(), Counter())
+
+    return app
+
+
+async def test_a_page_that_cannot_be_resumed_stops_what_its_mount_started():
+    """Otherwise each event sent to it leaves one more task running, for good."""
+    driver, running = MemorySessionDriver(), []
+    raw = Raw(ticking_deployment(driver, "old", running))
+    manifest, html = await raw.open_page()
+    assert (await raw.event(manifest, handler_of(html)))[0] == 200  # saves n=1
+    raw.app = ticking_deployment(driver, "new", running)  # the next events reach a worker running the new code
+    for _ in range(3):
+        status, data = await raw.event(manifest, handler_of(html))
+        assert status == 410 and data["error"]["code"] == "expired"
+    await asyncio.sleep(0.05)
+    assert running == ["old"]
 
 
 @pytest.mark.parametrize("version", ["renamed", "retyped"])

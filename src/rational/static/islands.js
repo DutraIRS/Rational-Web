@@ -13,7 +13,12 @@
   class Cancelled extends Error {}
   const none = (x) => x === null || x === undefined;
   const error = (type, message) => new PyError(type, none(message) ? "" : str(message));
-  const caught = (e, types) => e instanceof PyError ? types.includes(e.pyType) : types.includes("RuntimeError");
+  // No except clause catches Cancelled: a component's code stops once the component has left the page.
+  const caught = (e, types) => {
+    if (e instanceof Cancelled) return false;
+    if (!types) return true;  // except Exception, or a bare except
+    return e instanceof PyError ? types.includes(e.pyType) : types.includes("RuntimeError");
+  };
 
   // ---- types, truthiness, equality ------------------------------------------------------------------
   const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -687,7 +692,7 @@
 
   function dispose(c) {
     c.alive = false;
-    instances.delete(c.uid);
+    if (instances.get(c.uid) === c) instances.delete(c.uid);  // a new instance may hold the same uid by now
   }
 
   function ownSlots(el) {

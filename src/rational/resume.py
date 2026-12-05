@@ -142,6 +142,7 @@ class PageResumer:
         ctx = await app.context_for(request, session)
         if route.auth == "required" and ctx.user is None:
             return None
+        runtime: PageRuntime | None = None
         try:
             page = route.build(snap["params"])
             runtime = PageRuntime(page, ctx, StyleSheet(app.compiler))
@@ -153,11 +154,13 @@ class PageResumer:
             runtime.restore = snap["components"]
             runtime.resuming = True
             await runtime.render_page()
-        except StateMismatch as e:  # after a deploy: nothing went wrong, the browser loads the page afresh
-            log.info("page %s cannot be resumed: %s", page_id, e)
-            return None
-        except Exception:
-            log.exception("could not resume page %s", page_id)
+        except Exception as e:
+            if runtime is not None:
+                runtime.dispose()  # stop what mount() started: nobody would ever see this page view
+            if isinstance(e, StateMismatch):  # after a deploy: nothing went wrong, the browser loads the page afresh
+                log.info("page %s cannot be resumed: %s", page_id, e)
+            else:
+                log.exception("could not resume page %s", page_id)
             return None
         runtime.restore = {}
         runtime.resuming = False

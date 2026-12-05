@@ -271,6 +271,66 @@ class Signup(ClientComponent):
         )
 
 
+class Ticker(ClientComponent):
+    """A polling loop that catches errors, as many do: it must still stop once the component leaves the page."""
+
+    async def hydrated(self):
+        while True:
+            try:
+                await asyncio.sleep(0.02)
+                print("tick")
+            except Exception:
+                print("caught")
+
+    def render(self):
+        return Text("Ticking")
+
+
+class TickerShell(Component):
+    on = State(True)
+
+    def stop(self):
+        self.on = False
+
+    def render(self):
+        return Column(Button("Stop ticking", on_click=self.stop), Ticker() if self.on else Text("Stopped"))
+
+
+class Swapper(Component):
+    """A server component that puts one client component or another in the same place."""
+
+    echo = State(False)
+
+    def swap(self):
+        self.echo = not self.echo
+
+    def render(self):
+        return Column(Button("Swap", on_click=self.swap), Echo() if self.echo else Counter(label="Swapped"))
+
+
+class Slow(ClientComponent):
+    note = State("loading")
+
+    async def mount(self):
+        await asyncio.sleep(0.3)
+        self.note = "loaded"
+
+    def render(self):
+        return Text(f"Slow {self.note}")
+
+
+class ClientSwapper(ClientComponent):
+    """The same in the browser: a parent client component swaps its child for one of another kind."""
+
+    slow = State(False)
+
+    def swap(self):
+        self.slow = not self.slow
+
+    def render(self):
+        return Column(Button("Client swap", on_click=self.swap), Slow() if self.slow else Counter(label="Quick"))
+
+
 def make_app():
     app = App()
     app.service(Todos)
@@ -296,6 +356,16 @@ def make_app():
 
         def render(self):
             return TodoList()
+
+    @app.page("/ticker")
+    class TickerPage(Page):
+        def render(self):
+            return TickerShell()
+
+    @app.page("/swap")
+    class SwapPage(Page):
+        def render(self):
+            return Column(Swapper(), ClientSwapper())
 
     @app.page("/semantics")
     class SemanticsPage(Page):

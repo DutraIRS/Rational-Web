@@ -176,7 +176,8 @@ class SessionBackend(Protocol):
     ``get``, ``create`` and ``sweep`` are synchronous and local. The rest may talk to a store outside
     the process: ``load`` runs at the start of a request, ``rotate`` gives a session a new id and CSRF
     token (login, logout) before the response names the new id, and ``save`` runs when the request is
-    done with the session. A purely in-memory store makes all three trivial.
+    done with the session. A purely in-memory store makes all three trivial. A store may also offer
+    ``discard(session)``, to forget at once a session whose browser never got the cookie.
     """
 
     def get(self, sid: str | None) -> Session | None: ...
@@ -226,6 +227,10 @@ class SessionStore:
 
     def sweep(self) -> int:
         return self._store.sweep() + self._new.sweep()
+
+    def discard(self, session: Session) -> None:
+        """Forget a session whose browser never got the cookie (a first-time visitor whose page was refused)."""
+        self._drop(session.id)
 
     def _promote(self, session: Session) -> None:
         """The browser came back with the cookie: keep the session in the main pool from now on."""

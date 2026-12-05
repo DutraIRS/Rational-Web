@@ -86,7 +86,7 @@ def _inspect(handler: Callable[..., Any], func: Callable[..., Any]) -> _Shape:
 
 def _annotation(func: Callable[..., Any], name: str) -> Any:
     try:
-        return typing.get_type_hints(func).get(name, Any)
+        return typing.get_type_hints(func, include_extras=True).get(name, Any)  # Annotated constraints too
     except NameError as e:  # an annotation that only exists for type checkers, or a local class
         log.warning("%r takes unvalidated input: its annotations cannot be resolved (%s)", func, e)
     except Exception:  # no annotations to read: a callable object, say

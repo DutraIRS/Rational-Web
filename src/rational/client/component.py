@@ -49,7 +49,8 @@ class ClientComponent(Component):
         """Call a ``@remote`` method of a registered service and return its result as JSON data.
 
         In the browser this is an HTTP request (with the session's CSRF token); on the server, during
-        the first render, the method is called directly. Either way the result is plain JSON data
+        the first render, the method is called directly, with the same sign-in check and ``@limit``
+        budget as its HTTP endpoint. Either way the result is plain JSON data
         (dicts, lists, strings, numbers), and any failure is raised as :class:`~rational.RemoteError`.
         """
         service = getattr(method, "__rw_service__", None)
@@ -63,6 +64,8 @@ class ClientComponent(Component):
         try:
             if spec.auth == "required" and context.user is None:
                 raise RemoteError("Please sign in", code="unauthorized", status=401)
+            if app is not None:
+                await app.limiter.check(method, context)  # the same @limit budget as the HTTP endpoint
             result = await invoke(
                 getattr(service(context), method.__name__),
                 kwargs=args,

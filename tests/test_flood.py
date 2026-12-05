@@ -21,8 +21,8 @@ class Counter(Component):
         return Button(f"Count: {self.count}", on_click=self.increment)
 
 
-def counter_app(**limits):
-    app = App(limits=Limits(**limits))
+def counter_app(session_store=None, **limits):
+    app = App(limits=Limits(**limits), session_store=session_store)
 
     @app.page("/")
     class Home(Page):
@@ -95,6 +95,24 @@ def test_new_visitor_pages_are_limited_per_ip_without_a_cookie():
 
     assert returning.open("/").status_code == 200  # a visitor with a session is not counted
     assert anonymous_get(app, "/about").status_code == 200  # nor are pages that need no session
+
+
+@pytest.mark.parametrize("persistent", [False, True], ids=["memory", "persistent"])
+def test_refused_first_time_visitors_get_no_session_either(persistent):
+    """Or a flood of refused requests would push out the sessions of first-time visitors who use the site."""
+    driver = MemorySessionDriver()
+    store = PersistentSessionStore(driver) if persistent else SessionStore(max_new=3)
+    app = counter_app(session_store=store, new_visitor_pages="2/minute")
+    user = TestClient(app).open("/")  # has not clicked yet: its session waits in the pool for new ones
+    assert anonymous_get(app).status_code == 200
+    for _ in range(10):
+        assert anonymous_get(app).status_code == 429
+
+    assert len(store._new) == 2
+    if persistent:
+        assert len(driver._items) == 2  # no record written for them either
+    user.click("Count: 0")
+    assert "Count: 1" in user.text
 
 
 def test_limits_are_validated():

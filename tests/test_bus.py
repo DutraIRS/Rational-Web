@@ -146,6 +146,17 @@ async def test_memory_bus_isolates_a_failing_subscriber():
     assert got == ["x"]
 
 
+async def test_memory_bus_forgets_a_channel_once_nobody_listens():
+    """Rooms come and go, each with its own channel: an empty one must not stay behind."""
+    bus, got = MemoryBus(), []
+    for room in range(100):
+        unsubscribe = await bus.subscribe(f"room:{room}", got.append)
+        await unsubscribe()
+    await unsubscribe()  # a second call changes nothing
+    await bus.publish("room:99", "late")
+    assert bus._subscribers == {} and got == []
+
+
 BUSES = ["fakeredis"]
 if os.environ.get("RATIONAL_TEST_REDIS"):
     BUSES.append("real-redis")
@@ -370,4 +381,84 @@ async def test_a_publish_right_after_subscribe_is_not_lost():
     await bus.subscribe("c", got.append)
     await bus.publish("c", "first")
     await eventually(lambda: got == ["first"])
+    await bus.close()
+
+
+async def test_a_second_subscriber_also_waits_for_redis_to_confirm():
+    bus, first, second = RedisBus(LaggingRedis()), [], []
+    pending = asyncio.get_running_loop().create_task(bus.subscribe("c", first.append))
+    await asyncio.sleep(0)  # the first SUBSCRIBE is on its way, not confirmed yet
+    await bus.subscribe("c", second.append)
+    await bus.publish("c", "hello")
+    await eventually(lambda: second == ["hello"])
+    await pending
+    await bus.close()
+
+
+class PubSubLikeRedisPy:
+    """redis.asyncio's PubSub where it matters: a channel is recorded only once its SUBSCRIBE has been sent, and
+    listen() runs while a channel is recorded, so with none it returns without waiting."""
+
+    def __init__(self):
+        self.channels, self.leaving, self.queue = set(), set(), asyncio.Queue()
+        self.slow, self.instant_listens = False, 0
+
+    def pubsub(self):
+        return self
+
+    async def subscribe(self, *channels):
+        if self.slow:  # reconnecting, or a health check's PING
+            await asyncio.sleep(0.05)
+        for channel in channels:
+            await self.queue.put({"type": "subscribe", "channel": channel.encode(), "data": 1})
+        self.channels.update(channels)
+
+    async def unsubscribe(self, *channels):
+        self.leaving.update(channels)
+        for channel in channels:
+            await self.queue.put({"type": "unsubscribe", "channel": channel.encode(), "data": 0})
+
+    async def publish(self, channel, message):
+        if channel in self.channels:
+            await self.queue.put({"type": "message", "channel": channel.encode(), "data": message.encode()})
+
+    async def listen(self):
+        if not self.channels:
+            self.instant_listens += 1
+            if self.instant_listens > 100:
+                raise RuntimeError("spinning")  # end the test instead of blocking the event loop for good
+        while self.channels:
+            item = await self.queue.get()
+            if item["type"] == "unsubscribe" and item["channel"].decode() in self.leaving:
+                self.channels.discard(item["channel"].decode())
+            yield item
+
+    async def aclose(self):
+        pass
+
+
+async def test_the_reader_waits_while_a_subscribe_is_on_its_way():
+    """After the last unsubscribe, listen() ends while the next subscribe is still being sent: never spin on it."""
+    redis = PubSubLikeRedisPy()
+    bus, got = RedisBus(redis), []
+    bus.reconnect_delay = 0
+    leave = await bus.subscribe("a", print)
+    redis.slow = True
+    await leave()
+    await bus.subscribe("b", got.append)
+    await bus.publish("b", "hi")
+    await eventually(lambda: got == ["hi"])
+    assert redis.instant_listens <= 1
+    await bus.close()
+
+
+async def test_a_cancelled_subscribe_leaves_nothing_behind():
+    bus = RedisBus(LaggingRedis())
+    bus.subscribe_timeout = 10
+    task = asyncio.get_running_loop().create_task(bus.subscribe("c", print))
+    await asyncio.sleep(0.01)  # waiting for Redis to confirm
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert bus._callbacks == {} and bus._pending == {}
     await bus.close()

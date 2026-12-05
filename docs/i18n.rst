@@ -20,6 +20,9 @@ Give the app message catalogs and every component can translate:
 * ``self.t(key, **params)`` in components and ``ctx.t(...)`` anywhere you have a context.
 * Params use ``str.format`` placeholders. A missing param stays visible as ``{name}``.
 * Plurals: pass ``count=`` and define ``key.one`` / ``key.other`` (and optionally ``.zero`` / ``.two``).
+  The form is picked by the exact count (0, 1, 2, anything else), not by each language's plural
+  rules: right for English and similar languages, but Russian, Polish or Arabic, for instance, need
+  more forms than this, so choose those keys in your own code.
 * A missing key falls back to the default catalog, then to the key itself.
 * ``I18n.from_directory("locales")`` loads ``locales/en.json``, ``locales/pt.json``... (flat objects).
 

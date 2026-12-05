@@ -4,11 +4,11 @@ import asyncio
 import contextlib
 import os
 import sys
-from typing import Any
+from typing import Annotated, Any
 
 import anyio
 import pytest
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from starlette.testclient import TestClient as StarletteClient
 from starlette.websockets import WebSocketDisconnect
@@ -65,6 +65,20 @@ def test_messages_are_validated_and_published_to_the_room():
         assert a.receive_json()["error"]["details"] == [{"field": "text", "message": "Not that word"}]
         a.send_json({"text": "x" * (70 * 1024)})
         assert a.receive_json()["error"]["code"] == "too_large"
+
+
+def test_message_types_keep_their_annotated_constraints():
+    class Short(Socket):
+        async def receive(self, message: Annotated[str, Field(max_length=5)]) -> None:
+            await self.send({"got": message})
+
+    app = App()
+    app.socket("/ws/short")(Short)
+    with StarletteClient(app).websocket_connect("/ws/short", headers=ORIGIN) as ws:
+        ws.send_json("hello")
+        assert ws.receive_json() == {"got": "hello"}
+        ws.send_json("too long")
+        assert ws.receive_json()["error"]["code"] == "bad_message"
 
 
 def test_connections_from_other_sites_and_anonymous_visitors_are_refused():

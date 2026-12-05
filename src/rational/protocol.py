@@ -278,6 +278,7 @@ async def handle_websocket(app: App, websocket: WebSocket) -> None:
     if refusal is not None or runtime is None:
         await websocket.close(code=refusal or 1008)
         return
+    app.pages.promote(runtime)  # the browser kept the session cookie, as with an event or an SSE stream
     queue = runtime.subscribe()
     if queue is None:
         await websocket.close(code=1013)

@@ -5,24 +5,27 @@ A small social network called *Murmur*: posts, likes, follows, profiles and a ho
 ```
 social-network/
 ├── app.py                    # composition root
-└── social/
-    ├── config.py             # settings (DATABASE_URL, 280-character limit)
-    ├── db.py                 # engine + declarative base
-    ├── models.py             # Member, Post, Follow, Like
-    ├── schemas.py            # PostView, ProfileView, forms
-    ├── timefmt.py            # "5m", "3h", "2d"
-    ├── seed.py               # demo members, follows, posts and likes
-    ├── services.py           # SocialService: queries without N+1 (+ JSON API)
+├── settings.py               # NETWORK_NAME, MAX_POST_LENGTH (280), DATABASE_URL
+├── models/
+│   ├── database.py           # engine + declarative base
+│   ├── member.py             # Member, Follow; MemberOut, ProfileView, JoinForm
+│   └── post.py               # Post, Like; PostView, ComposeForm
+├── services/
+│   ├── social.py             # SocialService: queries without N+1 (+ JSON API)
+│   └── seed.py               # demo members, follows, posts and likes
+└── views/
     ├── components/
     │   ├── shell.py          # header, navigation, account menu
     │   ├── composer.py       # write a post, with a live character count
-    │   ├── post_card.py      # one post with its like button; PostList
+    │   ├── post_card.py      # one post with its like button; PostList; "5m", "3h", "2d"
     │   └── who_to_follow.py  # suggestions
-    └── pages/
-        ├── home.py           # / : your timeline (signed-in only)
-        ├── explore.py        # /explore : everyone's posts (public)
-        ├── profile.py        # /u/{handle} : profile, stats, follow button
-        └── account.py        # /login : demo accounts or join
+    ├── pages/
+    │   ├── home.py           # / : your timeline (signed-in only)
+    │   ├── explore.py        # /explore : everyone's posts (public)
+    │   ├── profile.py        # /u/{handle} : profile, stats, follow button
+    │   └── account.py        # /login : demo accounts or join
+    └── styles/
+        └── layout.py         # the two-column layout
 ```
 
 ## What it shows

@@ -341,7 +341,9 @@
   }
 
   function same(a, b) {
-    return a.nodeType === b.nodeType && a.nodeName === b.nodeName && keyOf(a) === keyOf(b);
+    if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName || keyOf(a) !== keyOf(b)) return false;
+    // A client component of another kind in the same place is a new component, not new props for the old one.
+    return a.localName !== "rw-island" || a.getAttribute("data-rw-island") === b.getAttribute("data-rw-island");
   }
 
   function morph(from, to) {

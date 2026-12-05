@@ -63,6 +63,15 @@ class Context:
     def peek_session(self) -> Session | None:
         return self._session
 
+    def discard_session(self) -> None:
+        """Forget the session this request created: nothing saves it, and the browser gets no cookie."""
+        if self._session is None or not self.session_created:
+            return
+        discard = getattr(self.app.sessions, "discard", None) if self.app is not None else None
+        if discard is not None:
+            discard(self._session)
+        self._session, self.session_created = None, False
+
     @property
     def locale(self) -> str:
         """The negotiated language tag (``App.lang`` when the app has no ``i18n``)."""

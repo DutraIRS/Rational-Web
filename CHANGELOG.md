@@ -6,11 +6,58 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+- Constraints written with `Annotated` are enforced: `limit: Annotated[int, Field(ge=1, le=100)]` on a
+  `@remote` parameter, a page path parameter, an event handler's payload or `Socket.receive`'s message.
+  The framework read these annotations without their metadata, so `?limit=100000`, an empty name or
+  `/items/0` reached the code as if valid.
+- A page path parameter keeps its type when another annotation of the page exists only for type checkers
+  (imported under `if TYPE_CHECKING:`). It arrived as an unvalidated `str`: `/items/abc` rendered the page
+  for `item_id: int`. A path parameter whose own type cannot be resolved is now an error when the page is
+  registered.
+- `@limit` on a `@remote` method also counts the calls a client component makes while the server renders it
+  (`await self.remote(...)` in `mount()`), in the same budget as the HTTP endpoint. Reloading the page ran a
+  rate-limited method without any limit.
+- Requests refused by the new-visitor limit (`Limits.new_visitor_pages`) no longer create a session. Past
+  the limit, one address could still push out the sessions of first-time visitors who had not clicked yet,
+  and with a persistent session store each refused request wrote a record that was kept for an hour.
+- A page view whose update stream opens over a WebSocket leaves the first-time visitors' pool, as it does
+  over SSE. Until its first event, a flood of anonymous requests could push it out.
+
 ### Fixed
 - `RedisBus.subscribe()` waits until Redis confirms the subscription (up to `subscribe_timeout`, five
   seconds). It returned as soon as the command was sent, so a message published right after it, on another
   connection, could reach Redis first and be dropped: a session change missed by another worker, say.
 - `RedisBus` no longer loses a subscription made while its reader was ending after the last unsubscribe.
+- A `RedisBus.subscribe()` that fails or is cancelled no longer leaves its callback registered.
+- `MemoryBus` forgets a channel once its last subscriber leaves. Socket rooms use one channel each, so the
+  empty ones piled up.
+- A page that cannot be resumed (a deploy changed the state it saved) no longer leaves running what its
+  `mount()` started: each event sent to it added another task.
+- Client components:
+  - `except Exception` and a bare `except` no longer catch the stop of a component that has left the page.
+    A loop such as `while True:` with `await asyncio.sleep(5)` inside a `try` ran for as long as the
+    browser tab stayed open.
+  - A client component that takes the place of one of another kind (`Editor() if editing else Preview()`)
+    now appears. The old one stayed, with the new one's props.
+  - A client component that replaces another no longer stops responding when the old one's unfinished
+    work (a `sleep` in its `mount()`, say) ends after the swap.
+- Building from source needs hatchling 1.27, the first version that reads `license-files` as a list; the
+  declared minimum, 1.24, failed with "Field `project.license-files` must be a table".
+- Docs:
+  - The deployment recipes say that `--prod` trusts `X-Forwarded-*` only from `FORWARDED_ALLOW_IPS`
+    (127.0.0.1 by default). Behind a proxy on another host, every visitor otherwise seems to come from the
+    proxy and shares one rate limit, and cookies lose `Secure`.
+  - The beginner crash course's first app now adds the note you type (its input did nothing, and it passed
+    `max_width` to `Column`, which has no such option).
+  - Tutorial step 3 shows server-side validation with a name that is too long, since the browser stops an
+    empty form first.
+  - Corrected: `raise redirect(url)` (`Redirect` is not exported), the session hash on the bus channel, what
+    static export skips, which `js` operations take a target, `session.user`, the runtime's size, the
+    `mobile` breakpoint, browser-side debouncing, the exact-count plural rule, static pages with client-side
+    navigation, `uvicorn-worker` instead of the deprecated `uvicorn.workers`, and the settings and file
+    trees of the blog, user-platform, social-network and media examples.
+  - README links work on PyPI.
 
 ## [0.5.1a1] - 2026-11-24
 

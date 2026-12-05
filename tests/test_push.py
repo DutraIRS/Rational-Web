@@ -362,6 +362,21 @@ async def test_websocket_rejects_foreign_origin_stranger_and_missing_page():
         await sock.close()
 
 
+@pytest.mark.parametrize("transport", ["sse", "websocket"])
+async def test_a_stream_moves_a_first_time_visitors_page_view_to_the_main_pool(transport):
+    """Opening the stream proves the browser kept the session cookie, as a first event does (pagestore.py)."""
+    app, _ = make_ws_app()
+    raw = Raw(app)
+    manifest, _html = await raw.open_page()  # no cookie yet: the page view waits in the first-visitor pool
+    page_id = manifest["page"]
+    assert app.pages._new.get(page_id) is not None and app.pages._main.get(page_id) is None
+
+    stream = raw.stream(manifest) if transport == "sse" else Socket(raw, manifest)
+    assert await stream.next() == {"hello": 0}
+    assert app.pages._main.get(page_id) is not None and app.pages._new.get(page_id) is None
+    await stream.close()
+
+
 async def test_websocket_is_off_by_default():
     app, _ = make_app()
     raw = Raw(app)

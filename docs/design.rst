@@ -54,7 +54,8 @@ Decisions
        re-renders so double clicks are not lost. Payloads validated from annotations.
    * - Manifest
      - JSON in ``<script type="application/json">``; event wiring lives in ``data-rw-on-*``
-       attributes. Pages without handlers ship no manifest, no runtime and no session.
+       attributes. Pages without handlers ship no manifest, no runtime and no session, unless
+       client-side navigation or client components need the runtime.
    * - Local operations
      - A closed ``js.*`` set (classes, attributes, focus, theme), never compiled Python.
    * - Sessions

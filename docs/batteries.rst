@@ -33,7 +33,7 @@ authenticator::
 
     @app.authenticate
     async def current_user(ctx):
-        user_id = ctx.session.get("rw.user") if ctx.peek_session() else None
+        user_id = ctx.session.user if ctx.peek_session() else None
         return await Repository(ctx.db, User).get(user_id) if user_id else None
 
 Sign in with Google, GitHub or Microsoft

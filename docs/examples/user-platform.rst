@@ -7,7 +7,7 @@ Real accounts: sign-up with hashed passwords, sign-in, profile settings, roles a
 
    user-platform/
    ├── app.py            # composition root
-   ├── settings.py       # DATABASE_URL, session lifetime
+   ├── settings.py       # DATABASE_URL
    ├── models/           # database.py, user.py, forms.py
    ├── services/         # auth.py, accounts.py, admin.py
    └── views/

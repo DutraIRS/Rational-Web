@@ -42,7 +42,7 @@ props                                annotated class attributes (``name: str = "
 ``useState``                         ``count = State(0)`` (also page and session scopes)
 ``useEffect`` / fetch-on-mount       ``async def mount(self)`` — runs on the server
 ``onClick={fn}``                     ``Button("Go", on_click=self.go)``
-controlled input                     ``Input(..., on_input=self.set_x)`` (debounced server-side)
+controlled input                     ``Input(..., on_input=self.set_x)`` (debounced in the browser)
 re-render + diff/hydration           server re-render of dirty components + DOM morph patch
 context / store (Redux, Pinia)       ``State(scope="session")`` — server-side, per visitor
 CSS-in-JS / Tailwind classes         ``Style(...)`` values compiled to hashed CSS classes
@@ -185,7 +185,7 @@ templates and options objects.
    * - SSR and hydration
      - The default: every page is server-rendered HTML; client components hydrate.
    * - Router, guards, navigation
-     - ``@app.page("/path/{id}")``, ``auth="required"``, ``Redirect``, ``self.navigate()``,
+     - ``@app.page("/path/{id}")``, ``auth="required"``, ``raise redirect()``, ``self.navigate()``,
        ``App(client_nav=True)`` for in-place navigation.
    * - ``Transition``
      - CSS transitions in ``Style``; ``App(view_transitions=True)`` animates page changes.

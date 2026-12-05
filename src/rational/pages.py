@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import TypeAdapter, ValidationError
 
 from . import dev
-from .component import Page
+from .component import Page, resolve_annotation
 from .context import Context
 from .document import render_document
 from .errors import RationalError, Redirect
@@ -35,6 +35,29 @@ if TYPE_CHECKING:
 PATH_PARAM = re.compile(r"{(\w+)(?::(\w+))?}")
 
 PathValues = Iterable[Mapping[str, Any]]
+
+
+def _path_types(page: type[Page], params: list[str]) -> dict[str, Any]:
+    """The annotated type of each path parameter, ``Annotated`` constraints included (``str`` if it has none).
+
+    A path parameter is never left unvalidated: when another annotation of the page exists only for type
+    checkers, each parameter's is resolved on its own, and one that cannot be resolved is an error.
+    """
+    try:
+        hints = typing.get_type_hints(page, include_extras=True)
+    except Exception:
+        hints = {}
+        for name in params:
+            if name not in page._rw_props:
+                continue  # {lang}, which may set the page's language instead
+            try:
+                hints[name] = resolve_annotation(page, name)
+            except Exception as e:
+                raise TypeError(
+                    f"{page.__name__}.{name}: the type of this path parameter cannot be resolved ({e}); "
+                    "import it at run time, not only under `if TYPE_CHECKING:`"
+                ) from e
+    return {name: hints.get(name, str) for name in params}
 
 
 @dataclass
@@ -58,11 +81,7 @@ class PageRoute:
         missing = [p for p in params if p not in self.page._rw_props and p != "lang"]
         if missing:
             raise TypeError(f"{self.page.__name__} must declare path parameter(s) {missing} as annotated props")
-        try:
-            hints = typing.get_type_hints(self.page)
-        except Exception:
-            hints = {}
-        self.adapters = {p: TypeAdapter(hints.get(p, str)) for p in params}
+        self.adapters = {p: TypeAdapter(annotation) for p, annotation in _path_types(self.page, params).items()}
         self.auth = self.auth or self.page.auth
         if self.paths is not None and not callable(self.paths):
             self.paths = list(self.paths)  # a generator could be read only once
@@ -220,6 +239,7 @@ class PageRoute:
                 try:
                     await app.limiter.hit("rational.new_visitor_pages", spec, ctx)
                 except RationalError as e:  # no cookie either: the next try counts as a new visitor again
+                    ctx.discard_session()  # nor a session, which would push out those of real first-time visitors
                     return error_page(app, request, e.status, e.message, e.headers)
             app.pages.put(runtime, new=new)
             runtime.served = True

@@ -1,7 +1,8 @@
 import json
+from typing import Annotated
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from rational import (
     App,
@@ -193,6 +194,22 @@ def test_handler_payload_binding_and_validation():
     assert data["error"]["details"][0]["field"] == "age"
     data = page.input("Age", "x", event="change")
     assert data["error"]["code"] == "validation_error"
+
+
+def test_handler_payloads_keep_their_annotated_constraints():
+    received = []
+
+    class Home(Page):
+        def on_quantity(self, value: Annotated[int, Field(ge=0)]):
+            received.append(value)
+
+        def render(self):
+            return Input("Quantity", on_change=self.on_quantity)
+
+    page = TestClient(make_app(Home)).open("/")
+    page.input("Quantity", "3", event="change")
+    assert page.input("Quantity", "-1", event="change")["error"]["code"] == "validation_error"
+    assert received == [3]
 
 
 def test_lambda_handlers_capture_server_side_values():

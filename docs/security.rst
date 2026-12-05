@@ -55,7 +55,7 @@ Live connections
    or fill the server's memory.
 
 Redirects
-   ``Redirect`` refuses ``javascript:``, ``vbscript:`` and ``data:`` targets, and
+   ``redirect()`` refuses ``javascript:``, ``vbscript:`` and ``data:`` targets, and
    ``self.navigate()`` only accepts paths on the site. Pass any target taken from the request
    (a ``?next=`` parameter) through :func:`rational.local_path`, which also refuses the
    ``//host``, ``/\host`` and whitespace forms that browsers turn into another origin.

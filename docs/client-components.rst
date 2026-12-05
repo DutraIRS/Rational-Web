@@ -87,7 +87,8 @@ Children
 
 Navigation and helpers
    ``self.navigate("/path")``, ``self.run_js(js.focus("#id"))``, ``self.touch()``, and
-   ``await asyncio.sleep(seconds)`` (it stops when the component leaves the page).
+   ``await asyncio.sleep(seconds)``. Once the component has left the page, the method stops at its next
+   ``sleep``, and no ``except`` clause catches that.
 
 Styles
    ``style=`` takes a constant ``Style``, or a choice between constants:

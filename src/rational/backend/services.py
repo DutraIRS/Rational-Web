@@ -125,7 +125,7 @@ def _refuse_cross_site(request: Request, session: Session | None) -> Response | 
 
 
 def _add_route(app: App, cls: type[Service], name: str, fn: Callable[..., Any], spec: RemoteSpec) -> None:
-    hints = typing.get_type_hints(fn)
+    hints = typing.get_type_hints(fn, include_extras=True)  # keep Annotated[int, Field(le=100)] constraints
     params = list(inspect.signature(fn).parameters.values())[1:]
     returns = hints.get("return", Any)
     response_model = None if returns in (Any, None, type(None)) else returns

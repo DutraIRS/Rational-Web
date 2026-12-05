@@ -223,7 +223,7 @@ class Rooms:
 
 
 def _message_adapter(cls: type[Socket]) -> TypeAdapter[Any]:
-    hints = {k: v for k, v in typing.get_type_hints(cls.receive).items() if k != "return"}
+    hints = {k: v for k, v in typing.get_type_hints(cls.receive, include_extras=True).items() if k != "return"}
     return TypeAdapter(next(iter(hints.values()), Any))
 
 

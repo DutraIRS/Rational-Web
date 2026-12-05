@@ -128,3 +128,42 @@ def test_binding_computed_values_and_watchers_in_the_browser(browser, live):
     page.get_by_text("Hi Ada Lovelace (36)").wait_for()
     page.get_by_text("Changes: 0->36").wait_for()
     assert events == [] and page.evaluate("window.__rw_errors") == [] and errors == []
+
+
+def test_a_loop_stops_once_its_component_leaves_the_page_even_if_it_catches_errors(browser, live):
+    page = browser.new_page()
+    output = []
+    page.on("console", lambda m: output.append(m.text) if m.text in ("tick", "caught") else None)
+    page.goto(live + "/ticker")
+    page.wait_for_function("document.querySelector('rw-island').__rw")
+    page.wait_for_timeout(100)
+    assert "tick" in output
+    page.get_by_role("button", name="Stop ticking").click()  # a server event removes the component
+    page.get_by_text("Stopped").wait_for()
+    page.wait_for_timeout(100)
+    seen = len(output)
+    page.wait_for_timeout(300)
+    assert len(output) == seen and "caught" not in output  # except Exception does not catch the stop
+
+
+def test_a_client_component_swapped_for_another_kind_is_replaced(browser, live):
+    page = browser.new_page()
+    errors = collect_errors(page)
+    page.add_init_script(ISLAND_ERRORS)
+    page.goto(live + "/swap")
+    page.wait_for_function("Array.from(document.querySelectorAll('rw-island')).every((el) => el.__rw)")
+
+    page.get_by_role("button", name="Swap", exact=True).click()  # the server swaps Counter for Echo
+    page.get_by_label("Say").press_sequentially("yo", delay=20)
+    page.get_by_text("You said: YO").wait_for()
+    page.get_by_role("button", name="Swap", exact=True).click()
+    page.get_by_role("button", name="Swapped plus").click()
+    page.get_by_text("Swapped: 1").wait_for()
+
+    page.get_by_role("button", name="Client swap").click()  # a client parent swaps Counter for Slow...
+    page.get_by_text("Slow loading").wait_for()
+    page.get_by_role("button", name="Client swap").click()  # ...and back, while Slow's mount() still sleeps
+    page.wait_for_timeout(400)  # Slow's mount() wakes up after its component has gone
+    page.get_by_role("button", name="Quick plus").click()
+    page.get_by_text("Quick: 1").wait_for()
+    assert page.evaluate("window.__rw_errors") == [] and errors == []

@@ -6,7 +6,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/rational.svg)](https://pypi.org/project/rational/)
 [![Python](https://img.shields.io/pypi/pyversions/rational.svg)](https://pypi.org/project/rational/)
-[![License: Unlicense](https://img.shields.io/badge/license-Unlicense-blue.svg)](LICENSE)
+[![License: Unlicense](https://img.shields.io/badge/license-Unlicense-blue.svg)](https://github.com/DutraIRS/Rational-Web/blob/main/LICENSE)
 
 Rational Web is a Python-first, object-oriented web framework. Pages, components, services
 and models are Python objects. HTML, CSS and JavaScript still exist, but as implementation
@@ -57,8 +57,8 @@ Rational Web keeps the whole application in Python **without pretending the brow
 there**:
 
 - **Server-rendered first.** Every page is real HTML before any script runs. Static pages ship
-  zero JavaScript. Interactive pages load a 9 KiB (gzipped) runtime that wires events and
-  morphs updated HTML into place, preserving focus and typing.
+  zero JavaScript (unless you turn on client-side navigation). Interactive pages load a 9 KiB
+  (gzipped) runtime that wires events and morphs updated HTML into place, preserving focus and typing.
 - **Explicit boundaries.** Event handlers run on the server, unless you write a
   `ClientComponent`: then the same Python is compiled to JavaScript and runs in the browser, with
   no round trips. Only methods marked `@remote` become an HTTP API. Nothing is callable from the
@@ -85,7 +85,7 @@ there**:
 | Styling | `Style` merging with `\|`, four theme presets, light/dark/system, responsive breakpoints and container queries |
 | Client side | `ClientComponent`: Python compiled to JavaScript, rendered by the server first; `@computed`, `@watch`, two-way `bind=`, `provide`/`inject` |
 | Backend | `Service` + `@remote` → typed JSON API under `/api`, interactive **Swagger UI** at `/api/docs`; async SQLAlchemy, `Repository`, `Socket` rooms |
-| Accounts | Sessions safe across workers, scrypt passwords, JWT, signed and encrypted cookies, password reset, email verification, sign-in links, sign-in with Google, GitHub, Microsoft or any OpenID Connect provider |
+| Accounts | Sessions safe across workers, scrypt passwords, JWT, signed and encrypted cookies, password reset, email verification, sign-in links, sign-in with Google, GitHub, Microsoft, Apple or any OpenID Connect provider |
 | Production | Background jobs and schedules, email written as components, SEO (sitemap, link previews, `hreflang`, JSON-LD), rate limits, form bot checks, CAPTCHA |
 | Projects | `Router` (pages and services in their own modules, with prefixes) and a composition root in `app.py` |
 | Developer experience | `--dev` hot reload on every OS, live browser reload, error pages that point at *your* line with hints |
@@ -94,20 +94,20 @@ there**:
 
 ## Examples
 
-Ten complete applications, each laid out like a real project (see [`examples/`](examples/)):
+Ten complete applications, each laid out like a real project (see [`examples/`](https://github.com/DutraIRS/Rational-Web/tree/main/examples/)):
 
 | Example | What you'll learn |
 |---|---|
-| [hello](examples/hello/) | The smallest app: pages, primitives, zero-JS output |
-| [counter](examples/counter/) | State, keys, events, debounced input |
-| [media](examples/media/) | Favicons, local and remote images, links, video and document embeds |
-| [dashboard](examples/dashboard/) | Breakpoints, container queries, fluid grids, no custom CSS |
-| [cv-portfolio](examples/cv-portfolio/) | Content as data, function components, a honeypot contact form |
-| [todos](examples/todos/) | Databases, services, per-user isolation, the JSON API |
-| [blog](examples/blog/) | Path parameters, safe rich text, a live-preview editor, RSS |
-| [user-platform](examples/user-platform/) | Password hashing, authenticators, `FieldError`, roles and an admin area |
-| [marketplace](examples/marketplace/) | A session cart shared across tabs, transactional checkout, money |
-| [social-network](examples/social-network/) | Follows, likes and timelines with a fixed number of queries |
+| [hello](https://github.com/DutraIRS/Rational-Web/tree/main/examples/hello/) | The smallest app: pages, primitives, zero-JS output |
+| [counter](https://github.com/DutraIRS/Rational-Web/tree/main/examples/counter/) | State, keys, events, debounced input |
+| [media](https://github.com/DutraIRS/Rational-Web/tree/main/examples/media/) | Favicons, local and remote images, links, video and document embeds |
+| [dashboard](https://github.com/DutraIRS/Rational-Web/tree/main/examples/dashboard/) | Breakpoints, container queries, fluid grids, no custom CSS |
+| [cv-portfolio](https://github.com/DutraIRS/Rational-Web/tree/main/examples/cv-portfolio/) | Content as data, function components, a honeypot contact form |
+| [todos](https://github.com/DutraIRS/Rational-Web/tree/main/examples/todos/) | Databases, services, per-user isolation, the JSON API |
+| [blog](https://github.com/DutraIRS/Rational-Web/tree/main/examples/blog/) | Path parameters, safe rich text, a live-preview editor, RSS |
+| [user-platform](https://github.com/DutraIRS/Rational-Web/tree/main/examples/user-platform/) | Password hashing, authenticators, `FieldError`, roles and an admin area |
+| [marketplace](https://github.com/DutraIRS/Rational-Web/tree/main/examples/marketplace/) | A session cart shared across tabs, transactional checkout, money |
+| [social-network](https://github.com/DutraIRS/Rational-Web/tree/main/examples/social-network/) | Follows, likes and timelines with a fixed number of queries |
 
 ```console
 $ pip install "rational[db]"
@@ -117,7 +117,7 @@ $ python app.py --dev
 
 ## Documentation
 
-The documentation is a Sphinx site in [`docs/`](docs/), published online at
+The documentation is a Sphinx site in [`docs/`](https://github.com/DutraIRS/Rational-Web/tree/main/docs/), published online at
 [rational-web.readthedocs.io](https://rational-web.readthedocs.io) and mirrored on
 [GitHub Pages](https://dutrairs.github.io/Rational-Web/):
 
@@ -170,7 +170,7 @@ an equivalent *pre-built* HTML string. Measured on Python 3.14.7, Windows 11, In
 - An interaction costs about 1 ms of server time or less, so network latency dominates.
 - Rendering costs about 23 µs per element, so pages with thousands of rows should paginate.
 
-See [docs/benchmarks.rst](docs/benchmarks.rst) for the method and the micro-benchmarks.
+See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/docs/benchmarks.rst) for the method and the micro-benchmarks.
 
 ## Manifesto
 
@@ -289,8 +289,8 @@ pytest                                                # browser tests run if Chr
 ruff check . && ruff format --check . && mypy
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Report security issues privately as described in
-[SECURITY.md](SECURITY.md).
+See [CONTRIBUTING.md](https://github.com/DutraIRS/Rational-Web/blob/main/CONTRIBUTING.md). Report security issues privately as described in
+[SECURITY.md](https://github.com/DutraIRS/Rational-Web/blob/main/SECURITY.md).
 
 ## Sponsor
 
@@ -305,4 +305,4 @@ rational. ❤️
 
 ## License
 
-Public domain, under the [Unlicense](LICENSE).
+Public domain, under the [Unlicense](https://github.com/DutraIRS/Rational-Web/blob/main/LICENSE).
