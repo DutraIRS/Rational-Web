@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar
 from fastapi import Request, Response
 from pydantic import create_model
 
-from ..concurrency import invoke
 from ..errors import RationalError, Unauthorized
 from ..http import CSRF_HEADER, csrf_ok, json_error
 
@@ -103,6 +102,19 @@ def register_service(app: App, cls: type) -> None:
             _add_route(app, cls, name, fn, spec)
 
 
+async def call_remote(
+    app: App, ctx: Context, service: type[Service], name: str, fn: Callable[..., Any], kwargs: dict[str, Any]
+) -> Any:
+    """Run the ``@remote`` method ``name`` of ``service`` for ``ctx``: its sign-in check, its ``@limit``
+    budget and the app's handler policy. The HTTP endpoint and :meth:`ClientComponent.remote` both use it.
+    """
+    spec: RemoteSpec = getattr(fn, "__rw_remote__")  # noqa: B009 - a marker set by @remote
+    if spec.auth == "required" and ctx.user is None:
+        raise Unauthorized()
+    await app.limiter.check(fn, ctx)
+    return await app.invoke(getattr(service(ctx), name), kwargs=kwargs)
+
+
 def _refuse_cross_site(request: Request, session: Session | None) -> Response | None:
     """An error if another site's page could have sent this call with the visitor's cookies.
 
@@ -162,15 +174,7 @@ def _add_route(app: App, cls: type[Service], name: str, fn: Callable[..., Any], 
             kwargs = {field: getattr(body, field) for field in body_model.model_fields}
         async with app.session_lock(ctx):
             try:
-                if spec.auth == "required" and ctx.user is None:
-                    raise Unauthorized()
-                await app.limiter.check(fn, ctx)
-                result = await invoke(
-                    getattr(cls(ctx), name),
-                    kwargs=kwargs,
-                    timeout=app.limits.handler_timeout,
-                    threads=app.sync_handlers == "thread",
-                )
+                result = await call_remote(app, ctx, cls, name, fn, kwargs)
             except RationalError as e:
                 error_response = json_error(e.status, e.code, e.message, details=e.details, headers=e.headers)
                 await app.finish(request, error_response, ctx)

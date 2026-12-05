@@ -14,9 +14,10 @@ from __future__ import annotations
 import asyncio
 import functools
 import inspect
+import logging
 import signal
 import threading
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Coroutine
 from typing import Any, Literal, TypeVar, overload
 
 import anyio.to_thread
@@ -24,6 +25,8 @@ import anyio.to_thread
 from .errors import RationalError
 
 F = TypeVar("F", bound=Callable[..., Any])
+
+log = logging.getLogger("rational")
 
 SyncHandlers = Literal["loop", "thread"]
 
@@ -45,6 +48,46 @@ async def cancel_and_wait(tasks: Collection[asyncio.Task[Any]]) -> None:
 
 # What servers stop on: Ctrl+C, kill/systemd/docker stop, and Ctrl+Break in a Windows console.
 STOP_SIGNALS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGBREAK") if hasattr(signal, name))
+
+
+class BackgroundTasks:
+    """Work the app starts and does not wait for: an email on its way, a session change to announce.
+
+    The event loop keeps only weak references to tasks; this keeps strong ones until each is done, logs
+    a failure, and lets the work finish (for a moment) when the app stops.
+    """
+
+    def __init__(self) -> None:
+        self._tasks: set[asyncio.Task[Any]] = set()
+
+    def spawn(self, coro: Coroutine[Any, Any, Any]) -> asyncio.Task[Any] | None:
+        """Run ``coro`` in the background. ``None`` (and the coroutine closed) without a running loop."""
+        try:
+            task = asyncio.get_running_loop().create_task(coro)
+        except RuntimeError:  # no event loop in this thread
+            coro.close()
+            return None
+        self._tasks.add(task)
+        task.add_done_callback(self._reap)
+        return task
+
+    def _reap(self, task: asyncio.Task[Any]) -> None:
+        self._tasks.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            log.error("background task failed", exc_info=task.exception())
+
+    async def join(self) -> None:
+        """Wait until the work started so far is done (tests use it)."""
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+
+    async def finish(self, timeout: float) -> None:
+        """Let the work finish for up to ``timeout`` seconds, then cancel what is left."""
+        if self._tasks:
+            _done, pending = await asyncio.wait(self._tasks, timeout=timeout)
+            await cancel_and_wait(pending)
+
+    def __len__(self) -> int:
+        return len(self._tasks)
 
 
 def on_stop_signal(callback: Callable[[], object]) -> Callable[[], None]:

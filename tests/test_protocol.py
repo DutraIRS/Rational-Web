@@ -25,6 +25,7 @@ from rational import (
 )
 from rational.backend import Service, remote
 from rational.context import Context
+from rational.endpoints import websocket_endpoint
 from rational.session import hashed_id
 from rational.testing import TestClient
 
@@ -782,7 +783,7 @@ def test_streams_of_such_a_page_refuse_a_signed_out_visitor():
 def test_websocket_streams_of_such_a_page_refuse_a_signed_out_visitor():
     app, _runs = signed_in_page_app()
     app.websocket = True
-    app.fastapi.add_api_websocket_route("/_rational/ws", app._ws)
+    app.fastapi.add_api_websocket_route("/_rational/ws", websocket_endpoint(app))
     client = TestClient(app)
     client.http.get("/login")
     page = client.open("/account")

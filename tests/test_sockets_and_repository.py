@@ -206,7 +206,7 @@ async def test_a_client_that_stops_reading_is_disconnected_without_holding_up_th
         await asyncio.sleep(0)
     assert stuck._closing and not healthy._closing
 
-    await asyncio.gather(*app._tasks)
+    await app.background.join()
     assert stuck.websocket.closed == 1013
     await stuck.send({"after": "closing"})  # dropped, not queued without end
     assert stuck._outbox.qsize() <= 2

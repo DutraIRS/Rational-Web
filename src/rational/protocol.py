@@ -1,8 +1,8 @@
-"""The browser <-> server event protocol (v1, HTTP POST).
+"""The browser <-> server protocol (v1): events over HTTP POST, patches pushed over SSE or a WebSocket.
 
-Request:  ``{v, page, rev, handler, payload}`` + ``X-RW-CSRF`` header + session cookie.
-Response: ``{v, rev, patches, css: [rule], actions: [...], error?, csrf?}`` where a patch is
-``{op: "morph", id, html}`` or ``{op: "edit", id, edits}``.
+Event request: ``{v, page, rev, handler, payload}`` + ``X-RW-CSRF`` header + session cookie.
+Event reply: ``{v, rev, seq, patches, css: [rule], actions: [...], load?, error?, csrf?}`` where a patch
+is ``{op: "morph", id, html}`` or ``{op: "edit", id, edits}``. A pushed batch is the same without ``rev``.
 """
 
 from __future__ import annotations
@@ -13,30 +13,25 @@ import json
 import logging
 import time
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from fastapi import Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ValidationError
+from starlette.requests import HTTPConnection
 
 from . import dev
 from .errors import InvalidInput, RationalError, Redirect
-from .http import SESSION_COOKIE, base_path, csrf_ok, declared_length, json_error, same_origin
+from .http import csrf_ok, declared_length, json_error, same_origin
 from .runtime import PageRuntime, StaleHandlerError
+from .wire import POLICY_VIOLATION, PROTOCOL_VERSION, SERVICE_RESTART, STREAM_KEEPALIVE_SECONDS, TRY_AGAIN_LATER
 
 if TYPE_CHECKING:
     from .app import App
     from .context import Context
+    from .push import Queue
     from .session import Session
-
-    Queue = asyncio.Queue[dict[str, Any] | None]  # one page's push stream: batches of patches, None to end
-
-PROTOCOL_VERSION = 1
-EVENT_PATH = "/_rational/event"
-CSRF_PATH = "/_rational/csrf"
-STREAM_PATH = "/_rational/stream"
-WS_PATH = "/_rational/ws"
-STREAM_KEEPALIVE_SECONDS = 15
 
 
 class EventRequest(BaseModel):
@@ -45,6 +40,19 @@ class EventRequest(BaseModel):
     rev: int = 0
     handler: str
     payload: dict[str, Any] = {}
+
+
+@dataclass(frozen=True, slots=True)
+class Refusal:
+    """Why a request may not act on a page: its HTTP status and error, and the WebSocket close code."""
+
+    status: int
+    code: str
+    message: str
+    close_code: int = POLICY_VIOLATION
+
+    def response(self) -> JSONResponse:
+        return _error(self.status, self.code, self.message)
 
 
 def _error(status: int, code: str, message: str) -> JSONResponse:
@@ -65,6 +73,26 @@ def _stale(runtime: PageRuntime, message: str) -> JSONResponse:
         status_code=409,
         headers={"Cache-Control": "no-store"},
     )
+
+
+async def _page_and_session(
+    app: App, conn: HTTPConnection, page_id: str | None, *, rev: int | None = None
+) -> tuple[PageRuntime, Session] | Refusal:
+    """The page ``page_id`` and its session, which the connection's cookie must name.
+
+    An HTTP request rebuilds the page from its snapshot if this process does not hold it. A WebSocket
+    handshake does not: it is refused, and the browser falls back to server-sent events, which do.
+    """
+    if isinstance(conn, Request):
+        runtime = await app.page_for(conn, page_id, rev=rev)
+    else:
+        runtime = app.pages.get(page_id)
+    if runtime is None:
+        return Refusal(410, "expired", "This page expired")
+    session = await app.load_session(conn)
+    if session is None or session is not runtime.session:
+        return Refusal(403, "session", "Session mismatch")
+    return runtime, session
 
 
 async def _failure(
@@ -115,7 +143,7 @@ async def handle_event(app: App, request: Request) -> Response:
             failure = await _failure(app, runtime, e, request, ctx, event.handler)
             if failure[0] is not None:
                 error, status = failure
-        response = await _reply(app, runtime, request, ctx, patches, error, status)
+        response = await _reply(app, runtime, ctx, patches, error, status)
         await app.finish(request, response, ctx)
         return response
 
@@ -136,12 +164,10 @@ async def _read_event(app: App, request: Request) -> EventRequest | Response:
 
 async def _admit(app: App, request: Request, event: EventRequest) -> tuple[PageRuntime, Session] | Response:
     """The page and session an event may act on: the page's own session, with its CSRF token, within its rate."""
-    runtime = await app.page_for(request, event.page, rev=event.rev)
-    if runtime is None:
-        return _error(410, "expired", "This page expired")
-    session = await app.load_session(request)
-    if session is None or session is not runtime.session:
-        return _error(403, "session", "Session mismatch")
+    found = await _page_and_session(app, request, event.page, rev=event.rev)
+    if isinstance(found, Refusal):
+        return found.response()
+    runtime, session = found
     if not csrf_ok(request, session):
         return _error(403, "csrf", "Invalid CSRF token")
     if not session.allow_event(app.limits.event_burst, app.limits.event_rate):
@@ -159,12 +185,7 @@ async def _dispatch(
     started = time.perf_counter()
     with app.logging.span("rational.event.dispatch", {"event.handler": event.handler, "page.id": event.page}) as span:
         try:
-            await runtime.dispatch(
-                event.handler,
-                event.payload,
-                timeout=app.limits.handler_timeout,
-                threads=app.sync_handlers == "thread",
-            )
+            await runtime.dispatch(event.handler, event.payload)
         except Exception as e:
             error, status = await _failure(app, runtime, e, request, ctx, event.handler)
         finally:
@@ -187,7 +208,6 @@ async def _dispatch(
 async def _reply(
     app: App,
     runtime: PageRuntime,
-    request: Request,
     ctx: Context,
     patches: list[dict[str, Any]],
     error: dict[str, Any] | None,
@@ -197,35 +217,36 @@ async def _reply(
     stored_revision = runtime.revision
     runtime.revision += 1
     runtime.seq += 1
-    if app.resume is not None and not await app.resume.save(runtime, expect_revision=stored_revision):
-        # Another worker advanced this page concurrently: this copy has diverged, drop it.
-        app.pages.pop(runtime.id)
-        runtime.dispose()
+    if app.resume is not None and not await app.resume.advance(runtime, expect_revision=stored_revision):
         return _stale(runtime, "This page changed on another server; reload it before continuing")
-    payload: dict[str, Any] = {
-        "v": PROTOCOL_VERSION,
-        "rev": runtime.revision,
-        "seq": runtime.seq,
-        "patches": patches,
-        "css": runtime.sheet.drain(),
-        "actions": runtime.take_actions(),
-    }
+    payload = {**runtime.batch(patches), "rev": runtime.revision}
     if error is not None:
         payload["error"] = error
-    scripts = runtime.take_scripts(base_path(request))
-    if scripts:
-        payload["load"] = scripts
     if await app.commit_session(ctx):
         payload["csrf"] = ctx.session.csrf
     return JSONResponse(payload, status_code=status, headers={"Cache-Control": "no-store"})
 
 
+async def _admit_stream(app: App, conn: HTTPConnection) -> PageRuntime | Refusal:
+    """The page a push stream (server-sent events or a WebSocket) may follow."""
+    found = await _page_and_session(app, conn, conn.query_params.get("page"))
+    if isinstance(found, Refusal):
+        return found
+    runtime, session = found
+    if runtime.requires_user and (await app.context_for(conn, session)).user is None:
+        return Refusal(403, "session", "Please sign in to continue")
+    app.pages.promote(runtime)  # the browser kept the session cookie, as with an event
+    if app.stopping:  # the browser tries again a little later, and reaches the next process
+        return Refusal(503, "stopping", "The server is restarting", SERVICE_RESTART)
+    return runtime
+
+
 async def handle_stream(app: App, request: Request) -> Response:
     """``GET /_rational/stream?page=ID``: server-sent events carrying patches pushed by background tasks."""
-    runtime = await _stream_target(app, request)
-    if isinstance(runtime, Response):
-        return runtime
-    queue = runtime.subscribe()
+    runtime = await _admit_stream(app, request)
+    if isinstance(runtime, Refusal):
+        return runtime.response()
+    queue = runtime.push.subscribe()
     if queue is None:
         return _error(429, "too_many_streams", "Too many open streams for this page")
     return StreamingResponse(
@@ -233,22 +254,6 @@ async def handle_stream(app: App, request: Request) -> Response:
         media_type="text/event-stream",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
-
-
-async def _stream_target(app: App, request: Request) -> PageRuntime | Response:
-    """The page a stream request may follow, or the error that refuses it."""
-    runtime = await app.page_for(request, request.query_params.get("page"))
-    if runtime is None:
-        return _error(410, "expired", "This page expired")
-    session = await app.load_session(request)
-    if session is None or session is not runtime.session:
-        return _error(403, "session", "Session mismatch")
-    if runtime.requires_user and (await app.context_for(request, session)).user is None:
-        return _error(403, "session", "Please sign in to continue")
-    app.pages.promote(runtime)
-    if app.stopping:  # the browser tries again a little later, and reaches the next process
-        return _error(503, "stopping", "The server is restarting")
-    return runtime
 
 
 async def _server_sent_events(app: App, runtime: PageRuntime, queue: Queue) -> AsyncIterator[str]:
@@ -268,40 +273,29 @@ async def _server_sent_events(app: App, runtime: PageRuntime, queue: Queue) -> A
                 return
             yield frame(batch)
     finally:
-        runtime.unsubscribe(queue)
+        runtime.push.unsubscribe(queue)
 
 
 async def handle_websocket(app: App, websocket: WebSocket) -> None:
     """``/_rational/ws?page=ID``: the push stream over a WebSocket. Events still travel over POST."""
-    runtime = app.pages.get(websocket.query_params.get("page"))
-    refusal = await _websocket_refusal(app, websocket, runtime)
-    if refusal is not None or runtime is None:
-        await websocket.close(code=refusal or 1008)
+    if same_origin(websocket):
+        runtime = await _admit_stream(app, websocket)
+    else:
+        runtime = Refusal(403, "origin", "Not this site's page")
+    if isinstance(runtime, Refusal):
+        await websocket.close(code=runtime.close_code)
         return
-    app.pages.promote(runtime)  # the browser kept the session cookie, as with an event or an SSE stream
-    queue = runtime.subscribe()
+    queue = runtime.push.subscribe()
     if queue is None:
-        await websocket.close(code=1013)
+        await websocket.close(code=TRY_AGAIN_LATER)
         return
     await websocket.accept()
     try:
         await _forward(app, websocket, runtime, queue)
     finally:
-        runtime.unsubscribe(queue)
+        runtime.push.unsubscribe(queue)
         with contextlib.suppress(RuntimeError):
             await websocket.close()
-
-
-async def _websocket_refusal(app: App, websocket: WebSocket, runtime: PageRuntime | None) -> int | None:
-    """The close code that refuses this handshake, or ``None`` to accept it."""
-    session = await app.sessions.load(websocket.cookies.get(SESSION_COOKIE))
-    if runtime is None or session is None or session is not runtime.session or not same_origin(websocket):
-        return 1008
-    if runtime.requires_user and (await app.websocket_context(websocket, session)).user is None:
-        return 1008
-    if app.stopping:
-        return 1012  # service restart: the browser reconnects later
-    return None
 
 
 async def _forward(app: App, websocket: WebSocket, runtime: PageRuntime, queue: Queue) -> None:

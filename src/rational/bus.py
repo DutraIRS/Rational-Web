@@ -30,6 +30,10 @@ class Bus(Protocol):
         """Call ``callback(message)`` on the event loop for each message. Returns an async unsubscribe."""
         ...
 
+    async def close(self) -> None:
+        """Stop listening and let go of connections (the app is shutting down)."""
+        ...
+
 
 class MemoryBus:
     """In-process bus. Share one instance between apps to simulate several workers in tests."""
@@ -55,6 +59,9 @@ class MemoryBus:
                 self._subscribers.pop(channel, None)  # channels come and go with rooms: keep only those in use
 
         return unsubscribe
+
+    async def close(self) -> None:
+        self._subscribers.clear()
 
 
 class RedisBus:

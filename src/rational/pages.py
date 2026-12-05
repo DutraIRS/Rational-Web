@@ -23,11 +23,11 @@ from .document import render_document
 from .errors import RationalError, Redirect
 from .http import base_path, request_target
 from .limits import NEW_VISITOR_TTL
-from .protocol import EVENT_PATH, PROTOCOL_VERSION, STREAM_PATH, WS_PATH
 from .rendering.html import escape_attr, escape_text, to_html
 from .rendering.nodes import with_base
 from .runtime import PageRuntime
 from .styling.compiler import StyleSheet
+from .wire import EVENT_PATH, PROTOCOL_VERSION, STREAM_PATH, WS_PATH
 
 if TYPE_CHECKING:
     from .app import App

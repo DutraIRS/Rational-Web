@@ -8,7 +8,6 @@ each event rerenders dirty components into morph patches.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import contextvars
 import inspect
 import itertools
@@ -27,22 +26,20 @@ from .component import Component, Page
 from .concurrency import invoke
 from .diff import diff
 from .errors import RationalError
-from .http import base_path
+from .push import Batch, PushChannel
 from .rendering.builder import h, normalize_children
 from .rendering.html import to_html
 from .rendering.nodes import AttrValue, Node, RawHTML, TextNode, is_url_attribute, with_base
 from .state import call_watcher, check_page_state, restorable, values_equal
 from .styling.compiler import StyleSheet
 from .styling.style import merge
+from .wire import PROTOCOL_VERSION
 
 if TYPE_CHECKING:
     from .client.compiler import ClientModule
     from .context import Context
 
 MAX_FLUSH_PASSES = 8
-PUSH_COALESCE_SECONDS = 0.03
-MAX_STREAMS_PER_PAGE = 4
-SUBSCRIBER_QUEUE_SIZE = 256
 
 log = logging.getLogger("rational")
 
@@ -100,9 +97,7 @@ class PageRuntime:
         self.islands: dict[str, ClientModule] = {}
         self.page_scripts: list[str] = []  # absolute URLs this page loads besides those (a CAPTCHA widget's)
         self._new_scripts: list[str] = []
-        self.subscribers: set[asyncio.Queue[dict[str, Any] | None]] = set()
-        self._push_scheduled = False
-        self._pushers: set[asyncio.Task[None]] = set()
+        self.push = PushChannel(self)
 
     # -- rendering -------------------------------------------------------------------
 
@@ -376,7 +371,7 @@ class PageRuntime:
         for watcher in self.watchers.get(cell, ()):
             self.pending_watch.setdefault(watcher, old)
         if self.tasks:
-            self.schedule_push()
+            self.push.schedule()
 
     # -- background tasks and server push ------------------------------------------------------
 
@@ -409,91 +404,37 @@ class PageRuntime:
         try:
             await fn(*args, **kwargs)
         except Exception as exc:
-            await self._report(exc, f"error in background task {getattr(fn, '__qualname__', fn)}")
+            await self.report(exc, f"error in background task {getattr(fn, '__qualname__', fn)}")
 
-    async def _report(self, exc: Exception, message: str) -> None:
+    async def report(self, exc: Exception, message: str) -> None:
+        """Log an exception from this page's background work, and tell the app's error hooks."""
         app = self.context.app
         if app is None:
             log.error(message, exc_info=exc)
         else:
             await app.report_error(exc, "task", message, context=self.context)
 
-    def schedule_push(self) -> None:
-        if self._push_scheduled or self.closed:
-            return
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:  # a state change from a plain thread: the next event will deliver it
-            return
-        self._push_scheduled = True
-        pusher = loop.create_task(self._push())
-        self._pushers.add(pusher)
-        pusher.add_done_callback(self._pushers.discard)
+    def batch(self, patches: list[dict[str, Any]]) -> Batch:
+        """What the browser applies next: ``patches``, new CSS rules, actions and scripts to load.
 
-    async def _push(self) -> None:
-        await asyncio.sleep(PUSH_COALESCE_SECONDS)  # coalesce bursts of changes into one batch
-        self._push_scheduled = False
-        if not self.subscribers or self.closed:
-            return  # changes stay dirty and go out when a stream connects
-        try:
-            async with contextlib.AsyncExitStack() as stack:
-                # Same order as event handling (session, then page), so the two can never deadlock.
-                if self.session is not None:
-                    await stack.enter_async_context(self.session.lock)
-                await stack.enter_async_context(self.lock)
-                self.refresh_session_state()
-                if not self.dirty and not self.actions:
-                    return
-                patches = await self.flush()
-                self.seq += 1
-                batch: dict[str, Any] = {
-                    "v": 1,
-                    "seq": self.seq,
-                    "patches": patches,
-                    "css": self.sheet.drain(),
-                    "actions": self.take_actions(),
-                }
-                request = self.context.request
-                scripts = self.take_scripts(base_path(request) if request is not None else "")
-                if scripts:
-                    batch["load"] = scripts
-                self.publish(batch)
-                resumer = getattr(self.context.app, "resume", None)
-                if resumer is not None and not await resumer.save(self, expect_revision=self.revision):
-                    # Another worker advanced this page: this copy has diverged, drop it.
-                    if self.context.app is not None:
-                        self.context.app.pages.pop(self.id)
-                    self.dispose()
-        except Exception as exc:
-            self.resend()
-            await self._report(exc, "error while pushing page updates")
-
-    def publish(self, batch: dict[str, Any] | None) -> None:
-        for queue in list(self.subscribers):
-            try:
-                queue.put_nowait(batch)
-            except asyncio.QueueFull:
-                # A client that cannot keep up must resync from scratch.
-                self.subscribers.discard(queue)
-                while not queue.empty():
-                    queue.get_nowait()
-                queue.put_nowait(None)
-
-    def subscribe(self) -> asyncio.Queue[dict[str, Any] | None] | None:
-        if self.closed or len(self.subscribers) >= MAX_STREAMS_PER_PAGE:
-            return None
-        queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(SUBSCRIBER_QUEUE_SIZE)
-        self.subscribers.add(queue)
-        self.schedule_push()  # deliver anything that changed before the stream connected
-        return queue
-
-    def unsubscribe(self, queue: asyncio.Queue[dict[str, Any] | None]) -> None:
-        self.subscribers.discard(queue)
+        An event's reply adds the page's new revision to it; a pushed batch carries only ``seq``.
+        """
+        batch: Batch = {
+            "v": PROTOCOL_VERSION,
+            "seq": self.seq,
+            "patches": patches,
+            "css": self.sheet.drain(),
+            "actions": self.take_actions(),
+        }
+        scripts = self.take_scripts(self.base)
+        if scripts:
+            batch["load"] = scripts
+        return batch
 
     def on_session_changed(self) -> None:
         """Called by the session whenever it changes (from any tab); pushes the result to our streams."""
-        if self.subscribers:
-            self.schedule_push()
+        if self.push.subscribers:
+            self.push.schedule()
 
     def watch_session(self) -> None:
         """With ``App(live_session=True)``, follow the session if this page renders any of its data."""
@@ -584,9 +525,8 @@ class PageRuntime:
 
     # -- events ------------------------------------------------------------------------------
 
-    async def dispatch(
-        self, handler_id: str, payload: dict[str, Any], *, timeout: float | None = None, threads: bool = False
-    ) -> None:
+    async def dispatch(self, handler_id: str, payload: dict[str, Any]) -> None:
+        """Run the handler registered as ``handler_id`` with the event's ``payload``, under the app's limits."""
         entry = self.handlers.get(handler_id)
         if entry is None:
             raise StaleHandlerError()
@@ -597,8 +537,8 @@ class PageRuntime:
             if event == "submit" and isinstance(payload.get("form"), dict):
                 payload = {**payload, "form": dict(payload["form"])}
                 await check_submit(handler, self.context, payload["form"], self.id)
-        args = bind_payload(handler, event, payload)
-        await invoke(handler, tuple(args), timeout=timeout, threads=threads)
+        args = tuple(bind_payload(handler, event, payload))
+        await (invoke(handler, args) if app is None else app.invoke(handler, args))
 
     async def flush(self) -> list[dict[str, Any]]:
         """Rerender dirty components (outermost first) into morph patches."""
@@ -660,7 +600,7 @@ class PageRuntime:
             self._unmount_one(cid)
         for task in list(self.tasks):
             task.cancel()
-        self.publish(None)  # closes any open streams
+        self.push.publish(None)  # closes any open streams
 
     def dispose_when_free(self) -> None:
         """Eviction path (synchronous, from the page store): never unmount under a running handler.
@@ -677,9 +617,7 @@ class PageRuntime:
         except RuntimeError:
             self.dispose()
             return
-        task = loop.create_task(self._dispose_locked())
-        self._pushers.add(task)
-        task.add_done_callback(self._pushers.discard)
+        self.push.keep(loop.create_task(self._dispose_locked()))
 
     async def _dispose_locked(self) -> None:
         async with self.lock:

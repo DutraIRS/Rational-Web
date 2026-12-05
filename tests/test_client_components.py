@@ -231,7 +231,7 @@ def test_remote_calls_during_the_first_render_go_straight_to_the_service():
     app = page_app(Greeter)
     app.service(Greetings)
     html = TestClient(app).http.get("/").text
-    assert "Hello, Ada / Please sign in" in html
+    assert "Hello, Ada / Authentication required" in html  # the HTTP endpoint's answer, as in the browser
     js = app.client_module(Greeter).js
     assert '"service": "greetings", "method": "greet", "verb": "POST"' in js
 

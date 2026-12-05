@@ -8,7 +8,6 @@ from typing import Any, ClassVar
 from fastapi.encoders import jsonable_encoder
 
 from ..component import Component
-from ..concurrency import invoke
 from ..errors import RationalError, RemoteError
 from ..state import State
 
@@ -54,24 +53,17 @@ class ClientComponent(Component):
         (dicts, lists, strings, numbers), and any failure is raised as :class:`~rational.RemoteError`.
         """
         service = getattr(method, "__rw_service__", None)
-        spec = getattr(method, "__rw_remote__", None)
-        if service is None or spec is None:
+        if service is None or getattr(method, "__rw_remote__", None) is None:
             raise TypeError(
                 f"{getattr(method, '__qualname__', method)!r} is not a @remote method of a registered service"
             )
-        context = self.context
-        app = context.app
+        app = self.context.app
+        if app is None:
+            raise RuntimeError("client components need an App")
+        from ..backend.services import call_remote  # services import the component layer
+
         try:
-            if spec.auth == "required" and context.user is None:
-                raise RemoteError("Please sign in", code="unauthorized", status=401)
-            if app is not None:
-                await app.limiter.check(method, context)  # the same @limit budget as the HTTP endpoint
-            result = await invoke(
-                getattr(service(context), method.__name__),
-                kwargs=args,
-                timeout=app.limits.handler_timeout if app is not None else None,
-                threads=app is not None and app.sync_handlers == "thread",
-            )
+            result = await call_remote(app, self.context, service, method.__name__, method, args)
         except RemoteError:
             raise
         except RationalError as e:

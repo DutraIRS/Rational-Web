@@ -9,23 +9,21 @@ import logging
 import os
 import secrets
 import traceback
-import weakref
-from collections.abc import AsyncIterator, Callable, Coroutine, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from importlib import resources
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
-from fastapi import FastAPI, Request, Response, WebSocket
-from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
-from starlette.exceptions import HTTPException as StarletteHTTPException
+from fastapi import FastAPI, Request, Response
+from starlette.requests import HTTPConnection
 from starlette.types import Receive, Scope, Send
 
-from .apidocs import swagger_html
+from . import endpoints
 from .assets import Adapter, Asset, as_asset, render_assets
 from .bots import Limiter
+from .client.registry import ClientModules
 from .component import Page
-from .concurrency import SyncHandlers, cancel_and_wait, on_stop_signal
+from .concurrency import BackgroundTasks, SyncHandlers, cancel_and_wait, invoke, on_stop_signal
 from .context import Context
 from .dev import BOOT_PATH, DEV_SCRIPT_PATH, is_dev_environment
 from .dev import error_page as dev_error_page
@@ -37,20 +35,19 @@ from .http import (
     ScopedCORS,
     SecurityHeadersMiddleware,
     StaticDirectory,
-    base_path,
     content_security_policy,
 )
 from .i18n import I18n
 from .limits import Limits
+from .livesession import SessionSync
 from .logging import Logging, TelemetryMiddleware
-from .pages import PageRoute, PathValues, error_page
+from .pages import PageRoute, PathValues
 from .pagestore import PageStore
-from .protocol import CSRF_PATH, EVENT_PATH, STREAM_PATH, WS_PATH, handle_event, handle_stream, handle_websocket
 from .resume import PageResumer
 from .router import Router
 from .runtime import PageRuntime
 from .security import Box, Signer
-from .session import Session, SessionBackend, SessionStore, hashed_id
+from .session import Session, SessionBackend, SessionStore
 from .sockets import Rooms
 from .styling.compiler import StyleCompiler
 from .styling.responsive import Breakpoint
@@ -70,8 +67,6 @@ P = TypeVar("P", bound=type[Page])
 T = TypeVar("T", bound=type)
 S = TypeVar("S", bound=type)
 
-_IMMUTABLE = {"Cache-Control": "public, max-age=31536000, immutable"}
-SESSION_CHANNEL = "rational:sessions"  # bus channel: "<worker> <hashed session id>" after each session write
 SWEEP_SECONDS = 60  # how often expired pages and sessions are let go of
 SHUTDOWN_TASK_SECONDS = 5  # how long background work (an email on its way, say) may finish at shutdown
 
@@ -168,13 +163,11 @@ class App:
         self.compiler = StyleCompiler(self.theme or get_theme("modern"), breakpoints, containers)
         self.sessions: SessionBackend = SessionStore(ttl=session_ttl) if session_store is None else session_store
         self.bus = bus
-        self._following = False
-        # The sessions this worker follows on the bus, by hashed id: messages never carry a usable session id.
-        self._followed: weakref.WeakValueDictionary[str, Session] = weakref.WeakValueDictionary()
-        self._tasks: set[asyncio.Task[Any]] = set()
+        self.background = BackgroundTasks()  # work nobody waits for: an email on its way, say
+        self.session_sync = SessionSync(self)  # live sessions across workers, over the bus
         self.rooms = Rooms(self)  # WebSocket rooms (Socket.join / publish)
-        if bus is not None and hasattr(self.sessions, "on_saved"):
-            self.sessions.on_saved = self._announce_session
+        if bus is not None:
+            self.sessions.on_saved = self.session_sync.announce
         self.pages = PageStore(self.limits)
         self.routes: dict[str, PageRoute] = {}  # by route path
         self.seo: Seo | None = None  # set by rational.seo.Seo
@@ -211,9 +204,7 @@ class App:
         self.dev_js = static.joinpath("dev.js").read_text("utf-8")
         self.runtime_src = f"/_rational/runtime.js?v={_digest(self.runtime_js)}"
         self.islands_src = f"/_rational/islands.js?v={_digest(self.islands_js)}"
-        self._client_modules: dict[type[Page] | type, ClientModule] = {}
-        self._client_files: dict[str, ClientModule] = {}  # "<digest>.js" -> module
-        self._compiling: set[type] = set()
+        self.client = ClientModules(self.compiler)  # client component modules, compiled on first use
 
         self.fastapi = FastAPI(
             title=title,
@@ -229,27 +220,7 @@ class App:
         self.fastapi.add_middleware(SecurityHeadersMiddleware)
         if self.cors_origins:
             self.fastapi.add_middleware(ScopedCORS, prefix=self.api_prefix, origins=self.cors_origins)
-        page_routes: list[tuple[str, Callable[..., Any], str]] = [
-            ("/_rational/runtime.js", self._asset(self.runtime_js, "text/javascript"), "GET"),
-            ("/_rational/islands.js", self._asset(self.islands_js, "text/javascript"), "GET"),
-            ("/_rational/c/{name}", self._client_script, "GET"),
-            ("/_rational/theme.css", self._asset(self.theme_css, "text/css"), "GET"),
-            (CSRF_PATH, self._csrf, "GET"),
-            (EVENT_PATH, self._event, "POST"),
-            (STREAM_PATH, self._stream, "GET"),
-        ]
-        routes: list[tuple[str, Callable[..., Any], str]] = [
-            *([(f"{self.api_prefix}/docs", self._api_docs, "GET")] if api_docs else []),
-            *([] if api_only else page_routes),
-            (DEV_SCRIPT_PATH, self._dev_script, "GET"),
-            (BOOT_PATH, self._dev_boot, "GET"),
-        ]
-        for path, endpoint, method in routes:
-            self.fastapi.add_api_route(path, endpoint, methods=[method], include_in_schema=False)
-        if self.websocket:
-            self.fastapi.add_api_websocket_route(WS_PATH, self._ws)
-        self.fastapi.add_exception_handler(StarletteHTTPException, self._http_error)  # type: ignore[arg-type]
-        self.fastapi.add_exception_handler(Exception, self._server_error)
+        endpoints.install(self)
 
     # -- registration ------------------------------------------------------------------
 
@@ -429,22 +400,33 @@ class App:
 
     # -- request context & sessions -----------------------------------------------------------
 
-    async def load_session(self, request: Request) -> Session | None:
-        return await self.sessions.load(request.cookies.get(SESSION_COOKIE))
+    async def load_session(self, conn: HTTPConnection) -> Session | None:
+        """The session the request's (or WebSocket handshake's) cookie names, if the store has it."""
+        return await self.sessions.load(conn.cookies.get(SESSION_COOKIE))
 
-    async def context_for(self, request: Request, session: Any = None) -> Context:
+    async def context_for(self, conn: HTTPConnection, session: Session | None = None) -> Context:
+        """The context of a request or a WebSocket connection; ``session`` defaults to the cookie's."""
         if session is None:
-            session = await self.load_session(request)
-        ctx = Context(self, request, session)
-        request.state.rational_context = ctx
+            session = await self.load_session(conn)
+        if isinstance(conn, Request):
+            ctx = Context(self, conn, session)
+            conn.state.rational_context = ctx
+        else:
+            ctx = Context(self, None, session)
+            ctx.websocket = conn
         await self.resolve_user(ctx)
         return ctx
 
-    async def websocket_context(self, websocket: WebSocket, session: Session | None) -> Context:
-        ctx = Context(self, None, session)
-        ctx.websocket = websocket
-        await self.resolve_user(ctx)
-        return ctx
+    async def invoke(
+        self, fn: Callable[..., Any], args: tuple[Any, ...] = (), kwargs: dict[str, Any] | None = None
+    ) -> Any:
+        """Call a handler, ``@remote`` method or the like with the app's timeout and thread policy.
+
+        ``@timeout`` and ``@threaded`` on ``fn`` take precedence (see :mod:`rational.concurrency`).
+        """
+        return await invoke(
+            fn, args, kwargs, timeout=self.limits.handler_timeout, threads=self.sync_handlers == "thread"
+        )
 
     async def resolve_user(self, ctx: Context) -> None:
         """Ask the authenticator, if the app has one, who is calling."""
@@ -463,8 +445,7 @@ class App:
             await self.sessions.rotate(session)
             session.rotated = False
             ctx.session_created = True
-            if session.listeners:
-                self._followed[hashed_id(session.id)] = session  # announcements now name the new id
+            self.session_sync.renamed(session)
         return ctx.session_created
 
     @property
@@ -540,13 +521,7 @@ class App:
             return chosen
         return None if self.theme_mode == "system" else self.theme_mode
 
-    # -- endpoints ---------------------------------------------------------------------------------
-
-    async def _event(self, request: Request) -> Response:
-        return await handle_event(self, request)
-
-    async def _stream(self, request: Request) -> Response:
-        return await handle_stream(self, request)
+    # -- pages ---------------------------------------------------------------------------------------
 
     async def page_for(self, request: Request, page_id: str | None, *, rev: int | None = None) -> PageRuntime | None:
         """The live runtime for ``page_id``.
@@ -559,9 +534,6 @@ class App:
             return live
         return await self.resume.resume(request, page_id, rev=rev)
 
-    async def _ws(self, websocket: WebSocket) -> None:
-        await handle_websocket(self, websocket)
-
     # -- client components ------------------------------------------------------------------------
 
     def client_module(self, cls: type) -> ClientModule | None:
@@ -569,50 +541,12 @@ class App:
 
         ``None`` only while ``cls`` itself is being compiled (a component that creates itself).
         """
-        module = self._client_modules.get(cls)
-        if module is None:
-            if cls in self._compiling:
-                return None
-            from .client.compiler import compile_component
-
-            self._compiling.add(cls)
-            try:
-                module = compile_component(cls, self.compiler, self.client_module)
-            finally:
-                self._compiling.discard(cls)
-            self._client_modules[cls] = module
-            self._client_files[module.path.rsplit("/", 1)[1]] = module
-        return module
+        return self.client.get(cls)
 
     @property
     def client_modules(self) -> tuple[ClientModule, ...]:
         """Every client component module compiled so far (for static export)."""
-        return tuple(self._client_modules.values())
-
-    async def _csrf(self, request: Request) -> Response:
-        """This visitor's CSRF token, for client components on cached pages (which hold none).
-
-        Other sites cannot read it: framework routes send no CORS headers. ``null`` without a
-        session, when no token is needed.
-        """
-        session = await self.load_session(request)
-        token = session.csrf if session is not None else None
-        return JSONResponse({"csrf": token}, headers={"Cache-Control": "no-store"})
-
-    async def _client_script(self, name: str) -> Response:
-        module = self._client_files.get(name)
-        if module is None:
-            return Response(status_code=404)
-        return Response(module.js, media_type="text/javascript", headers=_IMMUTABLE)
-
-    async def _api_docs(self, request: Request) -> Response:
-        session = (await self.context_for(request)).peek_session()
-        html = swagger_html(
-            title=self.title,
-            openapi_url=f"{base_path(request)}{self.api_prefix}/openapi.json",
-            csrf=session.csrf if session else None,
-        )
-        return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+        return self.client.all()
 
     def head_extra(self, nonce: str | None, base: str = "") -> str:
         """Configured stylesheets and scripts, then the dev script (debug only)."""
@@ -638,96 +572,17 @@ class App:
         nonce_attr = f' nonce="{nonce}"' if nonce else ""
         return f'<script src="{base}{DEV_SCRIPT_PATH}" defer{nonce_attr}></script>'
 
-    async def _dev_script(self) -> Response:
-        if not self.debug:
-            return Response(status_code=404)
-        return Response(self.dev_js, media_type="text/javascript", headers={"Cache-Control": "no-store"})
-
-    async def _dev_boot(self) -> Response:
-        if not self.debug:
-            return Response(status_code=404)
-        return PlainTextResponse(self.boot_id, headers={"Cache-Control": "no-store"})
-
-    async def _http_error(self, request: Request, exc: StarletteHTTPException) -> Response:
-        wants_html = "text/html" in request.headers.get("accept", "")
-        if wants_html and request.method == "GET" and not request.url.path.startswith("/_rational/"):
-            message = "Page not found" if exc.status_code == 404 else str(exc.detail)
-            return error_page(self, request, exc.status_code, message)
-        return await http_exception_handler(request, exc)
-
-    async def _server_error(self, request: Request, exc: Exception) -> Response:
-        ctx = getattr(request.state, "rational_context", None)
-        context = ctx if isinstance(ctx, Context) else None
-        await self.report_error(exc, "page", "unhandled request error", request=request, context=context)
-        response = PlainTextResponse("Internal Server Error", status_code=500)
-        if context is not None:
-            await self.finish(request, response, context)
-        return response
-
-    @staticmethod
-    def _asset(content: str, media_type: str) -> Callable[[], Any]:
-        async def serve() -> Response:
-            return Response(content, media_type=media_type, headers=_IMMUTABLE)
-
-        return serve
-
     # -- cross-worker live sessions ------------------------------------------------------------
 
     @property
-    def _bus_origin(self) -> str:
+    def bus_origin(self) -> str:
         """This process on the bus. Not the boot id alone: workers forked from a process that already
         imported the app (``gunicorn --preload``) share it, and would take each other's news for their own."""
         return f"{self.boot_id}.{os.getpid()}"
 
-    async def _announce_session(self, session: Session) -> None:
-        """``PersistentSessionStore.on_saved``: tell the other workers that ``session`` changed."""
-        if self.bus is None:
-            return
-        try:
-            await self.bus.publish(SESSION_CHANNEL, f"{self._bus_origin} {hashed_id(session.id)}")
-        except Exception:
-            log.exception("could not announce a session change")
-
     def follow_sessions(self, session: Session) -> None:
         """Hear about changes other workers make to ``session`` (a page or socket here shows its data)."""
-        if self.bus is None:
-            return
-        self._followed[hashed_id(session.id)] = session
-        if not self._following:
-            self._following = True
-            self._spawn(self._subscribe_sessions())
-
-    async def _subscribe_sessions(self) -> None:
-        if self.bus is None:
-            return
-        try:
-            await self.bus.subscribe(SESSION_CHANNEL, self._on_session_changed)
-        except Exception:
-            self._following = False  # the next page that needs it tries again
-            log.exception("could not follow session changes")
-
-    def _on_session_changed(self, message: str) -> None:
-        origin, _, digest = message.partition(" ")
-        session = self._followed.get(digest) if origin != self._bus_origin else None
-        if session is None or hashed_id(session.id) != digest:  # unknown here, or rotated since
-            return
-        if session.listeners and self.sessions.get(session.id) is session:
-            self._spawn(self.sessions.load(session.id))  # merges the newer record and wakes the pages
-
-    def _spawn(self, coro: Coroutine[Any, Any, Any]) -> None:
-        """Run ``coro`` in the background, keeping a reference and logging a failure."""
-        try:
-            task = asyncio.get_running_loop().create_task(coro)
-        except RuntimeError:  # no event loop in this thread
-            coro.close()
-            return
-        self._tasks.add(task)
-        task.add_done_callback(self._reap)
-
-    def _reap(self, task: asyncio.Task[Any]) -> None:
-        self._tasks.discard(task)
-        if not task.cancelled() and task.exception() is not None:
-            log.error("background task failed", exc_info=task.exception())
+        self.session_sync.follow(session)
 
     @asynccontextmanager
     async def _lifespan(self, _app: FastAPI) -> AsyncIterator[None]:
@@ -744,7 +599,7 @@ class App:
             undo_stop_signal()
             await cancel_and_wait([sweeper])
             self.pages.clear()  # unmount() runs, open streams end
-            await self._finish_tasks()
+            await self.background.finish(SHUTDOWN_TASK_SECONDS)
             await self._stop()
 
     async def _start(self) -> None:
@@ -769,7 +624,7 @@ class App:
                     await result
             except Exception:
                 log.exception("error in shutdown hook %r", fn)
-        if self.bus is not None and hasattr(self.bus, "close"):
+        if self.bus is not None:
             try:
                 await self.bus.close()
             except Exception:
@@ -782,7 +637,7 @@ class App:
         themselves, to the next process."""
         self.stopping = True
         for runtime in self.pages.values():
-            runtime.publish(None)
+            runtime.push.publish(None)
 
     async def _sweep_forever(self) -> None:
         while True:
@@ -792,12 +647,6 @@ class App:
                 self.sessions.sweep()
             except Exception:
                 log.exception("could not sweep expired pages and sessions")
-
-    async def _finish_tasks(self) -> None:
-        """Let background work finish for a moment, then cancel what is left."""
-        if self._tasks:
-            _done, pending = await asyncio.wait(self._tasks, timeout=SHUTDOWN_TASK_SECONDS)
-            await cancel_and_wait(pending)
 
 
 def _with_origins(sources: Sequence[str], assets: Sequence[Asset]) -> list[str]:

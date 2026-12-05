@@ -142,5 +142,5 @@ async def test_sending_never_waits_for_a_mail_server():
     await asyncio.wait_for(accounts.send_reset("ada@example.com"), 5)  # it would wait for ever otherwise
     assert sent == []
     release.set()
-    await asyncio.gather(*app._tasks)
+    await app.background.join()
     assert len(sent) == 1

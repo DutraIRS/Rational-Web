@@ -41,7 +41,8 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from .concurrency import cancel_and_wait
 from .errors import RationalError
-from .http import SESSION_COOKIE, same_origin
+from .http import same_origin
+from .wire import POLICY_VIOLATION, SERVER_ERROR, TRY_AGAIN_LATER
 
 if TYPE_CHECKING:
     from .app import App
@@ -49,7 +50,6 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("rational")
 
-POLICY_VIOLATION, SERVER_ERROR, TRY_AGAIN_LATER = 1008, 1011, 1013
 FLUSH_SECONDS = 1.0  # how long what is queued may take to reach the client, before closing
 CLOSE_SECONDS = 5.0  # how long the closing handshake may take
 
@@ -127,7 +127,7 @@ class Socket:
         """Close from outside the connection's own flow (a room delivery, a session change)."""
         if not self._closing:
             self._closing = True
-            self.app._spawn(self._close(code))
+            self.app.background.spawn(self._close(code))
 
     async def _close(self, code: int) -> None:
         """Deliver what is queued, if the client reads it, then close."""
@@ -151,7 +151,7 @@ class Socket:
 
     def on_session_changed(self) -> None:
         """Called by the session whenever it changes (a sign-out in another tab, say)."""
-        self.app._spawn(self._check_auth())
+        self.app.background.spawn(self._check_auth())
 
     async def _keep_checking_auth(self) -> None:
         while True:
@@ -206,11 +206,11 @@ class Rooms:
         text = _dumps(data)
         self._deliver(room, text)
         if self.app.bus is not None:
-            await self.app.bus.publish(self._channel(room), f"{self.app._bus_origin} {text}")
+            await self.app.bus.publish(self._channel(room), f"{self.app.bus_origin} {text}")
 
     def _relay(self, room: str, message: str) -> None:
         origin, _, text = message.partition(" ")
-        if origin != self.app._bus_origin:  # our own publishes were delivered already
+        if origin != self.app.bus_origin:  # our own publishes were delivered already
             self._deliver(room, text)
 
     def _deliver(self, room: str, text: str) -> None:
@@ -310,8 +310,7 @@ def socket_endpoint(app: App, cls: type[Socket]) -> Any:
         if not same_origin(websocket, cls.origins):
             await websocket.close(code=POLICY_VIOLATION)
             return
-        session = await app.sessions.load(websocket.cookies.get(SESSION_COOKIE))
-        context = await app.websocket_context(websocket, session)
+        context = await app.context_for(websocket)
         if cls.auth == "required" and context.user is None:
             await websocket.close(code=POLICY_VIOLATION)
             return

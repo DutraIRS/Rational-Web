@@ -110,6 +110,14 @@ class PageResumer:
             log.exception("could not save the page snapshot")
             return True
 
+    async def advance(self, runtime: PageRuntime, *, expect_revision: int) -> bool:
+        """Save the page after a change. False, with this copy dropped, if another worker advanced it first."""
+        if await self.save(runtime, expect_revision=expect_revision):
+            return True
+        self.app.pages.pop(runtime.id)  # this copy has diverged from the stored one
+        runtime.dispose()
+        return False
+
     async def resume(self, request: Request, page_id: str | None, *, rev: int | None = None) -> PageRuntime | None:
         """The live runtime for ``page_id``, rebuilt from its snapshot if this process lacks it or holds
         a copy older than revision ``rev``; ``None`` if the page is unknown."""

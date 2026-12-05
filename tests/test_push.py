@@ -11,6 +11,7 @@ import re
 import pytest
 
 from rational import App, Button, Column, Component, Page, State, Text
+from rational.endpoints import websocket_endpoint
 from rational.testing import TestClient
 
 
@@ -326,7 +327,7 @@ class Socket:
 def make_ws_app():
     app, spawned = make_app()
     app.websocket = True
-    app.fastapi.add_api_websocket_route("/_rational/ws", app._ws)
+    app.fastapi.add_api_websocket_route("/_rational/ws", websocket_endpoint(app))
     return app, spawned
 
 
@@ -343,7 +344,7 @@ async def test_websocket_carries_pushed_patches():
         if "Count: 3" in json.dumps(frame["patches"]):
             break
     await sock.close()
-    assert not app.pages.get(manifest["page"]).subscribers
+    assert not app.pages.get(manifest["page"]).push.subscribers
 
 
 async def test_websocket_rejects_foreign_origin_stranger_and_missing_page():

@@ -13,7 +13,7 @@ import secrets
 import time
 import weakref
 from collections import OrderedDict
-from collections.abc import Callable, Iterator, MutableMapping
+from collections.abc import Awaitable, Callable, Iterator, MutableMapping
 from typing import Any, Generic, Protocol, TypeVar
 
 from ._tracking import track_read
@@ -22,6 +22,12 @@ from .limits import NEW_VISITOR_TTL
 USER_KEY = "rw.user"
 
 V = TypeVar("V")
+
+
+class SessionListener(Protocol):
+    """A page or socket that shows a session's data, and wants to hear when it changes."""
+
+    def on_session_changed(self) -> None: ...
 
 
 def hashed_id(sid: str) -> str:
@@ -47,7 +53,7 @@ class Session(MutableMapping[str, Any]):
         self.saved_revision = -1
         self.touched_at: float | None = None
         # Page runtimes and sockets that want to hear about changes; weak, so they can expire.
-        self.listeners: weakref.WeakSet[Any] = weakref.WeakSet()
+        self.listeners: weakref.WeakSet[SessionListener] = weakref.WeakSet()
         # A first-time visitor's session, until the browser comes back with the cookie (see rational.limits).
         self.fresh = False
         self.pages: OrderedDict[str, None] = OrderedDict()  # ids of its page views this process holds, oldest first
@@ -176,12 +182,16 @@ class SessionBackend(Protocol):
     ``get``, ``create`` and ``sweep`` are synchronous and local. The rest may talk to a store outside
     the process: ``load`` runs at the start of a request, ``rotate`` gives a session a new id and CSRF
     token (login, logout) before the response names the new id, and ``save`` runs when the request is
-    done with the session. A purely in-memory store makes all three trivial. A store may also offer
-    ``discard(session)``, to forget at once a session whose browser never got the cookie.
+    done with the session. A purely in-memory store makes all three trivial. ``discard`` forgets at once
+    a session whose browser never got the cookie. ``on_saved``, when set (``App(bus=...)`` sets it), is
+    awaited after each write, so other workers can hear about the change.
     """
+
+    on_saved: Callable[[Session], Awaitable[None]] | None
 
     def get(self, sid: str | None) -> Session | None: ...
     def create(self) -> Session: ...
+    def discard(self, session: Session) -> None: ...
     def sweep(self) -> int: ...
     async def load(self, sid: str | None) -> Session | None: ...
     async def rotate(self, session: Session) -> None: ...
@@ -196,6 +206,7 @@ class SessionStore:
     """
 
     def __init__(self, ttl: float = 60 * 60 * 24, max_items: int = 100_000, max_new: int = 10_000) -> None:
+        self.on_saved: Callable[[Session], Awaitable[None]] | None = None  # one process: nobody to tell
         self._store: TTLStore[Session] = TTLStore(ttl, max_items)
         self._new: TTLStore[Session] = TTLStore(min(ttl, NEW_VISITOR_TTL), max_new)
 

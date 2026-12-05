@@ -207,6 +207,6 @@ class Accounts:
         subject, body = message
         sending = self.mailer.send(self.email_of(user), subject, body)
         if self.mailer.waits:
-            self.app._spawn(sending)  # how long a mail server takes must not tell who has an account
+            self.app.background.spawn(sending)  # how long a mail server takes must not tell who has an account
         else:
             await sending

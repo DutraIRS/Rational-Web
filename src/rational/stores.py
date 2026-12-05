@@ -17,7 +17,7 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from typing import Any, NamedTuple, Protocol
 
 from .limits import NEW_VISITOR_TTL
@@ -349,7 +349,6 @@ class PersistentSessionStore(SessionStore):
         self.prefix = prefix
         self.serialize = serialize
         self.deserialize = deserialize
-        self.on_saved: Callable[[Session], Awaitable[None]] | None = None  # set by App(bus=...)
 
     def _key(self, sid: str) -> str:
         return self.prefix + hashed_id(sid)  # a copy of the store (a backup, say) holds no usable session ids
