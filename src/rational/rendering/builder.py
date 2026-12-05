@@ -29,7 +29,8 @@ def h(
     """Build an element.
 
     ``on_<event>=`` accepts a server handler, a ``js.*`` client operation or a
-    list mixing both. Every other keyword is an HTML attribute (see ``attr_name``).
+    list mixing both. ``drag="id"`` lets the user drag the element (see ``on_dragstart``). Every other
+    keyword is an HTML attribute (see ``attr_name``).
     """
     attrs: list[tuple[str, AttrValue]] = []
     events: list[tuple[str, Callable[..., Any]]] = []
@@ -44,6 +45,9 @@ def h(
             if ops:
                 client.append((event, tuple(ops)))
             continue
+        if py_name == "drag":
+            attrs.extend(drag_attrs(value, "tabindex" in kwargs))
+            continue
         attrs.append((attr_name(py_name), value))
     return Node(
         tag,
@@ -54,6 +58,16 @@ def h(
         events=tuple(events),
         client=tuple(client),
     )
+
+
+def drag_attrs(item: AttrValue, has_tabindex: bool) -> list[tuple[str, AttrValue]]:
+    """What ``drag=item`` means: the browser may drag the element, and so may the keyboard, so it is focusable.
+
+    ``None`` (or ``False``) means this one cannot be dragged, so a list can pass ``drag=item.id if movable else None``.
+    """
+    if item is None or item is False:
+        return []
+    return [("data-rw-drag", item), ("draggable", "true"), *([] if has_tabindex else [("tabindex", 0)])]
 
 
 def split_event_value(value: EventValue) -> tuple[list[Callable[..., Any]], list[ClientOp]]:

@@ -21,19 +21,45 @@
   const timers = new Map();
 
   // ---- event delegation ------------------------------------------------------------
-  const DOM_EVENTS = { click: "click", input: "input", change: "change", submit: "submit", keydown: "keydown", focusout: "blur" };
+  // Events that bubble are caught once, on the document. Focus is caught as focusin/focusout, which bubble.
+  const DOM_EVENTS = {
+    click: "click", input: "input", change: "change", submit: "submit", keydown: "keydown", focusout: "blur",
+    focusin: "focus", keyup: "keyup", pointerdown: "pointerdown", pointerup: "pointerup", pointermove: "pointermove",
+    pointercancel: "pointercancel", touchstart: "touchstart", touchmove: "touchmove", touchend: "touchend",
+    touchcancel: "touchcancel", dragstart: "dragstart", dragover: "dragover", drop: "drop", dragend: "dragend",
+  };
+  // These do not bubble. They are caught on their way down to the target (capture), and an element only
+  // hears about itself, so a handler on a list does not fire for each of its rows.
+  const EXACT_EVENTS = { pointerenter: "pointerenter", pointerleave: "pointerleave", scroll: "scroll" };
+  // Events that arrive in streams: sent at most this often (ms), newest last, unless the element says
+  // data-rw-throttle-<event>. Together they stay well inside the server's rate limit for events.
+  const STREAM_MS = { pointermove: 100, scroll: 100, touchmove: 100, dragover: 100 };
+  const STREAM_GAP_MS = 60;  // between any two streamed sends that use the default
+  const streams = new Set();  // streamed events waiting for their turn
+  let lastStreamed = 0;
 
   for (const [domType, name] of Object.entries(DOM_EVENTS)) {
     document.addEventListener(domType, (e) => {
+      if (domType === "dragstart" || domType === "dragover" || domType === "drop") dragPhase(domType, e);
       handle(e, name);
+      if (domType === "dragend") { dragging = null; markDrop(null); }  // after its handler has heard the item
       if (domType === "keydown" && e.key === "Enter" && !e.isComposing) handle(e, "enter");
-    });
+    }, { passive: domType.startsWith("touch") });
   }
 
-  function handle(e, name) {
+  for (const [domType, name] of Object.entries(EXACT_EVENTS)) {
+    document.addEventListener(domType, (e) => {
+      handle(e, name, true);
+      // Hover is for a mouse or a pen: a finger leaves nothing to hover over.
+      if (name !== "scroll" && e.pointerType !== "touch") handle(e, "hover", true);
+    }, true);
+  }
+
+  function handle(e, name, exact) {
     const target = e.target instanceof Element ? e.target : null;
     if (!target) return;
-    const el = target.closest(`[data-rw-on-${name}],[data-rw-js-${name}],[data-rw-x-${name}]`);
+    const selector = `[data-rw-on-${name}],[data-rw-js-${name}],[data-rw-x-${name}]`;
+    const el = exact ? (target.matches(selector) ? target : null) : target.closest(selector);
     if (!el) return;
     const ops = el.getAttribute(`data-rw-js-${name}`);
     const handler = el.getAttribute(`data-rw-on-${name}`);
@@ -50,6 +76,7 @@
       timers.set(el, setTimeout(() => { timers.delete(el); enqueue(handler, name, el, e); }, INPUT_DEBOUNCE_MS));
       return;
     }
+    if (STREAM_MS[name]) { stream(el, name, e); return; }
     flushPendingInputs();
     enqueue(handler, name, el, e);
   }
@@ -62,6 +89,40 @@
       const h = el.getAttribute("data-rw-on-input");
       if (h) enqueue(h, "input", el, null);
     }
+    // And that the last place the pointer was reaches the server before the click that ends the move.
+    for (const st of Array.from(streams)) release(st);
+  }
+
+  // A streamed event goes at once if its time has come, and otherwise once it has: the newest one is sent.
+  function stream(el, name, e) {
+    const st = (el.__rwStream ||= {})[name] ||= { el, name, last: 0, timer: 0, e: null };
+    st.e = e;
+    if (!st.timer) settle(st);
+  }
+
+  function settle(st) {
+    const own = Number(st.el.getAttribute(`data-rw-throttle-${st.name}`));
+    const now = Date.now();
+    let wait = st.last + (own > 0 ? own : STREAM_MS[st.name]) - now;
+    if (!(own > 0)) wait = Math.max(wait, lastStreamed + STREAM_GAP_MS - now);
+    if (wait > 0) {
+      st.timer = setTimeout(() => settle(st), wait);
+      streams.add(st);
+    } else {
+      release(st);
+    }
+  }
+
+  function release(st) {
+    clearTimeout(st.timer);
+    st.timer = 0;
+    streams.delete(st);
+    const handler = st.el.getAttribute(`data-rw-on-${st.name}`);
+    const e = st.e;
+    st.e = null;
+    if (!handler || !e || !st.el.isConnected) return;
+    st.last = lastStreamed = Date.now();
+    enqueue(handler, st.name, st.el, e);
   }
 
   function valueOf(el) {
@@ -79,20 +140,206 @@
     return out;
   }
 
+  // What the browser reports about an event, in the shapes of rational.eventdata. The server checks every
+  // field again; these only keep what the browser can tell it inside sane bounds.
+  const num = (v) => (Number.isFinite(v) ? v : 0);
+  const int = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.trunc(num(v))));
+
+  function modifiers(e) {
+    return { ctrl: Boolean(e.ctrlKey), alt: Boolean(e.altKey), shift: Boolean(e.shiftKey), meta: Boolean(e.metaKey) };
+  }
+
+  function pointerData(el, e) {
+    const r = el.getBoundingClientRect();
+    return {
+      x: num(e.clientX), y: num(e.clientY), offset_x: num(e.clientX - r.left), offset_y: num(e.clientY - r.top),
+      width: num(r.width), height: num(r.height), button: int(e.button, -1, 31), buttons: int(e.buttons, 0, 31),
+      pointer_type: ["mouse", "pen", "touch"].includes(e.pointerType) ? e.pointerType : "mouse",
+      pointer_id: int(e.pointerId, 0, 2 ** 31), ...modifiers(e),
+    };
+  }
+
+  function keyData(_el, e) {
+    return { key: String(e.key).slice(0, 64), code: String(e.code || "").slice(0, 64), repeat: Boolean(e.repeat), ...modifiers(e) };
+  }
+
+  function scrollData(el) {
+    return {
+      top: num(el.scrollTop), left: num(el.scrollLeft), content_height: num(el.scrollHeight),
+      content_width: num(el.scrollWidth), view_height: num(el.clientHeight), view_width: num(el.clientWidth),
+    };
+  }
+
+  function touchData(el, e) {
+    const r = el.getBoundingClientRect();
+    const points = (list) => Array.from(list || [], (t) => ({
+      id: int(t.identifier, 0, 2 ** 53), x: num(t.clientX), y: num(t.clientY),
+      offset_x: num(t.clientX - r.left), offset_y: num(t.clientY - r.top),
+    })).slice(0, 20);
+    return { touches: points(e.touches), changed: points(e.changedTouches), width: num(r.width), height: num(r.height), ...modifiers(e) };
+  }
+
+  function dragData(el, e) {
+    const ended = e.type === "dragend";
+    const dropped = e.rwDropped ?? (e.dataTransfer ? e.dataTransfer.dropEffect !== "none" : null);
+    return {
+      ...pointerData(el, e), item: dragging ? dragging.item : null, keyboard: Boolean(e.rwKeyboard),
+      dropped: ended ? dropped : null,
+    };
+  }
+
+  const DATA_OF = {
+    click: pointerData, pointerdown: pointerData, pointerup: pointerData, pointermove: pointerData,
+    pointercancel: pointerData, pointerenter: pointerData, pointerleave: pointerData,
+    keydown: keyData, keyup: keyData, enter: keyData, scroll: scrollData,
+    touchstart: touchData, touchmove: touchData, touchend: touchData, touchcancel: touchData,
+    dragstart: dragData, dragover: dragData, drop: dragData, dragend: dragData,
+  };
+
   function payloadFor(name, el, e) {
     if (name === "submit") return { form: formData(el) };
-    if (name === "input" || name === "change" || name === "blur") return { value: valueOf(el) };
-    if (name === "keydown" || name === "enter") return { key: e ? e.key : null, value: valueOf(el) };
-    return {};
+    if (name === "input" || name === "change" || name === "blur" || name === "focus") return { value: valueOf(el) };
+    const build = DATA_OF[name];
+    const data = build && e ? { data: build(el, e) } : {};
+    if (name === "keydown" || name === "enter" || name === "keyup") return { key: e ? e.key : null, value: valueOf(el), ...data };
+    if (name === "hover") return { value: Boolean(e) && e.type === "pointerenter" };
+    return data;
   }
+
+  // ---- drag and drop -------------------------------------------------------------------------
+  // drag="item" on an element makes it draggable (data-rw-drag); an on_drop handler makes a drop target.
+  // The mouse uses the browser's own drag and drop. The keyboard path: Space or Enter on a draggable element
+  // picks it up, the arrow keys move between drop targets, Space or Enter drops, Escape cancels. It fires
+  // the same events (dragstart, dragover, drop, dragend), flagged keyboard, and announces each step.
+  const DROP = "[data-rw-on-drop],[data-rw-js-drop],[data-rw-x-drop]";
+  const ITEM_TYPE = "application/x-rational-item";
+  let dragging = null;  // { item } while something from this page is dragged
+  let grab = null;  // { el, targets, at } during a keyboard drag
+
+  function dragPhase(type, e) {
+    const target = e.target instanceof Element ? e.target : null;
+    if (!target) return;
+    if (type === "dragstart") {
+      const el = target.closest("[data-rw-drag]");
+      dragging = el ? { item: el.getAttribute("data-rw-drag") } : null;
+      if (el && e.dataTransfer) {
+        e.dataTransfer.setData(ITEM_TYPE, dragging.item);  // Firefox does not start a drag without data
+        e.dataTransfer.effectAllowed = "move";
+      }
+    } else {
+      // Something that did not start on this page (a file, text) has no item.
+      if (dragging && e.dataTransfer && !e.dataTransfer.types.includes(ITEM_TYPE)) dragging = null;
+      const zone = target.closest(DROP);
+      if (zone) {
+        e.preventDefault();  // tells the browser a drop is welcome here
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      }
+      markDrop(type === "dragover" ? zone : null);
+    }
+  }
+
+  // data-rw-drop-over marks the drop target the drag is over, so CSS can show it.
+  function markDrop(zone) {
+    for (const t of document.querySelectorAll("[data-rw-drop-over]")) {
+      if (t !== zone) t.removeAttribute("data-rw-drop-over");
+    }
+    if (zone) zone.setAttribute("data-rw-drop-over", "");
+  }
+
+  document.addEventListener("dragleave", (e) => {
+    const zone = e.target instanceof Element ? e.target.closest("[data-rw-drop-over]") : null;
+    if (zone && !(e.relatedTarget instanceof Element && zone.contains(e.relatedTarget))) zone.removeAttribute("data-rw-drop-over");
+  });
+
+  function announce(text) {
+    let region = document.getElementById("rw-announcer");
+    if (!region) {
+      region = document.createElement("div");
+      region.id = "rw-announcer";
+      region.setAttribute("role", "status");
+      region.setAttribute("aria-live", "assertive");
+      region.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap";
+      document.body.appendChild(region);
+    }
+    region.textContent = "";
+    region.textContent = text;
+  }
+
+  function labelOf(el) {
+    return el.getAttribute("aria-label") || el.textContent.replace(/\s+/g, " ").trim().slice(0, 60) || el.getAttribute("data-rw-drag") || "item";
+  }
+
+  // An event of our own, shaped like the browser's, for a drag made with the keys.
+  function dragEvent(type, el, key, dropped) {
+    const r = el.getBoundingClientRect();
+    return {
+      type, target: el, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0, buttons: 0,
+      ctrlKey: key.ctrlKey, altKey: key.altKey, shiftKey: key.shiftKey, metaKey: key.metaKey,
+      rwKeyboard: true, rwDropped: dropped, preventDefault() {},
+    };
+  }
+
+  function pickUp(el, key) {
+    const targets = Array.from(document.querySelectorAll(DROP)).filter((t) => t !== el && !el.contains(t) && t.getClientRects().length);
+    if (!targets.length) return;
+    key.preventDefault();
+    grab = { el, targets, at: -1 };
+    dragging = { item: el.getAttribute("data-rw-drag") };
+    el.setAttribute("data-rw-dragging", "");
+    handle(dragEvent("dragstart", el, key), "dragstart");
+    announce(`Picked up ${labelOf(el)}. Use the arrow keys to choose where to drop it, Space or Enter to drop, Escape to cancel.`);
+  }
+
+  function moveGrab(step, key) {
+    grab.at = Math.min(Math.max(grab.at + step, 0), grab.targets.length - 1);
+    const zone = grab.targets[grab.at];
+    markDrop(zone);
+    zone.scrollIntoView({ block: "nearest" });
+    handle(dragEvent("dragover", zone, key), "dragover");
+    announce(`${labelOf(zone)}, ${grab.at + 1} of ${grab.targets.length}`);
+  }
+
+  function letGo(drop, key) {
+    const { el, targets, at } = grab;
+    grab = null;
+    const zone = drop ? targets[at] : null;
+    if (zone) handle(dragEvent("drop", zone, key), "drop");
+    markDrop(null);
+    el.removeAttribute("data-rw-dragging");
+    handle(dragEvent("dragend", el, key, Boolean(zone)), "dragend");
+    dragging = null;
+    announce(zone ? `Dropped ${labelOf(el)} on ${labelOf(zone)}` : "Cancelled");
+  }
+
+  const GRAB_STEPS = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+
+  document.addEventListener("keydown", (e) => {
+    const target = e.target instanceof Element ? e.target : null;
+    if (!grab) {
+      if (target && target.hasAttribute("data-rw-drag") && (e.key === " " || e.key === "Enter") && !e.defaultPrevented && !e.isComposing) pickUp(target, e);
+    } else if (e.key in GRAB_STEPS) {
+      e.preventDefault();
+      moveGrab(GRAB_STEPS[e.key], e);
+    } else if (e.key === " " || e.key === "Enter") {
+      e.preventDefault();
+      if (grab.at < 0) announce("Choose a place to drop it first."); else letGo(true, e);
+    } else if (e.key === "Escape" || e.key === "Tab") {
+      if (e.key === "Escape") e.preventDefault();
+      letGo(false, e);
+    }
+  });
+
+  document.addEventListener("focusout", (e) => {
+    if (grab && e.target === grab.el) letGo(false, e);
+  });
 
   // ---- transport ------------------------------------------------------------------------
   function enqueue(handler, name, el, e) {
     const payload = payloadFor(name, el, e);
     const snapshot = pendingSnapshot;
     pendingSnapshot = null;
-    if (name === "input") {
-      const pending = queue.find((q) => q.handler === handler && q.name === "input");
+    if (name === "input" || STREAM_MS[name]) {
+      const pending = queue.find((q) => q.handler === handler && q.name === name);
       if (pending) { pending.payload = payload; return; }
     }
     queue.push({ handler, name, el, payload, snapshot });
@@ -119,8 +366,10 @@
     busy = true;
     const mine = epoch;
     const el = item.el;
-    document.documentElement.setAttribute("data-rw-busy", "");
-    if (el && item.name !== "input") el.setAttribute("aria-busy", "true");
+    // A stream of small events is not something the user waits for: no progress bar, no busy element.
+    const quiet = Boolean(STREAM_MS[item.name]);
+    if (!quiet) document.documentElement.setAttribute("data-rw-busy", "");
+    if (el && item.name !== "input" && !quiet) el.setAttribute("aria-busy", "true");
     try {
       const res = await fetch(M.endpoint, {
         method: "POST",
@@ -613,6 +862,8 @@
     held.length = 0;
     for (const t of timers.values()) clearTimeout(t);
     timers.clear();
+    for (const st of streams) clearTimeout(st.timer);
+    streams.clear();
     M = next;
     rev = M.rev;
     lastSeq = M.seq || 0;

@@ -1,8 +1,8 @@
 """Turn an untrusted event payload into validated handler arguments.
 
 A handler takes zero or one argument; its annotation decides the validation:
-``Event`` (raw event), a Pydantic model (form), any other type (the value),
-or no annotation (the raw value).
+``Event`` (raw event), an ``EventData`` class such as ``Pointer`` (the event's typed payload), a Pydantic
+model (form), any other type (the value), or no annotation (the raw value).
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from typing import Any
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from .errors import InvalidInput
+from .eventdata import DATA_FOR_EVENT, EventData
 from .events import Event
 from .typehints import annotations_of
 
@@ -86,13 +87,30 @@ def _inspect(handler: Callable[..., Any], func: Callable[..., Any]) -> _Shape:
     return _Shape(takes_payload=True, annotation=annotation)
 
 
-def check_signature(handler: Callable[..., Any]) -> None:
+def check_signature(handler: Callable[..., Any], event: str | None = None) -> None:
     """A handler takes at most one *required* positional parameter (the payload), and no ``*args``.
 
+    With ``event``, a payload annotated with a class of ``rational.eventdata`` must be the one that event
+    sends.
+
     Raises:
-        TypeError: it takes more, or the type of its payload cannot be resolved.
+        TypeError: it takes more, the type of its payload cannot be resolved, or it asks for another
+            event's payload.
     """
-    _checked(handler)
+    shape = _checked(handler)
+    annotation = shape.annotation
+    if event is None or not (shape.takes_payload and _is_event_data(annotation)):
+        return
+    expected = DATA_FOR_EVENT.get(event)
+    if expected is None or not (issubclass(annotation, expected) or issubclass(expected, annotation)):
+        wanted = f"a {expected.__name__}" if expected else "no typed payload"
+        raise TypeError(
+            f"on_{event} handler {handler!r} asks for a {annotation.__name__}, but that event sends {wanted}"
+        )
+
+
+def _is_event_data(annotation: Any) -> bool:
+    return isinstance(annotation, type) and issubclass(annotation, EventData)
 
 
 def _checked(handler: Callable[..., Any]) -> _Shape:
@@ -109,10 +127,8 @@ def bind_payload(handler: Callable[..., Any], event: str, payload: dict[str, Any
         return []
     annotation = shape.annotation
     if annotation is Event:
-        return [
-            Event(name=event, value=payload.get("value"), key=payload.get("key"), form=dict(payload.get("form") or {}))
-        ]
-    raw = payload.get("form") if event == "submit" else payload.get("value")
+        return [_event(event, payload)]
+    raw = payload.get("data") if _is_event_data(annotation) else _raw(event, payload)
     if annotation is Any:
         return [raw]
     if raw is None and isinstance(annotation, type) and issubclass(annotation, BaseModel):
@@ -121,6 +137,22 @@ def bind_payload(handler: Callable[..., Any], event: str, payload: dict[str, Any
         return [_adapter(annotation).validate_python(raw)]
     except ValidationError as exc:
         raise EventValidationError(exc) from None
+
+
+def _raw(event: str, payload: dict[str, Any]) -> Any:
+    return payload.get("form") if event == "submit" else payload.get("value")
+
+
+def _event(name: str, payload: dict[str, Any]) -> Event:
+    """The generic event: dictionaries the browser sent, copied, so a handler cannot change the payload."""
+    data = payload.get("data")
+    return Event(
+        name=name,
+        value=payload.get("value"),
+        key=payload.get("key"),
+        form=dict(payload.get("form") or {}),
+        data=dict(data) if isinstance(data, dict) else {},
+    )
 
 
 @functools.lru_cache(maxsize=1024)

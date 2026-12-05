@@ -9,11 +9,12 @@ Targets are CSS selectors; ``None`` means the element itself and
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypeVar
 
-from .rendering.nodes import validate_attr
+from . import markers
+from .rendering.nodes import HIGH_FREQUENCY_EVENTS, validate_attr
 from .styling.theme import ThemeMode
 
 
@@ -25,6 +26,53 @@ class Event:
     value: Any = None
     key: str | None = None
     form: dict[str, Any] = field(default_factory=dict)
+    data: dict[str, Any] = field(default_factory=dict)  # the typed payload (see ``rational.eventdata``), unvalidated
+
+
+F = TypeVar("F", bound=Callable[..., Any])
+
+MAX_THROTTLE_SECONDS = 60.0
+
+
+def throttle(seconds: float) -> Callable[[F], F]:
+    """Make the browser send this handler's event at most once every ``seconds``.
+
+    Without it, ``on_pointermove``, ``on_scroll``, ``on_touchmove`` and ``on_dragover`` are sent at most every
+    0.1 s, which keeps a moving pointer well inside the server's event rate (``Limits.event_rate``). A
+    value in between is never lost: the newest one is sent when the wait is over. Decorate the function or
+    method, not a bound method::
+
+        @throttle(0.25)
+        def scrolled(self, scroll: Scroll): ...
+
+    A shorter wait than the default means more requests; raise ``Limits.event_rate`` with it.
+
+    Raises:
+        ValueError: ``seconds`` is not between 0 and a minute.
+    """
+    if not 0 < seconds <= MAX_THROTTLE_SECONDS:
+        raise ValueError(f"throttle needs a number of seconds above 0 and up to {MAX_THROTTLE_SECONDS:g}")
+
+    def decorator(fn: F) -> F:
+        setattr(fn, markers.THROTTLE, max(1, round(seconds * 1000)))
+        return fn
+
+    return decorator
+
+
+def throttle_ms(handler: Callable[..., Any], event: str) -> int | None:
+    """The milliseconds ``@throttle`` set on ``handler``, or ``None``.
+
+    Raises:
+        TypeError: the handler is throttled but ``event`` is not one that is sent in a stream.
+    """
+    ms: int | None = getattr(handler, markers.THROTTLE, None)
+    if ms is not None and event not in HIGH_FREQUENCY_EVENTS:
+        raise TypeError(
+            f"@throttle on the on_{event} handler {handler!r}: it applies to "
+            f"{', '.join(f'on_{name}' for name in sorted(HIGH_FREQUENCY_EVENTS))}"
+        )
+    return ms
 
 
 @dataclass(frozen=True, slots=True)

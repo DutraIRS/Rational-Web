@@ -68,7 +68,7 @@ def test_builder_maps_attribute_names_and_flattens_children():
 
 def test_builder_rejects_unknown_events_and_multiple_handlers():
     with pytest.raises(ValueError):
-        h("div", on_hover=lambda: None)
+        h("div", on_wheel=lambda: None)
     with pytest.raises(ValueError):
         h("div", on_click=[lambda: None, lambda: None])
 

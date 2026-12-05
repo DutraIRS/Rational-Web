@@ -26,7 +26,7 @@ from .component import Component, Page
 from .concurrency import invoke, maybe_await
 from .diff import diff
 from .errors import RationalError
-from .events import ops_json
+from .events import ops_json, throttle_ms
 from .limits import client_network
 from .push import Batch, PushChannel
 from .rendering.builder import h, normalize_children
@@ -329,9 +329,11 @@ class PageRuntime:
             attrs.insert(0, ("class", " ".join(classes)))
         if any(n == "data-rw-menu" for n, _ in attrs):
             self.interactive = True  # the runtime script provides the menu's keyboard support
-        for event, handler in node.events:
-            if not client:  # a client component's handlers are attached by the browser when it takes over
+        if not client:  # a client component's handlers are attached by the browser when it takes over
+            for event, handler in node.events:
                 attrs.append((f"data-rw-on-{event}", self._register(frame, handler, event)))
+                if (ms := throttle_ms(handler, event)) is not None:
+                    attrs.append((f"data-rw-throttle-{event}", ms))
         for event, ops in node.client:
             payload = ops_json(ops)
             attrs.append((f"data-rw-js-{event}", payload))
@@ -344,7 +346,7 @@ class PageRuntime:
     # -- handlers & dependencies -----------------------------------------------------------
 
     def _register(self, frame: Frame, handler: Callable[..., Any], event: str) -> str:
-        check_signature(handler)
+        check_signature(handler, event)
         frame.handler_seq += 1
         cid = _mounted(frame.component)
         hid = f"{cid}.{frame.handler_seq}"

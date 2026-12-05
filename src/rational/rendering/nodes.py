@@ -21,7 +21,15 @@ if TYPE_CHECKING:
 
 AttrValue: TypeAlias = str | int | float | bool | None
 
-EVENT_NAMES = frozenset({"click", "input", "change", "submit", "keydown", "enter", "blur"})
+EVENT_NAMES = frozenset(
+    {"click", "input", "change", "submit", "keydown", "enter", "blur"}
+    | {"keyup", "focus", "hover", "scroll"}
+    | {"pointerdown", "pointerup", "pointermove", "pointercancel", "pointerenter", "pointerleave"}
+    | {"touchstart", "touchmove", "touchend", "touchcancel"}
+    | {"dragstart", "dragover", "drop", "dragend"}
+)
+# The ones a browser fires dozens of times a second: it sends them at most every so often (``@throttle``).
+HIGH_FREQUENCY_EVENTS = frozenset({"pointermove", "scroll", "touchmove", "dragover"})
 
 _TAG_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9-]*$")
 _ATTR_RE = re.compile(r"^[a-zA-Z_:][-a-zA-Z0-9_:.]*$")

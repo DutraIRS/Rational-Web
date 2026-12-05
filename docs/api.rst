@@ -52,6 +52,9 @@ Events
 .. automodule:: rational.events
    :members:
 
+.. automodule:: rational.eventdata
+   :members: Pointer, KeyPress, Scroll, Touch, TouchPoint, Drag, Modifiers, EventData
+
 Styling
 -------
 

@@ -55,7 +55,8 @@ from .components import (
 from .concurrency import HandlerTimeout, threaded, timeout
 from .context import Context
 from .errors import FieldError, Forbidden, NotFound, RemoteError, Unauthorized, redirect
-from .events import Event, js
+from .eventdata import Drag, KeyPress, Pointer, Scroll, Touch, TouchPoint
+from .events import Event, js, throttle
 from .http import local_path
 from .i18n import I18n
 from .limits import Limits
@@ -95,6 +96,7 @@ __all__ = [
     "Container",
     "Context",
     "Divider",
+    "Drag",
     "Event",
     "FieldError",
     "Footer",
@@ -107,6 +109,7 @@ __all__ = [
     "I18n",
     "Image",
     "Input",
+    "KeyPress",
     "Limits",
     "Link",
     "Logging",
@@ -121,6 +124,7 @@ __all__ = [
     "NotFound",
     "Page",
     "PersistentSessionStore",
+    "Pointer",
     "PostgresBus",
     "RedisBus",
     "RedisSessionDriver",
@@ -128,6 +132,7 @@ __all__ = [
     "Router",
     "Row",
     "SQLSessionDriver",
+    "Scroll",
     "Section",
     "Select",
     "Skeleton",
@@ -144,6 +149,8 @@ __all__ = [
     "Theme",
     "Toast",
     "Toasts",
+    "Touch",
+    "TouchPoint",
     "Unauthorized",
     "bootstrap",
     "cached",
@@ -155,6 +162,7 @@ __all__ = [
     "redirect",
     "tailwind",
     "threaded",
+    "throttle",
     "timeout",
     "unsafe_html",
     "watch",
