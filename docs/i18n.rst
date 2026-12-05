@@ -19,10 +19,8 @@ Give the app message catalogs and every component can translate:
 
 * ``self.t(key, **params)`` in components and ``ctx.t(...)`` anywhere you have a context.
 * Params use ``str.format`` placeholders. A missing param stays visible as ``{name}``.
-* Plurals: pass ``count=`` and define ``key.one`` / ``key.other`` (and optionally ``.zero`` / ``.two``).
-  The form is picked by the exact count (0, 1, 2, anything else), not by each language's plural
-  rules: right for English and similar languages, but Russian, Polish or Arabic, for instance, need
-  more forms than this, so choose those keys in your own code.
+* Plurals: pass ``count=`` and define the forms your language needs, as ``key.one``, ``key.other`` and,
+  where the language has them, ``key.zero``, ``key.two``, ``key.few`` and ``key.many`` (see below).
 * A missing key falls back to the default catalog, then to the key itself.
 * ``I18n.from_directory("locales")`` loads ``locales/en.json``, ``locales/pt.json``... (flat objects).
 
@@ -31,8 +29,35 @@ matching ``pt``), then the first catalog (or ``default=``). ``<html lang>`` foll
 ``ctx.locale`` / ``Context.locale`` exposes the tag. Switch languages from the browser with
 ``js.set_locale("pt")``, which sets the cookie and reloads.
 
-Number and date formatting is left to ``babel`` or the standard library; ``ctx.locale`` is the tag to
+Number and date formatting is left to ``babel`` or the standard library for now; ``ctx.locale`` is the tag to
 pass them.
+
+Plurals
+-------
+
+``count`` picks the form by the rules of the catalog's language, from Unicode CLDR 47, for every language it
+lists (``zero``, ``one``, ``two``, ``few``, ``many``, ``other``). Russian needs ``one``, ``few``, ``many``
+and ``other``; Arabic all six; Japanese only ``other``. The rules are built in, so no package is needed:
+``from rational.plurals import plural_category`` gives the category of a number in a language.
+
+Lookup order for ``items`` with ``count=n``:
+
+1. An exact count: ``items.zero`` for 0, ``items.one`` for 1 and ``items.two`` for 2, when the catalog defines it.
+   These win over the language's rules, so catalogs written before the rules existed behave as before.
+2. The language's category of ``n``: ``items.few`` in Polish for 3.
+3. ``items.other``, then plain ``items``.
+
+The rules look at the digits a number shows: "1" and "1.0" differ ("1 day", "1.0 days"). An ``int`` shows no
+decimals. A ``Decimal`` shows those of its exponent (``Decimal("1.50")`` shows two). A ``float`` shows those of
+``repr(x)``, which is what ``str.format`` prints: ``1.5`` shows one and ``2.0`` shows one. To say "1.50", pass
+``Decimal("1.50")``. A count that shows decimals is never an exact 0, 1 or 2: ``1.0`` takes its language's
+category. ``nan`` and ``inf`` are ``other``, and the sign is ignored.
+
+Ordinals ("1st", "2nd") are not supported.
+
+The plural rules are derived from Unicode CLDR data, under the Unicode License v3 (the notice is in
+``rational/_plural_rules.py`` and ``scripts/cldr/LICENSE-UNICODE.txt``). ``scripts/generate_plural_rules.py``
+regenerates the module from ``scripts/cldr/plurals.json``.
 
 Rational's own messages
 -----------------------

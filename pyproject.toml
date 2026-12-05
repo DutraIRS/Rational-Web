@@ -83,6 +83,7 @@ include = [
     "tests",
     "examples",
     "benchmarks",
+    "scripts",
     "docs",
     "README.md",
     "CHANGELOG.md",

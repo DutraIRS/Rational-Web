@@ -183,6 +183,9 @@ Internationalization
 .. automodule:: rational.messages
    :members: Message, localize, pydantic_message
 
+.. automodule:: rational.plurals
+   :members: plural_category, operands, Operands
+
 .. automethod:: rational.context.Context.localize
 
 Concurrency

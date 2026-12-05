@@ -1,12 +1,13 @@
-"""Internationalization: message catalogs, locale negotiation, plurals and formatting.
+"""Internationalization: message catalogs, locale negotiation and plurals by CLDR rules.
 
     app = App(i18n=I18n({"en": {"hello": "Hello, {name}!"}, "pt": {"hello": "Olá, {name}!"}}))
 
     self.t("hello", name="Ada")          # inside a component
     ctx.t("items", count=3)              # anywhere a Context is available
 
-Plural forms use dotted suffixes: ``items.one`` / ``items.other`` (plus ``.zero`` and ``.two`` if you
-want them) and are chosen from the ``count`` parameter. The locale comes from the ``rw_lang`` cookie,
+Plural forms use dotted suffixes (``items.one``, ``items.few``, ``items.other``...) and are chosen from the
+``count`` parameter by the language's CLDR rules (:mod:`rational.plurals`); an exact ``.zero``, ``.one`` or
+``.two`` for 0, 1 or 2 wins over them. The locale comes from the ``rw_lang`` cookie,
 then the ``Accept-Language`` header, then the default. Switch it from the browser with
 ``js.set_locale("pt")``.
 """
@@ -15,20 +16,27 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
+
+from .plurals import operands, plural_category
 
 LANG_COOKIE = "rw_lang"
 
 
-def _plural_category(count: float) -> str:
-    if count == 0:
-        return "zero"
-    if count == 1:
-        return "one"
-    if count == 2:
-        return "two"
-    return "other"
+def _plural_template(catalog: Mapping[str, str], tag: str, key: str, count: float | Decimal) -> str | None:
+    """The text for ``count`` under ``key``: an exact ``.zero``, ``.one`` or ``.two``, then the language's category."""
+    shown = operands(count)
+    exact = shown is not None and shown.v == 0  # "1.0" shows a decimal: it is not the exact count 1
+    names = [name for name, value in (("zero", 0), ("one", 1), ("two", 2)) if exact and count == value]
+    names += [plural_category(tag, count), "other"]
+    template = None
+    for name in dict.fromkeys(names):
+        template = catalog.get(f"{key}.{name}")
+        if template:
+            break
+    return template if template is not None else catalog.get(key)
 
 
 class _Missing(dict[str, Any]):
@@ -105,11 +113,11 @@ class I18n:
             catalog = self.catalogs.get(tag)
             if catalog is None:
                 continue
-            template = None
-            if "count" in params and isinstance(params["count"], int | float):
-                category = _plural_category(params["count"])
-                template = catalog.get(f"{key}.{category}") or catalog.get(f"{key}.other")
-            template = template if template is not None else catalog.get(key)
+            count = params.get("count")
+            if isinstance(count, int | float | Decimal):
+                template = _plural_template(catalog, tag, key, count)
+            else:
+                template = catalog.get(key)
             if template is not None:
                 try:
                     return template.format_map(_Missing(params))
