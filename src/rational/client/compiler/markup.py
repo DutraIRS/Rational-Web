@@ -10,12 +10,21 @@ from collections.abc import Callable
 from typing import Any
 
 from ...component import Component
+from ...eventdata import DATA_FOR_EVENT
 from ...events import ClientOp, ops_json
 from ...rendering.nodes import Node, RawHTML, TextNode, is_url_attribute
 from ..templates import HandlerRef, Hole, HoleError, TraceFrame, has_placeholder, string_js, tracing
 from .base import ClientCompileError, number
 from .core import FunctionCore
 from .tables import CONVERSIONS, MAX_TRACES, callable_name
+
+EVENT_DATA_NAMES = frozenset(cls.__name__ for cls in DATA_FOR_EVENT.values())
+
+
+def asks_for_event_data(annotation: Any) -> bool:
+    """A parameter annotated ``Pointer``, ``KeyPress``, ``Scroll``...: it is handed the event's data, not its value."""
+    name = annotation if isinstance(annotation, str) else getattr(annotation, "__name__", "")
+    return name.rsplit(".", 1)[-1] in EVENT_DATA_NAMES
 
 
 class Markup(FunctionCore):
@@ -108,6 +117,8 @@ class Markup(FunctionCore):
             if not params:
                 return f"(() => {js}($c))"
             annotation = fn.__annotations__.get(params[0].name)  # a string under `from __future__ import annotations`
+            if asks_for_event_data(annotation):
+                return f"$rt.data((v) => {js}($c, v))"
             kind = annotation if isinstance(annotation, str) else CONVERSIONS.get(annotation, "")
             if kind in ("int", "float", "str", "bool"):
                 return f"((v) => {js}($c, $rt.convert(v, {json.dumps(kind)})))"

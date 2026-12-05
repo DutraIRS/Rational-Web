@@ -762,12 +762,19 @@
     schedule(c);
   };
 
+  // Events whose handler gets the typed data (a dict, like rational.Pointer) rather than a value.
+  const DATA_EVENTS = new Set([
+    "pointerdown", "pointerup", "pointermove", "pointercancel", "pointerenter", "pointerleave", "scroll",
+    "touchstart", "touchmove", "touchend", "touchcancel", "dragstart", "dragover", "drop", "dragend",
+  ]);
+
   R._islandEvent = (ref, name, el, payload) => {
     const at = ref.lastIndexOf(":");
     const c = instances.get(ref.slice(0, at));
     const fn = c && c.handlers[Number(ref.slice(at + 1))];
     if (!fn) return;
-    const value = name === "submit" ? payload.form : payload.value;
+    const typed = (fn.rwData || DATA_EVENTS.has(name)) && payload.data !== undefined;
+    const value = name === "submit" ? payload.form : (typed ? payload.data : payload.value);
     run(c, () => fn(value === undefined ? null : value));
   };
 
@@ -794,6 +801,7 @@
       try { c.s[key] = kind ? convert(value, kind) : value; } catch (err) { if (!(err instanceof PyError)) throw err; }
       return null;
     },
+    data: (fn) => { fn.rwData = true; return fn; },
     on: (c, fn) => `${c.uid}:${c.handlers.push(fn) - 1}`,
     id: (c, slug) => `${c.uid}-${slug}-${++c.ids}`,
     island: (c, key, props, slot, k, cls) => {
