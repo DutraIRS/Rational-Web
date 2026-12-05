@@ -16,6 +16,7 @@ from collections.abc import Callable
 from typing import Any, Protocol
 
 from .concurrency import cancel_and_wait
+from .redisclient import RedisBacked
 
 log = logging.getLogger("rational")
 
@@ -64,24 +65,14 @@ class MemoryBus:
         self._subscribers.clear()
 
 
-class RedisBus:
+class RedisBus(RedisBacked):
     """Redis pub/sub (``pip install "rational[redis]"``). Pass a ``redis.asyncio`` client or a URL."""
 
     reconnect_delay = 1.0  # seconds to wait after losing the connection, before trying again
     subscribe_timeout = 5.0  # seconds subscribe() waits for Redis to confirm, so a publish right after it arrives
 
     def __init__(self, client: Any = None, *, url: str | None = None) -> None:
-        self._owns_client = client is None
-        if client is None:
-            from .stores import redis_from_url
-
-            if url is None:
-                raise TypeError("RedisBus needs a client or a url")
-            try:
-                client = redis_from_url(url)
-            except ImportError as exc:  # pragma: no cover
-                raise ImportError("RedisBus needs the redis package: pip install 'rational[redis]'") from exc
-        self.client = client
+        super().__init__(client, url=url)
         self._pubsub: Any = None
         self._callbacks: dict[str, list[Callback]] = {}
         self._reader: asyncio.Task[None] | None = None
@@ -183,5 +174,4 @@ class RedisBus:
         self._callbacks.clear()
         if pubsub is not None:
             await pubsub.aclose()
-        if self._owns_client:
-            await self.client.aclose()
+        await super().close()

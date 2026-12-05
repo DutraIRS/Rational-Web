@@ -234,12 +234,10 @@ async def test_enqueue_in_is_a_coroutine_like_enqueue():
     assert await jobs.run_pending() == 0
 
 
-async def test_keys_of_once_are_forgotten_only_now_and_then(monkeypatch):
+async def test_once_is_granted_again_after_its_time(monkeypatch):
     store = MemoryJobStore()
-    assert await store.once("a", 0.001)
-    await asyncio.sleep(0.01)
     assert await store.once("a", 60)
-    now = time.time()
-    monkeypatch.setattr(time, "time", lambda: now + 120)
-    assert await store.once("b", 60)
-    assert "a" not in store._once and "b" in store._once
+    assert not await store.once("a", 60)
+    now = time.monotonic()
+    monkeypatch.setattr(time, "monotonic", lambda: now + 61)
+    assert await store.once("a", 60)

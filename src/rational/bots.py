@@ -37,7 +37,7 @@ from .styling.style import Style
 if TYPE_CHECKING:
     from .app import App
     from .context import Context
-    from .stores import SessionDriver
+    from .stores import KeyValueStore
 
 T = TypeVar("T")
 
@@ -102,10 +102,10 @@ def limit(rate: str, *, per: Literal["ip", "user", "session"] = "ip") -> Callabl
 class Limiter:
     """Counts calls per client and time window, in a session driver (memory or Redis)."""
 
-    def __init__(self, driver: SessionDriver | None = None) -> None:
+    def __init__(self, driver: KeyValueStore | None = None) -> None:
         from .stores import MemorySessionDriver
 
-        self.driver: SessionDriver = MemorySessionDriver() if driver is None else driver
+        self.driver: KeyValueStore = MemorySessionDriver() if driver is None else driver
 
     async def check(self, target: Any, context: Context) -> None:
         """Count one call to ``target`` if it has a ``@limit``; raise ``TooManyRequests`` past it."""

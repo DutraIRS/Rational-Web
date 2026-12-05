@@ -12,7 +12,7 @@ import traceback
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from importlib import resources
-from typing import TYPE_CHECKING, Any, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
 
 from fastapi import FastAPI, Request, Response
 from starlette.requests import HTTPConnection
@@ -59,13 +59,18 @@ if TYPE_CHECKING:
     from .bus import Bus
     from .client.compiler import ClientModule
     from .seo import Seo
-    from .stores import SessionDriver
+    from .stores import KeyValueStore
 
 log = logging.getLogger("rational")
 
 P = TypeVar("P", bound=type[Page])
 T = TypeVar("T", bound=type)
 S = TypeVar("S", bound=type)
+
+
+class Closeable(Protocol):
+    async def close(self) -> None: ...
+
 
 SWEEP_SECONDS = 60  # how often expired pages and sessions are let go of
 SHUTDOWN_TASK_SECONDS = 5  # how long background work (an email on its way, say) may finish at shutdown
@@ -112,7 +117,7 @@ class App:
         cors_origins: Sequence[str] = (),
         fine_patches: bool = True,
         websocket: bool = False,
-        page_snapshots: SessionDriver | None = None,
+        page_snapshots: KeyValueStore | None = None,
         page_snapshot_ttl: int = 60 * 60 * 24,
         bus: Bus | None = None,
         i18n: I18n | None = None,
@@ -616,7 +621,10 @@ class App:
             self._startup_error = exc
 
     async def _stop(self) -> None:
-        """Run the shutdown hooks (newest first), then close the bus and the database; a failure stops none."""
+        """Run the shutdown hooks (newest first), then close the stores, the bus and the database.
+
+        A failure stops none of the others.
+        """
         for fn in reversed(self._shutdown):
             try:
                 result = fn()
@@ -624,11 +632,19 @@ class App:
                     await result
             except Exception:
                 log.exception("error in shutdown hook %r", fn)
+        stores: list[tuple[str, Closeable]] = [
+            ("session store", self.sessions),
+            ("rate limiter's store", self.limiter.driver),
+        ]
+        if self.resume is not None:
+            stores.append(("page snapshot store", self.resume.driver))
         if self.bus is not None:
+            stores.append(("bus", self.bus))
+        for name, store in stores:
             try:
-                await self.bus.close()
+                await store.close()
             except Exception:
-                log.exception("could not close the bus")
+                log.exception("could not close the %s", name)
         if self.db is not None:
             await self.db.dispose()
 

@@ -97,7 +97,8 @@ Sessions
    :members:
 
 .. automodule:: rational.stores
-   :members: PersistentSessionStore, RedisSessionDriver, SQLSessionDriver, MemorySessionDriver, SessionDriver
+   :members: PersistentSessionStore, RedisSessionDriver, SQLSessionDriver, MemorySessionDriver, KeyValueStore,
+      claim_once
 
 Security, cookies and sockets
 -----------------------------

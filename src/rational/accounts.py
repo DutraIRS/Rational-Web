@@ -42,8 +42,9 @@ from urllib.parse import urlencode
 from .components.basic import ButtonLink, Heading, Text
 from .components.layout import Column
 from .errors import FieldError
-from .jobs import JobStore, MemoryJobStore
+from .jobs import MemoryJobStore, RedisJobStore
 from .security import InvalidToken, Signer, ahash_password
+from .stores import KeyValueStore, MemorySessionDriver, PersistentSessionStore, claim_once
 
 if TYPE_CHECKING:
     from .app import App
@@ -54,8 +55,8 @@ if TYPE_CHECKING:
 class Accounts:
     """Password recovery, email verification and sign-in links for your users.
 
-    ``store`` remembers used sign-in links and recent messages: pass ``jobs.store`` (Redis) when the
-    app runs on several workers.
+    ``store`` remembers used sign-in links and recent messages, so a link works once on every worker. It
+    defaults to the app's persistent session store's, and to this process's memory without one.
     """
 
     reset_path: ClassVar[str] = "/reset-password"
@@ -68,13 +69,30 @@ class Accounts:
     min_password_length: ClassVar[int] = 8
 
     def __init__(
-        self, app: App, mailer: Mailer, *, base_url: str, secret: str | None = None, store: JobStore | None = None
+        self,
+        app: App,
+        mailer: Mailer,
+        *,
+        base_url: str,
+        secret: str | None = None,
+        store: KeyValueStore | None = None,
     ) -> None:
+        if isinstance(store, (MemoryJobStore, RedisJobStore)):
+            raise TypeError(
+                "Accounts(store=...) takes a key-value store, such as RedisSessionDriver(url=...), not a job "
+                "store; leave it out to use the app's persistent session store"
+            )
+        if store is None:
+            sessions = app.sessions
+            store = sessions.driver if isinstance(sessions, PersistentSessionStore) else MemorySessionDriver()
         self.app = app
         self.mailer = mailer
         self.base_url = base_url.rstrip("/")
         self._secret = secret
-        self.store: JobStore = MemoryJobStore() if store is None else store
+        self.store: KeyValueStore = store
+
+    async def _once(self, key: str, ttl: float) -> bool:
+        return await claim_once(self.store, f"rational:accounts:{key}", ttl)
 
     # -- your user model ----------------------------------------------------------------------------
 
@@ -149,7 +167,7 @@ class Accounts:
 
     async def send_verification(self, user: Any) -> None:
         """Email a link that confirms the user's address."""
-        if await self.store.once(f"verify:{self.email_of(user).lower()}", self.resend_after):
+        if await self._once(f"verify:{self.email_of(user).lower()}", self.resend_after):
             link = self._link(self.verify_path, "verify", user, self.email_of(user))
             await self._send(user, self.verify_message(user, link))
 
@@ -172,7 +190,7 @@ class Accounts:
         Sign them in yourself: ``self.context.session.login(accounts.user_id(user))``.
         """
         user = await self._check("sign_in", token, self.sign_in_ttl, lambda _: "")
-        if not await self.store.once(f"used:{token.rpartition('.')[2]}", self.sign_in_ttl):
+        if not await self._once(f"used:{token.rpartition('.')[2]}", self.sign_in_ttl):
             raise InvalidToken("already used")
         return user
 
@@ -199,7 +217,7 @@ class Accounts:
         return user
 
     async def _recipient(self, purpose: str, email: str) -> Any | None:
-        if not await self.store.once(f"{purpose}:{email.strip().lower()}", self.resend_after):
+        if not await self._once(f"{purpose}:{email.strip().lower()}", self.resend_after):
             return None  # sent a moment ago: do not flood the inbox
         return await self.find(email.strip())
 

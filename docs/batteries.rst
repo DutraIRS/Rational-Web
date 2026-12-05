@@ -147,7 +147,7 @@ checks) is done for you::
         async def mark_verified(self, user):
             await users.update(user.id, verified=True)
 
-    accounts = ShopAccounts(app, mailer, base_url="https://shop.example", store=jobs.store)
+    accounts = ShopAccounts(app, mailer, base_url="https://shop.example")
 
 Then, from your pages and services:
 
@@ -165,8 +165,9 @@ A bad, expired or used link raises :class:`~rational.security.InvalidToken`; a t
 raises ``FieldError("password", ...)``. The ``send_*`` methods behave the same whether or not the
 address has an account, and never wait for a mail server, so they cannot be used to find out who is
 registered. They send at most one message per address and purpose a minute. Give the mailer
-``jobs=`` for retries (without it, a message that fails is only logged), and pass
-``store=jobs.store`` when the app runs on several workers.
+``jobs=`` for retries (without it, a message that fails is only logged). Used links and recent messages
+are remembered in the app's persistent session store, so on several workers a link still works once;
+without one, pass ``store=RedisSessionDriver(url=...)``.
 Paths, lifetimes and the minimum password length are class attributes; override
 ``reset_message``, ``verify_message`` and ``sign_in_message`` to change the wording or translate it.
 

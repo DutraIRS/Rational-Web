@@ -184,7 +184,8 @@ class SessionBackend(Protocol):
     token (login, logout) before the response names the new id, and ``save`` runs when the request is
     done with the session. A purely in-memory store makes all three trivial. ``discard`` forgets at once
     a session whose browser never got the cookie. ``on_saved``, when set (``App(bus=...)`` sets it), is
-    awaited after each write, so other workers can hear about the change.
+    awaited after each write, so other workers can hear about the change. ``close`` lets go of
+    connections when the app stops.
     """
 
     on_saved: Callable[[Session], Awaitable[None]] | None
@@ -196,6 +197,7 @@ class SessionBackend(Protocol):
     async def load(self, sid: str | None) -> Session | None: ...
     async def rotate(self, session: Session) -> None: ...
     async def save(self, session: Session) -> None: ...
+    async def close(self) -> None: ...
 
 
 class SessionStore:
@@ -221,6 +223,9 @@ class SessionStore:
         return session
 
     async def save(self, session: Session) -> None:
+        return None
+
+    async def close(self) -> None:
         return None
 
     def create(self) -> Session:

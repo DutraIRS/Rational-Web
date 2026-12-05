@@ -26,7 +26,7 @@ from .styling.compiler import StyleSheet
 
 if TYPE_CHECKING:
     from .app import App
-    from .stores import SessionDriver
+    from .stores import KeyValueStore
 
 log = logging.getLogger("rational")
 
@@ -46,7 +46,7 @@ def _revision(raw: bytes) -> int | None:
 
 
 class PageResumer:
-    def __init__(self, app: App, driver: SessionDriver, ttl: int = 60 * 60 * 24) -> None:
+    def __init__(self, app: App, driver: KeyValueStore, ttl: int = 60 * 60 * 24) -> None:
         self.app = app
         self.driver = driver
         self.ttl = ttl

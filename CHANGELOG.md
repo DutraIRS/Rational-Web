@@ -23,12 +23,14 @@ All notable changes to this project are documented here. The format follows
   and with a persistent session store each refused request wrote a record that was kept for an hour.
 - A page view whose update stream opens over a WebSocket leaves the first-time visitors' pool, as it does
   over SSE. Until its first event, a flood of anonymous requests could push it out.
-
 - An event handler validates its payload when another of its annotations exists only for type checkers (a
   return type imported under `if TYPE_CHECKING:`, say). The handler got the raw, unvalidated input, and only
   a warning reached the log. A handler whose payload type itself cannot be resolved is now an error when the
   page renders it, like a path parameter's; so is a `Socket.receive` message type, and a `@remote` method's
   parameter or return type, when the class is registered (with a message that names it).
+- A sign-in link works once across all the app's workers, as documented. `Accounts` kept used links in
+  each process's memory unless given `store=`, so on four workers one link signed in four times. It now
+  uses the app's persistent session store by default.
 
 ### Changed
 - For custom backends: a session backend needs `discard(session)` and an `on_saved` attribute (`None`, or a
@@ -47,6 +49,15 @@ All notable changes to this project are documented here. The format follows
   workers in `rational.livesession`, client modules in `rational.client.registry`, and annotation
   resolution in `rational.typehints`. Events and push streams share one admission check, and remote calls
   one pipeline (`call_remote`).
+- `Accounts(store=...)` takes a key-value store (`RedisSessionDriver(url=...)`, say), not a job store;
+  passing `jobs.store` is an error that says so. Leave it out to use the app's persistent session store.
+- `SessionDriver` is now called `KeyValueStore` (the old name still works) and has a sixth method,
+  `close()`. The app closes its session store, page snapshot store and rate limiter's store when it stops,
+  and `Jobs(app)` closes its job store; each closes only a connection it opened from a URL. A custom
+  `SessionBackend` or job store needs `close()` too. `claim_once(store, key, ttl)` gives a key to the first
+  caller across every worker.
+- `RedisBus()` without a client or URL raises `ValueError` (it raised `TypeError`), like the Redis session
+  driver and job store. All three name the `rational[redis]` extra when `redis` is missing.
 
 ### Fixed
 - `RedisBus.subscribe()` waits until Redis confirms the subscription (up to `subscribe_timeout`, five

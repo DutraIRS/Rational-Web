@@ -144,3 +144,29 @@ async def test_sending_never_waits_for_a_mail_server():
     release.set()
     await app.background.join()
     assert len(sent) == 1
+
+
+async def test_a_link_works_once_on_every_worker_that_shares_the_session_store():
+    from rational.stores import MemorySessionDriver, PersistentSessionStore
+
+    driver, outbox = MemorySessionDriver(), Memory()  # one shared store, as Redis would be
+    workers = []
+    for _ in range(2):
+        app = App(secret_key=SECRET, session_store=PersistentSessionStore(driver))
+        workers.append(
+            ShopAccounts(app, Mailer(app, outbox, sender="hi@shop.example"), base_url="https://shop.example")
+        )
+    await workers[0].send_sign_in_link("ada@example.com")
+    await workers[0].app.background.join()
+    token = token_in(outbox.outbox[0], "/sign-in/link")
+    assert (await workers[0].sign_in(token)).id == 1
+    with pytest.raises(InvalidToken):
+        await workers[1].sign_in(token)
+
+
+def test_a_job_store_is_refused_as_the_accounts_store():
+    from rational.jobs import MemoryJobStore
+
+    app = App(secret_key=SECRET)
+    with pytest.raises(TypeError, match="key-value store"):
+        Accounts(app, Mailer(app, Memory(), sender="hi@shop.example"), base_url="https://x", store=MemoryJobStore())

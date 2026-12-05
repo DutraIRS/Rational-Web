@@ -108,9 +108,10 @@ Logging in or out gives the session a new id. The old record is deleted at once,
 still holding the old id finds it gone and drops it instead of writing it back, so a signed-out
 session cannot come back. JSON-compatible ``State(scope="session")`` values travel with the
 session; anything else stays worker-local. Open pages are worker-local too unless you enable
-resumable pages (next section). Any other backend (a database, say) only has to implement
-:class:`~rational.stores.SessionDriver`: five async methods, ``get``, ``set``, ``cas``
-(an atomic compare-and-swap), ``touch`` and ``delete``.
+resumable pages (next section). Any other backend only has to implement
+:class:`~rational.stores.KeyValueStore`: six async methods, ``get``, ``set``, ``cas`` (an atomic
+compare-and-swap), ``touch``, ``delete`` and ``close`` (the app calls it when it stops). The same store
+can also hold page snapshots, rate limits and the once-only marks of sign-in links.
 
 Resumable pages
 ---------------
