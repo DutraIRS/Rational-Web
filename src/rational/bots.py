@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar
 from . import _http, markers
 from .component import Component
 from .errors import FieldError, InvalidInput, RationalError
+from .limits import client_network
 from .rendering.builder import h
 from .rendering.nodes import Node
 from .security import InvalidToken, Signer
@@ -133,8 +134,7 @@ class Limiter:
 
 
 def _ip(context: Context) -> str:
-    connection = context.request if context.request is not None else context.websocket
-    return connection.client.host if connection is not None and connection.client else "unknown"
+    return context.client_address or "unknown"
 
 
 def _client(context: Context, per: str) -> str:
@@ -142,7 +142,7 @@ def _client(context: Context, per: str) -> str:
         return "user:" + str(getattr(context.user, "id", context.user))
     if per == "session" and (session := context.peek_session()) is not None:
         return "session:" + session.id
-    return "ip:" + _ip(context)
+    return "ip:" + (client_network(context.client_address) or "unknown")
 
 
 def human(handler: T) -> T:

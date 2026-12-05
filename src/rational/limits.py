@@ -9,10 +9,16 @@ the site:
   the cookie (its first event, or its next request), so requests that never send the cookie back
   only ever replace each other.
 * One session holds at most ``pages_per_session`` page views (16); past that its own oldest one goes.
+* One IP address holds at most ``pages_per_ip`` page views (500); past that the one it used least
+  recently goes. Sessions are cheap to open, so without this a handful of addresses could fill the
+  main pool with page views of their own and push out everyone else's. An office behind one address
+  shares the quota: raise it for an intranet.
 * One IP address may open at most ``new_visitor_pages`` interactive page views without a session
-  cookie (``"60/minute"``); the rest are answered with 429, without a cookie. Behind a reverse proxy, run with
-  ``--prod`` and list the proxy in ``FORWARDED_ALLOW_IPS`` so that the visitor's address is used,
-  not the proxy's; ``None`` turns the limit off (when the proxy limits rates itself, say).
+  cookie (``"60/minute"``); the rest are answered with 429, without a cookie.
+* Both limits per address need the visitor's address. Behind a reverse proxy, run with ``--prod`` and
+  list the proxy in ``FORWARDED_ALLOW_IPS`` so that the visitor's address is used, not the proxy's;
+  ``None`` turns either limit off (when the proxy limits rates itself, say). An IPv6 ``/64`` network
+  counts as one address, since one customer is given at least that many.
 * With a persistent session store or page snapshots, the records of first-time visitors are kept
   for ``NEW_VISITOR_TTL`` (one hour) until the browser comes back, not for the whole session TTL.
 """
@@ -20,6 +26,7 @@ the site:
 from __future__ import annotations
 
 import functools
+import ipaddress
 import math
 import time
 from dataclasses import dataclass
@@ -39,8 +46,9 @@ class Limits:
         ``page_ttl``: seconds an idle page view is kept. ``max_pages``: page views of returning
         visitors held in memory; ``max_new_pages``: page views of first-time visitors.
         ``pages_per_session``: page views one session may hold (its oldest goes first).
-        ``new_visitor_pages``: interactive page views one IP address may open without a session
-        cookie (a rate such as ``"60/minute"``, or ``None`` for no limit).
+        ``pages_per_ip``: page views one IP address may hold (the one it used least recently goes
+        first; ``None`` for no limit). ``new_visitor_pages``: interactive page views one IP address
+        may open without a session cookie (a rate such as ``"60/minute"``, or ``None`` for no limit).
     Events
         ``event_burst`` events at once, then ``event_rate`` per second, per browser session.
         ``max_event_bytes``: the largest event body. ``handler_timeout``: seconds a handler may run
@@ -53,6 +61,7 @@ class Limits:
     max_pages: int = 5_000
     max_new_pages: int = 1_000
     pages_per_session: int = 16
+    pages_per_ip: int | None = 500
     new_visitor_pages: str | None = "60/minute"
     event_burst: int = 40
     event_rate: float = 20.0
@@ -66,6 +75,8 @@ class Limits:
         for name in ("max_pages", "max_new_pages", "pages_per_session", "event_burst"):
             if getattr(self, name) < 1:
                 raise ValueError(f"{name} must be at least 1")
+        if self.pages_per_ip is not None and self.pages_per_ip < 1:
+            raise ValueError("pages_per_ip must be at least 1, or None for no limit")
         self.new_visitor_limit  # noqa: B018 - a malformed rate fails now, not on the first visitor
 
     @functools.cached_property
@@ -74,6 +85,27 @@ class Limits:
         from .bots import parse_rate  # bots imports the component layer, which needs this module
 
         return None if self.new_visitor_pages is None else parse_rate(self.new_visitor_pages)
+
+
+def client_network(address: str | None) -> str | None:
+    """What counts as one client for a limit per address: an IPv4 address, or an IPv6 ``/64`` network.
+
+    An internet provider gives each customer at least a ``/64`` (``2**64`` addresses), so counting
+    IPv6 addresses one by one would limit nothing. An IPv4 address written as IPv6
+    (``::ffff:203.0.113.9``) is that IPv4 address. Anything that is not an IP address (a Unix socket,
+    a test client) is returned as it is.
+    """
+    if not address:
+        return None
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    if isinstance(ip, ipaddress.IPv4Address):
+        return str(ip)
+    if ip.ipv4_mapped is not None:
+        return str(ip.ipv4_mapped)
+    return str(ipaddress.IPv6Network((int(ip) >> 64 << 64, 64)))
 
 
 class TokenBucket:

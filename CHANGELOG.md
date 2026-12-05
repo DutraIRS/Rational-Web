@@ -31,6 +31,19 @@ All notable changes to this project are documented here. The format follows
 - A sign-in link works once across all the app's workers, as documented. `Accounts` kept used links in
   each process's memory unless given `store=`, so on four workers one link signed in four times. It now
   uses the app's persistent session store by default.
+- One IP address holds at most `Limits.pages_per_ip` page views (500); past that, the one it used least
+  recently goes. Only visitors without a cookie were limited, and a session is cheap to open: six addresses
+  filled the pool of 5,000 page views in eight seconds, and the next click of everyone else was answered
+  with 410. An office behind one address shares the quota (raise it for an intranet), and `None` turns it
+  off. A warning is logged when an address reaches it, since that address may be a reverse proxy the server
+  was not told about.
+- Limits per address count an IPv6 `/64` network as one address: the page-view quota, `new_visitor_pages`
+  and `@limit(per="ip")`. One customer has `2**64` addresses there, so counted one by one they limited
+  nothing.
+
+### Added
+- `TestClient(app, address="203.0.113.9")` sends its requests from that IP address, to test what is limited
+  per address. `Context.client_address` is the address a request came from.
 
 ### Changed
 - For custom backends: a session backend needs `discard(session)` and an `on_saved` attribute (`None`, or a

@@ -27,6 +27,7 @@ from .concurrency import invoke, maybe_await
 from .diff import diff
 from .errors import RationalError
 from .events import ops_json
+from .limits import client_network
 from .push import Batch, PushChannel
 from .rendering.builder import h, normalize_children
 from .rendering.html import to_html
@@ -60,6 +61,7 @@ class PageRuntime:
         self.context = context
         self.sheet = sheet
         self.session = context.peek_session()
+        self.address = client_network(context.client_address)  # who opened it, for the quota per address
         self.base = ""  # the root path its URLs live under (set by whoever serves the page)
         self.components: dict[str, Component] = {}
         self.paths: dict[str, str] = {}

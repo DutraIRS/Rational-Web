@@ -44,6 +44,17 @@ class Context:
             self._cookies = Cookies(self)
         return self._cookies
 
+    @property
+    def client_address(self) -> str | None:
+        """The IP address the request came from, as the server sees it; ``None`` outside a request.
+
+        Behind a reverse proxy this is the proxy's address, unless the server trusts the proxy's
+        forwarded headers (``--prod`` with ``FORWARDED_ALLOW_IPS``).
+        """
+        connection = self.request if self.request is not None else self.websocket
+        client = connection.client if connection is not None else None
+        return client.host if client else None
+
     def apply_cookies(self, response: Any, *, secure: bool) -> None:
         if self._cookies is not None:
             self._cookies.apply(response, secure=secure)

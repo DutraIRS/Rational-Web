@@ -234,9 +234,10 @@ class PageView:
 class TestClient:
     __test__ = False  # not a pytest test class
 
-    def __init__(self, app: App) -> None:
+    def __init__(self, app: App, *, address: str | None = None) -> None:
+        """``address``: the IP address the requests come from, to test what is limited per address."""
         self.app = app
-        self.http = _StarletteClient(app)
+        self.http = _StarletteClient(app if address is None else _from_address(app, address))
 
     def __enter__(self) -> Self:
         self.http.__enter__()
@@ -247,6 +248,17 @@ class TestClient:
 
     def open(self, path: str) -> PageView:
         return PageView(self, path, self.http.get(path, headers={"accept": "text/html"}))
+
+
+def _from_address(app: App, address: str) -> Any:
+    """``app`` as the ASGI application it is, with every connection coming from ``address``."""
+
+    async def asgi(scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if "client" in scope:  # a request or a WebSocket; not the lifespan
+            scope = {**scope, "client": (address, 50000)}
+        await app(scope, receive, send)
+
+    return asgi
 
 
 def _serialize(el: El) -> str:
