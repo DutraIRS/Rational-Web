@@ -20,8 +20,7 @@ from fastapi import Request
 from .http import base_path
 from .runtime import PageRuntime
 from .session import hashed_id
-from .state import StateMismatch, class_name
-from .stores import json_plain
+from .state import StateMismatch, class_name, json_plain
 from .styling.compiler import StyleSheet
 
 if TYPE_CHECKING:

@@ -23,7 +23,7 @@ from .assets import Adapter, Asset, as_asset, render_assets
 from .bots import Limiter
 from .client.registry import ClientModules
 from .component import Page
-from .concurrency import BackgroundTasks, SyncHandlers, cancel_and_wait, invoke, on_stop_signal
+from .concurrency import BackgroundTasks, SyncHandlers, cancel_and_wait, invoke, maybe_await, on_stop_signal
 from .context import Context
 from .dev import BOOT_PATH, DEV_SCRIPT_PATH, is_dev_environment
 from .dev import error_page as dev_error_page
@@ -361,9 +361,7 @@ class App:
         info = ErrorInfo(exc, kind, request, context, extra)
         for hook in self._error_hooks:
             try:
-                result = hook(info)
-                if inspect.isawaitable(result):
-                    await result
+                await maybe_await(hook(info))
             except Exception:
                 log.exception("error hook %r failed", getattr(hook, "__name__", hook))
 
@@ -436,10 +434,7 @@ class App:
     async def resolve_user(self, ctx: Context) -> None:
         """Ask the authenticator, if the app has one, who is calling."""
         if self.authenticator is not None:
-            user = self.authenticator(ctx)
-            if inspect.isawaitable(user):
-                user = await user
-            ctx.set_user(user)
+            ctx.set_user(await maybe_await(self.authenticator(ctx)))
 
     async def commit_session(self, ctx: Context) -> bool:
         """Apply a pending id rotation (login, logout). Returns True if the browser needs a new cookie."""
@@ -611,9 +606,7 @@ class App:
         """Run the startup hooks. In debug mode a failure is shown on every page instead of stopping the server."""
         try:
             for fn in self._startup:
-                result = fn()
-                if inspect.isawaitable(result):
-                    await result
+                await maybe_await(fn())
         except Exception as exc:
             if not self.debug:
                 raise
@@ -627,9 +620,7 @@ class App:
         """
         for fn in reversed(self._shutdown):
             try:
-                result = fn()
-                if inspect.isawaitable(result):
-                    await result
+                await maybe_await(fn())
             except Exception:
                 log.exception("error in shutdown hook %r", fn)
         stores: list[tuple[str, Closeable]] = [

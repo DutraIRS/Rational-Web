@@ -289,25 +289,16 @@ def _serve_broken(argv: Sequence[str], args: argparse.Namespace) -> None:
     traceback_module.print_exception(type(exc), exc, exc.__traceback__)
     host = args.host or "127.0.0.1"
     port = args.port or int(os.environ.get("PORT", 8000))
-    if os.environ.get(SUPERVISED_ENV) or args.no_reload:
-        from . import dev
-
-        hide_reload_checks()
-        uvicorn.run(dev.broken_app(exc, "while importing the app"), host=host, port=port, log_level="info")
-        return
-    # Reload without a supervised child only works for a file target we can watch.
-    supervise_target: Target | None = None
     first = argv[0] if argv else None
-    if first and first.endswith(".py"):
+    reloading = not (os.environ.get(SUPERVISED_ENV) or args.no_reload)
+    if reloading and first and first.endswith(".py"):  # a file to watch: reload when it is fixed
         p = Path(first).resolve()
-        supervise_target = (p.stem, "", str(p.parent))
-    if supervise_target is None:
-        from . import dev
-
-        hide_reload_checks()
-        uvicorn.run(dev.broken_app(exc, "while importing the app"), host=host, port=port, log_level="info")
+        supervise((p.stem, "", str(p.parent)), args, host, port)
         return
-    supervise(supervise_target, args, host, port)
+    from . import dev
+
+    hide_reload_checks()
+    uvicorn.run(dev.broken_app(exc, "while importing the app"), host=host, port=port, log_level="info")
 
 
 def load_target(spec: str, app_dir: str | None = None) -> tuple[App, Target]:

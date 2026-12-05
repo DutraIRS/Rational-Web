@@ -9,6 +9,7 @@ Targets are CSS selectors; ``None`` means the element itself and
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -48,7 +49,7 @@ class js:  # noqa: N801 - used as a namespace: js.toggle_class(...)
             raise ValueError("js.optimistic needs at least one operation")
         if any(op.op in ("confirm", "optimistic", "set_locale") for op in ops):
             raise ValueError("js.optimistic cannot wrap confirm, set_locale or another optimistic")
-        return ClientOp("optimistic", (None, json.dumps([op.to_json() for op in ops], separators=(",", ":"))))
+        return ClientOp("optimistic", (None, ops_json(ops)))
 
     @staticmethod
     def toggle_class(cls: str, target: str | None = None) -> ClientOp:
@@ -144,3 +145,8 @@ class js:  # noqa: N801 - used as a namespace: js.toggle_class(...)
     @staticmethod
     def close_dialog(target: str | None = "closest:dialog") -> ClientOp:
         return ClientOp("close_dialog", (target,))
+
+
+def ops_json(ops: Iterable[ClientOp]) -> str:
+    """``ops`` as compact JSON, the way the browser runtime reads them from an attribute."""
+    return json.dumps([op.to_json() for op in ops], separators=(",", ":"))

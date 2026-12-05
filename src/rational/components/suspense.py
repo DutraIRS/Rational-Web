@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import inspect
 import logging
 from collections.abc import Callable
 from typing import Any, ClassVar
 
 from ..component import Component
+from ..concurrency import maybe_await
 from ..rendering import h
 from ..state import State
 from ..styling import Style
@@ -51,9 +51,7 @@ class Suspense(Component):
 
     async def _fetch(self) -> None:
         try:
-            value = self.load()
-            if inspect.isawaitable(value):
-                value = await value
+            value = await maybe_await(self.load())
         except Exception:
             log.exception("Suspense: load failed")
             self.phase = "failed"

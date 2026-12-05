@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import inspect
 import json
 import secrets
 import time
@@ -45,6 +44,7 @@ from fastapi import Request, Response
 from fastapi.responses import RedirectResponse
 
 from . import _http
+from .concurrency import maybe_await
 from .errors import RationalError
 from .http import base_path, local_path
 from .security import InvalidToken, b64url_decode, b64url_encode, same_text
@@ -404,9 +404,7 @@ class OAuth:
         except (_http.HTTPError, KeyError, TypeError, ValueError, AttributeError):  # a service's unexpected answer
             return self._fail(request, 502, f"Could not sign in with {provider}; please try again")
         try:
-            principal = self.on_login(ctx, person)
-            if inspect.isawaitable(principal):
-                principal = await principal
+            principal = await maybe_await(self.on_login(ctx, person))
         except RationalError as e:
             return self._fail(request, e.status, e.message)
         if principal is None:

@@ -113,7 +113,4 @@ class Cookies:
         return self._app().box("rational.cookie")
 
     def _app(self) -> App:
-        app = self._context.app
-        if app is None:
-            raise RuntimeError("signed and encrypted cookies need an App")
-        return app
+        return self._context.require_app("signed and encrypted cookies")

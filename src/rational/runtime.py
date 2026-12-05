@@ -23,9 +23,10 @@ from ._tracking import Cell, Frame, current_frame
 from .binding import bind_payload, check_signature
 from .bots import check_submit
 from .component import Component, Page
-from .concurrency import invoke
+from .concurrency import invoke, maybe_await
 from .diff import diff
 from .errors import RationalError
+from .events import ops_json
 from .push import Batch, PushChannel
 from .rendering.builder import h, normalize_children
 from .rendering.html import to_html
@@ -156,9 +157,7 @@ class PageRuntime:
         if client and children:
             comp.children = (h("rw-slot", *children),)  # server-rendered children, kept as they are in the browser
         try:
-            output = comp.render()
-            if inspect.isawaitable(output):
-                output = await output
+            output = await maybe_await(comp.render())
             items = normalize_children([output])
         except Exception as exc:
             if not any(n.startswith("while rendering") for n in getattr(exc, "__notes__", [])):
@@ -181,9 +180,7 @@ class PageRuntime:
 
     def _island(self, comp: Component, root: Node) -> Node:
         """Wrap a client component's first render with what the browser needs to take it over."""
-        app = self.context.app
-        if app is None:
-            raise RuntimeError("client components need an App")
+        app = self.context.require_app("a client component")
         module = app.client_module(type(comp))
         if module is None:
             raise RuntimeError(f"{type(comp).__name__} renders itself while being compiled")
@@ -206,9 +203,7 @@ class PageRuntime:
         """Ship ``module`` (its script and every style it may need), and the modules it creates in the browser."""
         if module.path in self.islands:
             return
-        app = self.context.app
-        if app is None:
-            raise RuntimeError("client components need an App")
+        app = self.context.require_app("a client component")
         if self.served:
             if not self.islands:  # the first one on this page: the island runtime comes first
                 self._new_scripts.append(app.islands_src)
@@ -261,9 +256,7 @@ class PageRuntime:
             comp._rw_state.update(restorable(comp, saved["type"], saved["state"]))
         if self.resuming:
             check_page_state(comp, self.page_state)
-        result = comp.mount()
-        if inspect.isawaitable(result):
-            await result
+        await maybe_await(comp.mount())
         self._register_watchers(comp)  # after mount: what mount sets is the starting point, not a change
         return comp
 
@@ -286,9 +279,7 @@ class PageRuntime:
                 new = getattr(comp, name)
                 if values_equal(new, old):
                     continue
-                result = call_watcher(getattr(comp, method), new, old)
-                if inspect.isawaitable(result):
-                    await result
+                await maybe_await(call_watcher(getattr(comp, method), new, old))
         raise RuntimeError("@watch methods keep changing the state they watch")
 
     async def _resolve(
@@ -337,7 +328,7 @@ class PageRuntime:
             if not client:  # a client component's handlers are attached by the browser when it takes over
                 attrs.append((f"data-rw-on-{event}", self._register(frame, handler, event)))
         for event, ops in node.client:
-            payload = json.dumps([op.to_json() for op in ops], separators=(",", ":"))
+            payload = ops_json(ops)
             attrs.append((f"data-rw-js-{event}", payload))
             self.interactive = True
         if node.key is not None:

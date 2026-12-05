@@ -10,7 +10,7 @@ import inspect
 import json
 
 from ...component import Component
-from ...events import ClientOp
+from ...events import ClientOp, ops_json
 from .base import js_name, module_key
 from .core import FunctionCore
 from .tables import BUILTINS, FUNCTIONS, METHODS, SERVER_ONLY, TYPES, VARARGS, is_template_function, is_user_function
@@ -140,7 +140,7 @@ class Calls(FunctionCore):
             ops = [self.evaluate(a) for a in node.args if self.is_static(a)]
             if len(ops) != len(node.args) or not all(isinstance(op, ClientOp) for op in ops):
                 raise self.error(node, "run_js() takes constant js.* operations")
-            payload = json.dumps([op.to_json() for op in ops], separators=(",", ":"))
+            payload = ops_json(ops)
             return f"$rt.runjs($c, {payload})"
         if name in module.methods:
             fn = module.methods[name]

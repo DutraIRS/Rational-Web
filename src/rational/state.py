@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import inspect
+import json
 import math
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar, overload
@@ -208,6 +209,14 @@ def _same_kind(expected: Any, value: Any) -> bool:
 
 def _query_text(value: Any) -> str:
     return ("true" if value else "false") if isinstance(value, bool) else str(value)
+
+
+def json_plain(value: Any) -> bool:
+    """True if ``value`` survives a JSON round trip unchanged (what snapshots and client props can hold)."""
+    try:
+        return bool(json.loads(json.dumps(value)) == value)
+    except (TypeError, ValueError):
+        return False
 
 
 def values_equal(a: Any, b: Any) -> bool:

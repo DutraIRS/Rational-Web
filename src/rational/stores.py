@@ -24,7 +24,7 @@ from typing import Any, NamedTuple, Protocol
 from .limits import NEW_VISITOR_TTL
 from .redisclient import RedisBacked
 from .session import Session, SessionStore, hashed_id
-from .state import values_equal
+from .state import json_plain, values_equal
 
 log = logging.getLogger("rational.session")
 
@@ -41,14 +41,6 @@ if current ~= expected then return 0 end
 redis.call('SET', KEYS[1], ARGV[4], 'EX', ARGV[3])
 return 1
 """
-
-
-def json_plain(value: Any) -> bool:
-    """True if ``value`` survives a JSON round trip unchanged."""
-    try:
-        return bool(json.loads(json.dumps(value)) == value)
-    except (TypeError, ValueError):
-        return False
 
 
 def json_serialize(payload: dict[str, Any]) -> bytes:

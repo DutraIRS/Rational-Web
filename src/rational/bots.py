@@ -164,7 +164,8 @@ class HumanCheck(Component):
     def mount(self) -> None:
         if not self.started:  # resuming a page keeps the time its form was first shown
             # Bound to this page view. Not to the session: signed values can be read, and its id stays in the cookie.
-            self.started = _signer(self.context.app).sign([self._require_runtime().id, time.time()])
+            signer = _signer(self.context.require_app("HumanCheck"))
+            self.started = signer.sign([self._require_runtime().id, time.time()])
 
     def render(self) -> Node:
         app = self.context.app
@@ -182,17 +183,13 @@ class HumanCheck(Component):
         return h("div", trap, h("input", type="hidden", name=STARTED, value=self.started), widget)
 
 
-def _signer(app: App | None) -> Signer:
-    if app is None:
-        raise RuntimeError("HumanCheck needs an App")
+def _signer(app: App) -> Signer:
     return app.signer("rational.bots.form")
 
 
 async def check_submit(handler: Any, context: Context, form: dict[str, Any], page_id: str) -> None:
     """Remove the check fields from ``form``; for an ``@human`` handler, raise ``NotHuman`` unless they pass."""
-    app = context.app
-    if app is None:
-        raise RuntimeError("@human needs an App")
+    app = context.require_app("@human")
     trap, started = form.pop(HONEYPOT, None), form.pop(STARTED, None)
     token = form.pop(app.captcha.field, None) if app.captcha is not None else None
     if not getattr(handler, "__rw_human__", False):

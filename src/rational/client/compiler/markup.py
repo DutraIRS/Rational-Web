@@ -10,7 +10,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ...component import Component
-from ...events import ClientOp
+from ...events import ClientOp, ops_json
 from ...rendering.nodes import Node, RawHTML, TextNode, is_url_attribute
 from ..templates import HandlerRef, Hole, HoleError, TraceFrame, has_placeholder, string_js, tracing
 from .base import ClientCompileError, number
@@ -214,7 +214,7 @@ class Markup(FunctionCore):
                 raise self.error(node, "event handlers in client code are methods, lambdas or js.* operations")
             attrs.append((f"data-rw-x-{event}", f"$rt.on($c, {handler.js})"))
         for event, ops in element.client:
-            payload = json.dumps([op.to_json() for op in ops], separators=(",", ":"))
+            payload = ops_json(ops)
             if has_placeholder(payload):
                 raise self.error(node, "js.* operations need constant arguments in client code")
             attrs.append((f"data-rw-js-{event}", json.dumps(payload)))

@@ -49,6 +49,8 @@ All notable changes to this project are documented here. The format follows
   workers in `rational.livesession`, client modules in `rational.client.registry`, and annotation
   resolution in `rational.typehints`. Events and push streams share one admission check, remote calls one
   pipeline (`call_remote`), and the event and socket message limits one `TokenBucket` (`rational.limits`).
+  Small helpers replace copies: `maybe_await()`, `ops_json()`, `json_plain()` (now in `rational.state`) and
+  `Context.require_app()`.
 - `Accounts(store=...)` takes a key-value store (`RedisSessionDriver(url=...)`, say), not a job store;
   passing `jobs.store` is an error that says so. Leave it out to use the app's persistent session store.
 - `SessionDriver` is now called `KeyValueStore` (the old name still works) and has a sixth method,

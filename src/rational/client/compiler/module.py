@@ -9,10 +9,10 @@ from types import FunctionType
 from typing import TYPE_CHECKING, Any, cast
 
 from ...component import Component
-from ...state import MISSING, State, computed
+from ...state import MISSING, State, computed, json_plain
 from ...styling.style import Style
 from ..templates import has_placeholder
-from .base import ClientCompileError, ClientModule, json_value, module_key
+from .base import ClientCompileError, ClientModule, module_key
 from .function import FunctionCompiler
 
 if TYPE_CHECKING:
@@ -67,7 +67,7 @@ class ModuleCompiler:
                             "keep the search state in the server component around this one"
                         )
                     initial = value.default if value.factory is None else value.factory()
-                    if initial is MISSING or not json_value(initial):
+                    if initial is MISSING or not json_plain(initial):
                         raise ClientCompileError(
                             f"{self.cls.__name__}.{name}: client component state must start as JSON data "
                             f"(numbers, strings, booleans, None, lists and dicts), not {initial!r}"

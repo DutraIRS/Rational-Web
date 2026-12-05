@@ -34,6 +34,13 @@ _TIMEOUT_ATTR = "__rational_timeout__"
 _THREAD_ATTR = "__rational_threaded__"
 
 
+async def maybe_await(value: Any) -> Any:
+    """``value``, awaited first if it is awaitable: the result of a hook that may be plain or ``async``."""
+    if inspect.isawaitable(value):
+        return await value
+    return value
+
+
 async def cancel_and_wait(tasks: Collection[asyncio.Task[Any]]) -> None:
     """Cancel ``tasks`` and wait until they have stopped.
 
@@ -190,9 +197,7 @@ async def invoke(
             result = await anyio.to_thread.run_sync(call)
         else:
             result = call()
-        if inspect.isawaitable(result):
-            result = await result
-        return result
+        return await maybe_await(result)
 
     if limit is None:
         return await run()

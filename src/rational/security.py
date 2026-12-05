@@ -28,6 +28,8 @@ from collections.abc import Awaitable, Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
+from .concurrency import maybe_await
+
 if TYPE_CHECKING:
     from .context import Context
 
@@ -292,7 +294,6 @@ class Tokens:
         ``load_user(claims)`` (sync or async) turns claims into your user object; without it the
         claims themselves are the user. Requests without a token fall back to the session's user.
         """
-        import inspect
 
         async def authenticate(ctx: Context) -> Any:
             request = ctx.request
@@ -304,7 +305,6 @@ class Tokens:
                 claims = self.verify(header[7:].strip())
             except InvalidToken:
                 return None
-            user = claims if load_user is None else load_user(claims)
-            return await user if inspect.isawaitable(user) else user
+            return claims if load_user is None else await maybe_await(load_user(claims))
 
         return authenticate

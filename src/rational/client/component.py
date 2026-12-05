@@ -57,9 +57,7 @@ class ClientComponent(Component):
             raise TypeError(
                 f"{getattr(method, '__qualname__', method)!r} is not a @remote method of a registered service"
             )
-        app = self.context.app
-        if app is None:
-            raise RuntimeError("client components need an App")
+        app = self.context.require_app("a client component's remote()")
         from ..backend.services import call_remote  # services import the component layer
 
         try:

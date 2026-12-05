@@ -38,7 +38,6 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import hmac
-import inspect
 import json
 import logging
 import math
@@ -51,6 +50,7 @@ from fastapi import Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from . import _http
+from .concurrency import maybe_await
 from .security import InvalidToken, Signer, same_text
 
 if TYPE_CHECKING:
@@ -191,9 +191,7 @@ class Stripe:
         except ValueError:
             return JSONResponse({"error": "invalid signature"}, status_code=400)
         for fn in self.handlers:
-            result = fn(event)
-            if inspect.isawaitable(result):
-                await result
+            await maybe_await(fn(event))
         return JSONResponse({"received": True})
 
     def verify(self, payload: bytes, header: str) -> dict[str, Any]:

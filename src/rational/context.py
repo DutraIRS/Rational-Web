@@ -60,6 +60,12 @@ class Context:
             self.session_created = True
         return self._session
 
+    def require_app(self, feature: str) -> App:
+        """The app; a ``RuntimeError`` saying that ``feature`` needs one when there is none."""
+        if self.app is None:
+            raise RuntimeError(f"{feature} needs an App")
+        return self.app
+
     def peek_session(self) -> Session | None:
         return self._session
 
