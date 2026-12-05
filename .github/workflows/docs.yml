@@ -1,22 +1,23 @@
 name: Docs
 
-# Builds the Sphinx documentation (warnings are errors) and publishes it to GitHub Pages.
+# Publishes the documentation of each release to GitHub Pages. When the Release workflow succeeds, this
+# builds the Sphinx site (warnings are errors) from the commit that release built, so Pages shows the
+# released version, never a .dev build of main. CI checks that the docs build on every push and pull request.
 # One-time setup: repository Settings -> Pages -> Source: "GitHub Actions".
 
 on:
-  push:
-    branches: [main]
-  # Again after a release: the merge is pushed before its tag, so that first build shows a .dev version.
-  # This run counts as main, the only branch allowed to deploy to Pages, and main then has the tag.
   workflow_run:
     workflows: [Release]
     types: [completed]
+  # By hand, from main (the only branch allowed to deploy to Pages): publish the docs of a release again.
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish, such as v0.5.1a1"
+        required: true
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -24,18 +25,22 @@ concurrency:
 
 jobs:
   build:
+    # Only a release that passed. Its tag was pushed by someone with write access, so the commit is trusted.
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v7
+          ref: ${{ github.event.workflow_run.head_sha || inputs.tag }}  # the release's commit, not main
+          fetch-depth: 0  # the version comes from the git tag
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.13"
       - run: python -m pip install -e ".[docs]"
       - run: python -m sphinx -W --keep-going -b html docs docs/_build/html
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
         with:
           path: docs/_build/html
 
@@ -43,9 +48,12 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      pages: write     # to deploy to Pages
+      id-token: write  # to prove to Pages that the deployment comes from this workflow
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1
