@@ -5,6 +5,18 @@ interface the session store uses). If a later event or stream arrives for a page
 not know, because it was evicted, the server restarted or another worker answered, the page is rebuilt:
 the route is rendered again, ``mount()`` runs again and the saved state is put back before each
 component's first render, so handler ids line up with the ones already in the browser.
+
+How long a snapshot is kept, so that the store holds what can still be used and little else:
+
+* A page nobody has used yet (no event, no stream) keeps its snapshot for ``UNUSED_TTL`` (one hour).
+  Its first event or stream extends that to the full ``ttl`` (a day by default).
+* A page view dropped because its session or address is over its quota loses its snapshot too. Else the
+  quotas would bound memory while one client filled the store.
+* When a session gets a new id (sign-in, sign-out), the snapshots of its page views are deleted: they
+  name the old id, so nothing could resume them, and they would hold what was typed before.
+
+A snapshot holds state as plain JSON. ``State(..., snapshot=False)`` keeps a value out of it, and
+``resumable = False`` on a component keeps all of that component's state out.
 """
 
 from __future__ import annotations
@@ -13,14 +25,16 @@ import asyncio
 import json
 import logging
 import weakref
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 from fastapi import Request
 
 from .http import base_path
+from .limits import NEW_VISITOR_TTL
 from .runtime import PageRuntime
 from .session import hashed_id
-from .state import StateMismatch, class_name, json_plain
+from .state import StateMismatch, class_name, json_plain, unsaved
 from .styling.compiler import StyleSheet
 
 if TYPE_CHECKING:
@@ -30,10 +44,11 @@ if TYPE_CHECKING:
 log = logging.getLogger("rational")
 
 SNAPSHOT_VERSION = 3  # 2: each component's class is saved with its state; 3: the session id is hashed
+UNUSED_TTL = NEW_VISITOR_TTL  # seconds the snapshot of a page nobody has used yet is kept
 
 
-def _usable(state: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in state.items() if json_plain(v)}
+def _usable(state: dict[str, Any], skip: frozenset[str] | set[str] = frozenset()) -> dict[str, Any]:
+    return {k: v for k, v in state.items() if k not in skip and json_plain(v)}
 
 
 def _revision(raw: bytes) -> int | None:
@@ -66,10 +81,13 @@ class PageResumer:
         if runtime.origin is None or runtime.session is None:
             return None
         components = {}
+        unsaved_page_state: set[str] = set()
         for comp in runtime.components.values():
+            names, keys = unsaved(type(comp))
+            unsaved_page_state |= keys
             if comp.path is None or not comp.resumable:
                 continue
-            state = _usable(comp._rw_state)
+            state = _usable(comp._rw_state, names)
             if state:
                 components[comp.path] = {"type": class_name(type(comp)), "state": state}
         return {
@@ -79,14 +97,14 @@ class PageResumer:
             "sid": hashed_id(runtime.session.id),
             "rev": runtime.revision,
             "seq": runtime.seq,
-            "page_state": _usable(runtime.page_state),
+            "page_state": _usable(runtime.page_state, unsaved_page_state),
             "components": components,
         }
 
     async def save(self, runtime: PageRuntime, *, expect_revision: int | None = None, ttl: int | None = None) -> bool:
         """Store the page's snapshot. Returns False only if another worker advanced the page first.
 
-        ``ttl`` shortens how long it is kept (a first-time visitor's page; its first event saves it again).
+        ``ttl`` shortens how long it is kept (a page nobody has used yet; its first event saves it again).
 
         With ``expect_revision`` the write is a compare-and-swap: it lands only if the stored snapshot
         still has that revision, so two workers holding the same page cannot both advance it. A failing
@@ -104,10 +122,34 @@ class PageResumer:
             revision = None if stored is None else _revision(stored)
             if revision is not None and revision > expect_revision:  # older: an earlier save failed
                 return False
+            runtime.snapshot_kept = True  # an event: the full time from here on
             return await self.driver.cas(key, stored, raw, self.ttl)
         except Exception:
             log.exception("could not save the page snapshot")
             return True
+
+    async def keep(self, runtime: PageRuntime) -> None:
+        """The page is in use (its stream opened): keep its snapshot for the full time, not ``UNUSED_TTL``."""
+        if runtime.snapshot_kept:
+            return
+        runtime.snapshot_kept = True
+        try:
+            await self.driver.touch(self._key(runtime.id), self.ttl)
+        except Exception:
+            log.exception("could not extend the page snapshot")
+
+    async def forget(self, page_ids: Iterable[str]) -> None:
+        """Delete the snapshots of these pages. A failing driver is logged: they expire on their own."""
+        for page_id in list(page_ids):
+            try:
+                await self.driver.delete(self._key(page_id))
+            except Exception:
+                log.exception("could not delete the page snapshot")
+                return
+
+    def forget_soon(self, runtime: PageRuntime) -> None:
+        """:meth:`forget` one page from code that cannot wait for it (the page store, dropping a page view)."""
+        self.app.background.spawn(self.forget([runtime.id]))
 
     async def advance(self, runtime: PageRuntime, *, expect_revision: int) -> bool:
         """Save the page after a change. False, with this copy dropped, if another worker advanced it first."""

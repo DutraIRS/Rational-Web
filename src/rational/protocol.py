@@ -236,6 +236,8 @@ async def _admit_stream(app: App, conn: HTTPConnection) -> PageRuntime | Refusal
     if runtime.requires_user and (await app.context_for(conn, session)).user is None:
         return Refusal(403, "session", "Please sign in to continue")
     app.pages.promote(runtime)  # the browser kept the session cookie, as with an event
+    if app.resume is not None:
+        await app.resume.keep(runtime)
     if app.stopping:  # the browser tries again a little later, and reaches the next process
         return Refusal(503, "stopping", "The server is restarting", SERVICE_RESTART)
     return runtime

@@ -19,8 +19,9 @@ the site:
   list the proxy in ``FORWARDED_ALLOW_IPS`` so that the visitor's address is used, not the proxy's;
   ``None`` turns either limit off (when the proxy limits rates itself, say). An IPv6 ``/64`` network
   counts as one address, since one customer is given at least that many.
-* With a persistent session store or page snapshots, the records of first-time visitors are kept
-  for ``NEW_VISITOR_TTL`` (one hour) until the browser comes back, not for the whole session TTL.
+* With a persistent session store, the record of a first-time visitor is kept for ``NEW_VISITOR_TTL``
+  (one hour) until the browser comes back, not for the whole session TTL. With page snapshots, a page
+  nobody has used yet keeps its snapshot for as long, whoever opened it (see :mod:`rational.resume`).
 """
 
 from __future__ import annotations

@@ -21,9 +21,9 @@ from .context import Context
 from .document import render_document
 from .errors import RationalError, Redirect
 from .http import base_path, request_target
-from .limits import NEW_VISITOR_TTL
 from .rendering.html import escape_attr, escape_text, to_html
 from .rendering.nodes import with_base
+from .resume import UNUSED_TTL
 from .runtime import PageRuntime
 from .styling.compiler import StyleSheet
 from .typehints import annotations_of
@@ -232,7 +232,7 @@ class PageRoute:
             app.pages.put(runtime, new=new)
             runtime.served = True
             if app.resume is not None:
-                await app.resume.save(runtime, ttl=NEW_VISITOR_TTL if new else None)
+                await app.resume.save(runtime, ttl=UNUSED_TTL)  # until its first event or stream
         personal = manifest is not None and bool(manifest.get("page") or manifest.get("csrf"))  # this visitor's
         status = page.status or 200
         headers = {"Cache-Control": "no-store" if personal else page.cache_control or "no-cache"}

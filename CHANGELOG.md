@@ -40,8 +40,19 @@ All notable changes to this project are documented here. The format follows
 - Limits per address count an IPv6 `/64` network as one address: the page-view quota, `new_visitor_pages`
   and `@limit(per="ip")`. One customer has `2**64` addresses there, so counted one by one they limited
   nothing.
+- Page snapshots (`App(page_snapshots=...)`) no longer pile up in the store. One was written for every
+  interactive page load and kept for a day, none was ever deleted, and they outlived sign-out with
+  everything typed on the page in them. Now:
+  - a page nobody has used yet keeps its snapshot for one hour; its first event or open stream extends that
+    to the full time (a stream did not for first-time visitors, so a page that only receives pushes could
+    not resume after an hour);
+  - a page view dropped because its session or address is over its quota loses its snapshot too;
+  - signing in or out deletes the snapshots of the session's page views, which nothing could resume anyway.
 
 ### Added
+- `State(..., snapshot=False)` keeps a value out of page snapshots (a card number, a one-time code). It
+  starts again from its default when another worker takes the page over, so prefer reading such values from
+  the submitted form.
 - `TestClient(app, address="203.0.113.9")` sends its requests from that IP address, to test what is limited
   per address. `Context.client_address` is the address a request came from.
 

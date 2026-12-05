@@ -6,6 +6,7 @@ import logging
 import math
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 
 from .limits import Limits
 from .runtime import PageRuntime
@@ -25,6 +26,9 @@ class PageStore:
     goes. One address holds at most ``pages_per_ip`` across both pools: past that, the one it used least
     recently goes, so a few addresses that open session after session cannot fill the main pool either.
     See :mod:`rational.limits`.
+
+    ``on_dropped`` is called with each page view a quota lets go of: it is gone for good, unlike one that
+    only expired or made room in a full pool, which a page snapshot may bring back.
     """
 
     def __init__(self, limits: Limits) -> None:
@@ -35,6 +39,7 @@ class PageStore:
         # Each address's page views, least recently used first. An entry lasts as long as its page view is held.
         self._by_address: dict[str, OrderedDict[str, None]] = {}
         self._warned = -math.inf
+        self.on_dropped: Callable[[PageRuntime], None] | None = None
 
     def get(self, page_id: str | None) -> PageRuntime | None:
         runtime = self._main.get(page_id)
@@ -58,7 +63,7 @@ class PageStore:
         while len(session.pages) > self.per_session:
             oldest = next(iter(session.pages))
             del session.pages[oldest]
-            self._discard(oldest)
+            self._drop(oldest)
 
     def _count_for_address(self, runtime: PageRuntime) -> None:
         if self.per_address is None or runtime.address is None:
@@ -70,7 +75,7 @@ class PageStore:
             self._warn(runtime.address)
         while len(held) > self.per_address:
             least_recent, _ = held.popitem(last=False)
-            self._discard(least_recent)
+            self._drop(least_recent)
 
     def _warn(self, address: str) -> None:
         now = time.monotonic()
@@ -101,9 +106,14 @@ class PageStore:
         self._forget(runtime)
         runtime.dispose_when_free()
 
-    def _discard(self, page_id: str) -> None:
-        self._main.discard(page_id)
-        self._new.discard(page_id)
+    def _drop(self, page_id: str) -> None:
+        """Over a quota: let go of this page view for good."""
+        runtime = self.pop(page_id)
+        if runtime is None:
+            return
+        if self.on_dropped is not None:
+            self.on_dropped(runtime)
+        runtime.dispose_when_free()
 
     def promote(self, runtime: PageRuntime) -> None:
         """The browser came back with the session cookie: keep the page view in the main pool."""

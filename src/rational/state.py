@@ -15,6 +15,7 @@ import copy
 import inspect
 import json
 import math
+import weakref
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar, overload
 
@@ -46,6 +47,11 @@ class State(Generic[T]):
     ``query="q"`` keeps the value in the page's URL (``?q=...``): it starts from the query string
     (converted to the default's type) and changes replace it, so a search can be shared, bookmarked
     and reloaded. The default value leaves the parameter out.
+
+    ``snapshot=False`` keeps the value out of page snapshots (``App(page_snapshots=...)``), which hold
+    state as plain JSON in a store: use it for what should not be written down, such as a card number.
+    The value then starts again from its default when the page is rebuilt from its snapshot (another
+    worker took over, or the server restarted).
     """
 
     name: str
@@ -58,6 +64,7 @@ class State(Generic[T]):
         factory: Callable[[], T] | None = None,
         scope: Scope = "component",
         query: str | None = None,
+        snapshot: bool = True,
     ) -> None:
         if default is not MISSING and factory is not None:
             raise TypeError("pass either a default or a factory, not both")
@@ -67,10 +74,13 @@ class State(Generic[T]):
             raise ValueError(f"unknown state scope {scope!r}")
         if query is not None and (scope == "session" or not isinstance(default, (str, int, float, bool))):
             raise TypeError("query= keeps a str, int, float or bool default of one page in the URL")
+        if not snapshot and scope == "session":
+            raise TypeError("snapshot=False is for the state of one page; session state is kept by the session store")
         self.default = default
         self.factory = factory
         self.scope = scope
         self.query = query
+        self.snapshot = snapshot
 
     def __set_name__(self, owner: type, name: str) -> None:
         self.owner = owner
@@ -178,6 +188,26 @@ def check_page_state(component: Any, saved: dict[str, Any]) -> None:
         key = state._locate(component)[1]
         if key in saved:
             _check_fits(state, cls, saved[key])
+
+
+_unsaved: weakref.WeakKeyDictionary[type, tuple[frozenset[str], frozenset[str]]] = weakref.WeakKeyDictionary()
+
+
+def unsaved(cls: type) -> tuple[frozenset[str], frozenset[str]]:
+    """What page snapshots leave out for a component class (``State(snapshot=False)``).
+
+    The names of its own state, and the keys of its page-scoped state in ``PageRuntime.page_state``.
+    """
+    found = _unsaved.get(cls)
+    if found is None:
+        names = frozenset(name for name, state in _states(cls, "component").items() if not state.snapshot)
+        keys = frozenset(
+            f"{state.owner.__module__}.{state.owner.__qualname__}.{state.name}"
+            for state in _states(cls, "page").values()
+            if not state.snapshot
+        )
+        found = _unsaved[cls] = (names, keys)
+    return found
 
 
 def _states(cls: type, scope: Scope) -> dict[str, State[Any]]:

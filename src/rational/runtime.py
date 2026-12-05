@@ -93,6 +93,7 @@ class PageRuntime:
         # Server push: background tasks mutate state, and the pusher streams the resulting patches.
         self.seq = 0  # bumped for every batch of patches sent, over HTTP or the stream
         self.served = False  # the page HTML has been delivered to the browser
+        self.snapshot_kept = False  # its snapshot is stored for the full time (the page has been used)
         self.closed = False
         self.wants_stream = False
         self.tasks: dict[asyncio.Task[None], str] = {}

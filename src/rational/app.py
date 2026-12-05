@@ -186,6 +186,8 @@ class App:
         self.resume: PageResumer | None = (
             PageResumer(self, page_snapshots, page_snapshot_ttl) if page_snapshots is not None else None
         )
+        if self.resume is not None:
+            self.pages.on_dropped = self.resume.forget_soon  # a quota bounds what the store holds, too
         self.services: list[type] = []
         self.authenticator: Callable[[Context], Any] | None = None
         self._startup: list[Callable[[], Any]] = []
@@ -442,6 +444,8 @@ class App:
         if session is None:
             return False
         if session.rotated:
+            if self.resume is not None:  # they name the id this session had: nothing could resume them
+                await self.resume.forget(session.pages)
             await self.sessions.rotate(session)
             session.rotated = False
             ctx.session_created = True
