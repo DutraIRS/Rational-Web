@@ -42,7 +42,7 @@ from .http import (
 from .i18n import I18n
 from .limits import Limits
 from .livesession import SessionSync
-from .logging import Logging, TelemetryMiddleware
+from .logging import Logging, TelemetryMiddleware, hide_secrets_in_access_log
 from .pages import PageRoute, PathValues
 from .pagestore import PageStore
 from .resume import PageResumer
@@ -630,6 +630,7 @@ class App:
 
     @asynccontextmanager
     async def _lifespan(self, _app: FastAPI) -> AsyncIterator[None]:
+        hide_secrets_in_access_log()
         await self._start()
         loop = asyncio.get_running_loop()
         self.stopping = False

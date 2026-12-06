@@ -220,6 +220,12 @@ All notable changes to this project are documented here. The format follows
 - `on_hover` is an event (it was refused as unknown).
 
 ### Fixed
+- Account links (`?token=`) and OAuth's one-time `code` no longer appear in the server's access log: the app
+  blanks those query values in uvicorn's log lines once it starts, however it is served.
+- `/api/docs` loads Swagger UI from the CDN with integrity hashes, so the browser refuses changed files; the
+  page holds the visitor's CSRF token.
+- A client component loop that awaits `self.remote(...)` with no `sleep` stops once the component leaves the
+  page. It went on calling the server for as long as the tab was open.
 - `app.run(log_level=...)` and `app.run(root_path=...)` raised a `TypeError` (uvicorn got the value twice), and
   so did a uvicorn keyword the framework sets itself, such as `proxy_headers` in `--prod`. Now a keyword named
   like a flag beats the flag (`workers` too), and other keywords beat the framework's choice.

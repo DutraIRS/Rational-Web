@@ -290,6 +290,28 @@ class Ticker(ClientComponent):
         return Text("Ticking")
 
 
+class Poller(ClientComponent):
+    """A loop that asks the server again and again, with no sleep: it must stop once the component leaves."""
+
+    async def hydrated(self):
+        while True:
+            await self.remote(Todos.letters, word="poll")
+            print("polled")
+
+    def render(self):
+        return Text("Polling")
+
+
+class PollerShell(Component):
+    on = State(True)
+
+    def stop(self):
+        self.on = False
+
+    def render(self):
+        return Column(Button("Stop polling", on_click=self.stop), Poller() if self.on else Text("Stopped"))
+
+
 class TickerShell(Component):
     on = State(True)
 
@@ -400,6 +422,11 @@ def make_app():
     class TickerPage(Page):
         def render(self):
             return TickerShell()
+
+    @app.page("/poller")
+    class PollerPage(Page):
+        def render(self):
+            return PollerShell()
 
     @app.page("/swap")
     class SwapPage(Page):

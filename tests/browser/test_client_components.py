@@ -150,6 +150,24 @@ def test_a_loop_stops_once_its_component_leaves_the_page_even_if_it_catches_erro
     assert len(output) == seen and "caught" not in output  # except Exception does not catch the stop
 
 
+def test_a_loop_of_remote_calls_stops_once_its_component_leaves_the_page(browser, live):
+    page = browser.new_page()
+    calls = []
+    page.on("request", lambda r: calls.append(r.url) if "/letters" in r.url else None)
+    page.goto(live + "/poller")
+    page.wait_for_function("document.querySelector('rw-island').__rw")
+    deadline = time.time() + 5
+    while len(calls) < 2 and time.time() < deadline:
+        page.wait_for_timeout(25)
+    assert len(calls) >= 2
+    page.get_by_role("button", name="Stop polling").click()
+    page.get_by_text("Stopped").wait_for()
+    page.wait_for_timeout(200)  # a call already on its way may finish
+    seen = len(calls)
+    page.wait_for_timeout(400)
+    assert len(calls) == seen  # it went on asking the server for as long as the tab was open
+
+
 def test_a_client_component_swapped_for_another_kind_is_replaced(browser, live):
     page = browser.new_page()
     errors = collect_errors(page)

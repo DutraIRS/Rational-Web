@@ -128,7 +128,7 @@ def test_every_construct_compiles_to_valid_javascript(app, cls, tmp_path):
 
 def test_the_kitchen_sink_compiles_what_it_should(app):
     code = app.client_module(Kitchen).js
-    assert "$rt.remote(" in code and "$rt.sleep($c, 0.01)" in code  # remote calls and asyncio.sleep
+    assert "$rt.remote($c, " in code and "$rt.sleep($c, 0.01)" in code  # remote calls and asyncio.sleep
     assert "$rt.url(" in code  # a URL attribute built from state is checked in the browser
     assert '"data-rw-js-click": "[[\\"confirm\\",null,\\"Sure?\\"]]"' in code  # js.* operations stay data
     assert '$rt.island($c, "tests.clientapp.Item"' in code and "$f0_describe($c" in code

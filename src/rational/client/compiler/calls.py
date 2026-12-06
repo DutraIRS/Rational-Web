@@ -179,7 +179,7 @@ class Calls(FunctionCore):
             "verb": spec.method,
             "path": spec.path,
         }
-        return f"$rt.remote({json.dumps(target)}, {{{', '.join(named)}}})"
+        return f"$rt.remote($c, {json.dumps(target)}, {{{', '.join(named)}}})"
 
     # -- islands -------------------------------------------------------------------------------------
 

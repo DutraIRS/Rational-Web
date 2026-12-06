@@ -90,3 +90,23 @@ def test_slow_render_threshold_must_be_finite_and_non_negative(value):
 def test_request_id_header_name_is_validated():
     with pytest.raises(ValueError, match="valid HTTP header"):
         make_app().logging.configure(request_id_header="Bad Header")
+
+
+def test_secrets_in_links_stay_out_of_the_servers_access_log():
+    app = App()
+
+    @app.page("/")
+    class Home(Page):
+        def render(self):
+            return "home"
+
+    with TestClient(app):  # the app has started
+        access = logging.getLogger("uvicorn.access")
+        record = access.makeRecord("uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d', None, None)
+        record.args = ("1.2.3.4:5", "GET", "/reset-password?token=abc.def.ghi&next=%2F", "1.1", 200)
+        assert all(f.filter(record) for f in access.filters)
+        line = record.getMessage()
+        assert "abc.def.ghi" not in line and "token=[hidden]&next=%2F" in line  # an account link is a key
+        record.args = ("1.2.3.4:5", "GET", "/auth/google/callback?state=s1&code=4%2F0Ad", "1.1", 302)
+        assert all(f.filter(record) for f in access.filters)
+        assert "4%2F0Ad" not in record.getMessage() and "state=s1" in record.getMessage()

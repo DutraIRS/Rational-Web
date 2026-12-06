@@ -17,6 +17,26 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 _REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,128}\Z")
 _HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+\Z")
 _request_id: ContextVar[str | None] = ContextVar("rational_request_id", default=None)
+# Query parameters that carry a key: account links (?token=), OAuth's one-time code, bearer tokens in a URL.
+_SECRET_PARAMS = re.compile(r"([?&](?:token|code|access_token|id_token)=)[^&#\s]*", re.IGNORECASE)
+
+
+class _HideSecretsInAccessLog(std_logging.Filter):
+    """Blank the value of secret query parameters in the server's access log, which keeps the full URL."""
+
+    def filter(self, record: std_logging.LogRecord) -> bool:
+        args = record.args  # uvicorn's access log: (client, method, path with query, HTTP version, status)
+        if isinstance(args, tuple) and len(args) > 2 and "?" in str(args[2]):
+            record.args = (*args[:2], _SECRET_PARAMS.sub(r"\1[hidden]", str(args[2])), *args[3:])
+        return True
+
+
+_hide_secrets = _HideSecretsInAccessLog()
+
+
+def hide_secrets_in_access_log() -> None:
+    """Keep ``?token=`` links and OAuth codes out of uvicorn's access log (calling it again changes nothing)."""
+    std_logging.getLogger("uvicorn.access").addFilter(_hide_secrets)
 
 
 class Logging:

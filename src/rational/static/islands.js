@@ -578,12 +578,20 @@
   const sleep = (c, seconds) => new Promise((resolve, reject) => {
     setTimeout(() => (!c || c.el.isConnected ? resolve(null) : reject(new Cancelled())), Math.max(0, Number(seconds) * 1000));
   });
-  async function remote(target, args) {
+  // A component that left the page stops at its next call, as at its next sleep: a loop that only awaits
+  // remote() would otherwise ask the server for as long as the tab is open.
+  async function remote(c, target, args) {
+    const gone = () => c && !c.el.isConnected;
+    if (gone()) throw new Cancelled();
+    let result;
     try {
-      return await R.call(target.service, target.method, args, { verb: target.verb, path: target.path });
+      result = await R.call(target.service, target.method, args, { verb: target.verb, path: target.path });
     } catch (err) {
+      if (gone()) throw new Cancelled();
       throw err && err.response ? error("RemoteError", err.message) : err;
     }
+    if (gone()) throw new Cancelled();
+    return result;
   }
 
   // ---- instances --------------------------------------------------------------------------------------
