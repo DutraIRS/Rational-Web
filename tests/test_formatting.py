@@ -2,6 +2,7 @@
 
 import importlib.util
 import os
+import re
 import subprocess
 import sys
 from datetime import UTC, date, datetime, time
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from rational import App, I18n, Page, Text
+from rational import App, I18n, Page, Text, _locale_data
 from rational._locale_data import LOCALES
 from rational.formatting import (
     format_date,
@@ -111,17 +112,25 @@ def test_every_locale_writes_every_format(tag):
     assert format_number(-1234567.891, tag) and format_percent(0.5, tag)
 
 
-# Babel is built from the same CLDR release (47) by another route. Where the two differ, Chromium's Intl
-# (ICU) sides with this module: a regional default of native digits (ar-BH), CLDR's bidi marks in signs, the
-# minimum grouping digits (bg), the minus sign U+2212 (sv), af-NA's and en-JM's patterns. Those are left out.
+# Babel is built from CLDR by another route; it is compared only when built from the same release. Where the
+# two differ, Chromium's Intl (ICU) sides with this module: a regional default of native digits (ar-BH), CLDR's
+# bidi marks in signs, the minimum grouping digits (bg), the minus sign U+2212 (sv), af-NA's and en-JM's
+# patterns. Those are left out.
 BABEL_LOCALES = [
     "en", "en-GB", "de", "fr", "es", "es-MX", "pt", "pt-PT", "it", "nl", "ru", "uk", "pl", "cs", "sv", "da",
     "fi", "nb", "el", "tr", "he", "ar", "fa", "hi", "bn", "ja", "zh", "zh-Hant", "ko", "th", "vi", "id", "ro",
 ]  # fmt: skip
 
 
+OUR_CLDR = re.search(r"Unicode CLDR (\d+)", _locale_data.__doc__ or "").group(1)
+
+
 def babel_locale(tag):
     babel = pytest.importorskip("babel")
+    from babel.core import get_cldr_version
+
+    if get_cldr_version() != OUR_CLDR:  # each CLDR release rewords some names: compare like with like
+        pytest.skip(f"Babel {babel.__version__} has CLDR {get_cldr_version()}, this module CLDR {OUR_CLDR}")
     return babel.Locale.parse(tag, sep="-")
 
 
