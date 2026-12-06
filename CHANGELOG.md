@@ -65,6 +65,10 @@ All notable changes to this project are documented here. The format follows
   bounds the page size; `grid_view()` does the same for a sort or page taken from the URL.
 
 ### Added
+- `ErrorBoundary`: a part of the page whose components fail to render shows a fallback (or a translated
+  message, with the exception in debug mode) while the rest of the page renders and keeps working, on the
+  first render and on later ones. `fallback(error, retry)` can offer a "Try again"; `on_error` reports the
+  error. `Redirect`, `NotFound`, `Forbidden` and `Unauthorized` pass through.
 - Numbers, percentages, dates and times in the visitor's language: `ctx.format_number`, `format_percent`,
   `format_date`, `format_time` and `format_datetime`, the same functions in `rational.formatting`, and
   `{n:number}`, `{n:percent}` and `{d:short}` to `{d:full}` in catalog messages. The data (separators,

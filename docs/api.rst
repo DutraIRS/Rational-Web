@@ -38,6 +38,9 @@ Components
 .. automodule:: rational.components.suspense
    :members: Suspense, Skeleton
 
+.. automodule:: rational.components.boundary
+   :members: ErrorBoundary
+
 Primitives
 ----------
 

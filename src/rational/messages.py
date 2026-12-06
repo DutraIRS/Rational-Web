@@ -98,6 +98,7 @@ MESSAGES: dict[str, str] = {
     "rw.grid.next": "Next",
     "rw.grid.select_row": "Select {row}",
     "rw.grid.select_all": "Select all rows on this page",
+    "rw.boundary.failed": "This part of the page could not be shown.",
     # {item} names the row a Move button moves: its item_label, or else rw.sortable.item
     "rw.sortable.item": "item {position}",
     "rw.sortable.move_up": "Move {item} up",

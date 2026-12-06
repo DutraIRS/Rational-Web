@@ -269,7 +269,7 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [x] Plurals and ordinals by each language's rules (CLDR), and number and date formatting
 - [ ] Progressive web apps (manifest, offline service worker), then desktop builds
 - [x] More events: pointer, hover, focus, key up, scroll, touch, drag and drop
-- [ ] Error boundaries: a part of the page that fails shows a fallback, not an error page
+- [x] Error boundaries: a part of the page that fails shows a fallback, not an error page
 - [ ] Client components: DOM refs, browser APIs and JavaScript modules from npm
 - [x] More components: radio group, date picker, combobox, data grid, virtual lists, sortable lists
 - [ ] Devtools: the component tree, state and patches of a page, in `--dev`

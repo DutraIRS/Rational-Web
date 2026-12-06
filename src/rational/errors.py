@@ -143,3 +143,7 @@ class Redirect(Exception):
 def redirect(url: str) -> Redirect:
     """``raise redirect("/login")``"""
     return Redirect(url)
+
+
+# Raised on purpose to answer the request another way: an ErrorBoundary lets them through.
+PASS_THROUGH: tuple[type[Exception], ...] = (Redirect, NotFound, Forbidden, Unauthorized)

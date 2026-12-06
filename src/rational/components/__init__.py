@@ -1,6 +1,7 @@
 """Built-in primitives. They return plain nodes: no identity, no state."""
 
 from .basic import Avatar, Badge, Button, ButtonLink, Heading, Image, Link, Text
+from .boundary import ErrorBoundary
 from .datagrid import DataGrid, GridColumn, GridView, grid_view
 from .forms import Checkbox, FileInput, Form, Input, Select, Textarea
 from .layout import (
@@ -42,6 +43,7 @@ __all__ = [
     "DataGrid",
     "DatePicker",
     "Divider",
+    "ErrorBoundary",
     "FileInput",
     "Footer",
     "Form",

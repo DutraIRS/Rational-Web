@@ -265,6 +265,28 @@ must be unique on the page and CSS-safe.
 ``ModelForm`` uses ``RadioGroup`` for a required ``Literal`` or ``Enum`` of up to four strings and
 ``DatePicker`` for a ``date`` field.
 
+Error boundaries
+----------------
+
+A component that raises while it renders makes the whole page an error. Wrap a part of the page that may
+fail in ``ErrorBoundary``, and only that part is replaced, by ``fallback``::
+
+   ErrorBoundary(SalesChart(data=self.sales), fallback=Text("The chart is unavailable."))
+
+   ErrorBoundary(Feed(), fallback=lambda error, retry: Button("Try again", on_click=retry))
+
+* It catches errors from the first render and from later ones, when a component inside changes state and
+  renders again; the rest of the page keeps working. The nearest boundary catches, and a fallback that fails
+  goes to the next boundary out.
+* ``fallback`` is anything a component may render, or a function ``fallback(error, retry)``. ``retry()``
+  renders the children again, starting the failed ones over with fresh state.
+* Without a ``fallback``, a short message says that this part of the page could not be shown, translated
+  like the framework's other messages (``rw.boundary.failed``); in debug mode the exception follows it.
+* The exception is logged with the component and path it came from, and ``on_error(error)`` is called
+  if given, to report it elsewhere.
+* ``Redirect``, ``NotFound``, ``Forbidden`` and ``Unauthorized`` pass through: they answer the request on
+  purpose. Errors in event handlers are not render errors and reach the browser as before.
+
 Escape hatches
 --------------
 

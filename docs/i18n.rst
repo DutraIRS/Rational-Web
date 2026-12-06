@@ -270,6 +270,8 @@ These are the keys. A ``{name}`` in the text is a parameter your translation may
      - Select {row}
    * - ``rw.grid.select_all``
      - Select all rows on this page
+   * - ``rw.boundary.failed``
+     - This part of the page could not be shown.
    * - ``rw.sortable.item``
      - item {position}
    * - ``rw.sortable.move_up``

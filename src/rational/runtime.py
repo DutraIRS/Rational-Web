@@ -26,7 +26,7 @@ from .component import Component, Page
 from .componenttree import ComponentTree
 from .concurrency import invoke, maybe_await
 from .diff import diff
-from .errors import RationalError
+from .errors import PASS_THROUGH, RationalError
 from .events import ops_json, throttle_ms
 from .filetypes import UploadRule
 from .limits import client_network
@@ -182,6 +182,30 @@ class PageRuntime:
             self.children.setdefault(parent, set()).add(cid)
 
         frame = Frame(self, comp)
+        try:
+            resolved = await self._output(comp, frame, path)
+        except PASS_THROUGH:
+            raise
+        except Exception as exc:
+            if not getattr(comp, "_rw_catches", False):
+                raise
+            resolved = await self._caught(comp, frame, path, exc)
+        return replace(resolved, attrs=(*resolved.attrs, ("data-rw-c", cid)))
+
+    async def _caught(self, boundary: Component, frame: Frame, path: str, error: Exception) -> Node:
+        """An error boundary's child failed to render: drop what it mounted, and render its fallback."""
+        cid = _mounted(boundary)
+        log.error("%s caught an error; it shows its fallback", type(boundary).__name__, exc_info=error)
+        for child in self.tree.descendants(cid):
+            self._unmount(child)
+            self._visited.discard(child)
+        self._forget_render(cid)
+        boundary.caught(error)  # type: ignore[attr-defined]
+        await self._report(boundary, error)
+        return await self._output(boundary, frame, path)
+
+    async def _output(self, comp: Component, frame: Frame, path: str) -> Node:
+        """What ``comp`` renders, resolved: its components rendered and its handlers registered."""
         token = current_frame.set(frame)
         client = comp._rw_client
         children = comp.children
@@ -207,7 +231,7 @@ class PageRuntime:
         resolved = await self._resolve_node(root, frame, Counter(), client=client)
         if client:
             resolved = self._island(comp, resolved)
-        return replace(resolved, attrs=(*resolved.attrs, ("data-rw-c", cid)))
+        return resolved
 
     def _island(self, comp: Component, root: Node) -> Node:
         """Wrap a client component's first render with what the browser needs to take it over."""
@@ -561,18 +585,58 @@ class PageRuntime:
                 comp = self.components.get(cid)
                 if comp is None:
                     continue
-                stored = self.rendered.get(cid)
-                old = self._assemble(stored) if stored is not None else None
-                node = await self.rerender(comp)
-                fine = self.context.app is not None and self.context.app.fine_patches and not self.resync
-                edits = diff(old, node) if old is not None and fine else None
-                if edits is None:
-                    patches.append({"op": "morph", "id": cid, "html": to_html(node)})
-                elif edits:
-                    patches.append({"op": "edit", "id": cid, "edits": edits})
+                try:
+                    patch = await self._patch(comp)
+                except PASS_THROUGH:
+                    raise
+                except Exception as exc:
+                    boundary = self._boundary_above(cid)
+                    if boundary is None:
+                        raise
+                    # A component inside a boundary failed as it rendered again: the boundary shows its
+                    # fallback, and the patch is the boundary's.
+                    patch = await self._patch(boundary, failed=exc)
+                if patch is not None:
+                    patches.append(patch)
         self.sync_session_revision()
         self.resync = False
         return patches
+
+    async def _patch(self, comp: Component, failed: Exception | None = None) -> dict[str, Any] | None:
+        """Render ``comp`` again and describe the change for the browser; ``None`` if nothing changed.
+
+        ``failed``: ``comp`` is an error boundary whose child raised that, so it renders its fallback.
+        """
+        cid = _mounted(comp)
+        stored = self.rendered.get(cid)
+        old = self._assemble(stored) if stored is not None else None
+        if failed is not None:
+            log.error("%s caught an error; it shows its fallback", type(comp).__name__, exc_info=failed)
+            comp.caught(failed)  # type: ignore[attr-defined]
+            await self._report(comp, failed)
+        node = await self.rerender(comp)
+        fine = self.context.app is not None and self.context.app.fine_patches and not self.resync
+        edits = diff(old, node) if old is not None and fine else None
+        if edits is None:
+            return {"op": "morph", "id": cid, "html": to_html(node)}
+        return {"op": "edit", "id": cid, "edits": edits} if edits else None
+
+    def _boundary_above(self, cid: str) -> Component | None:
+        """The nearest error boundary above ``cid`` that still shows its children."""
+        above = self.parent.get(cid)
+        while above is not None:
+            comp = self.components.get(above)
+            if comp is not None and getattr(comp, "_rw_catches", False) and not getattr(comp, "failed", False):
+                return comp
+            above = self.parent.get(above)
+        return None
+
+    async def _report(self, boundary: Component, error: Exception) -> None:
+        if (on_error := getattr(boundary, "on_error", None)) is not None:
+            try:
+                await maybe_await(on_error(error))
+            except Exception:
+                log.exception("error in %s.on_error", type(boundary).__name__)
 
     def resend(self) -> None:
         """The browser is out of sync with this page: the next flush sends all of it."""
