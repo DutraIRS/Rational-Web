@@ -468,6 +468,54 @@
     M.csrf = (await res.json()).csrf;
   }
 
+  // ---- passkeys --------------------------------------------------------------------------------
+  // A passkey button (rational.passkeys) carries the options the server rendered, so the browser's dialog
+  // opens within the click, as Safari requires; the answer goes to the button's on_passkey handler, as JSON
+  // with base64url for the binary parts. A cancelled dialog sends {error: "NotAllowedError"}.
+  const fromB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+  const toB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+  function credentialJSON(cred) {
+    const r = cred.response;
+    const response = { clientDataJSON: toB64(r.clientDataJSON) };
+    if (r.attestationObject) {
+      response.attestationObject = toB64(r.attestationObject);
+      response.transports = typeof r.getTransports === "function" ? r.getTransports() : [];
+    } else {
+      response.authenticatorData = toB64(r.authenticatorData);
+      response.signature = toB64(r.signature);
+      response.userHandle = r.userHandle ? toB64(r.userHandle) : null;
+    }
+    return { id: cred.id, type: cred.type, response };
+  }
+
+  async function passkey(el) {
+    const handler = el.getAttribute("data-rw-on-passkey");
+    let value;
+    try {
+      const { mode, options: o } = JSON.parse(el.getAttribute("data-rw-passkey"));
+      if (!window.PublicKeyCredential) throw Object.assign(new Error("no passkeys in this browser"), { name: "NotSupportedError" });
+      o.challenge = fromB64(o.challenge);
+      if (o.user) o.user.id = fromB64(o.user.id);
+      for (const c of [...(o.excludeCredentials || []), ...(o.allowCredentials || [])]) c.id = fromB64(c.id);
+      const cred = mode === "create"
+        ? await navigator.credentials.create({ publicKey: o })
+        : await navigator.credentials.get({ publicKey: o });
+      value = credentialJSON(cred);
+    } catch (err) {
+      value = { error: (err && err.name) || "Error", message: String((err && err.message) || err) };
+    }
+    if (handler && el.isConnected) {
+      queue.push({ handler, name: "passkey", el, payload: { value }, snapshot: null });
+      pump();
+    }
+  }
+
+  document.addEventListener("click", (e) => {
+    const el = e.target instanceof Element ? e.target.closest("[data-rw-passkey]") : null;
+    if (el && !el.disabled) { e.preventDefault(); passkey(el); }
+  });
+
   // ---- file uploads --------------------------------------------------------------------------
   // A FileInput's files go one at a time through the event queue, so the page's events stay in order and each
   // file's handler runs on the page as the browser shows it. The checks here only spare a file the server would

@@ -65,6 +65,11 @@ All notable changes to this project are documented here. The format follows
   bounds the page size; `grid_view()` does the same for a sort or page taken from the URL.
 
 ### Added
+- Passkeys: `Passkeys(app, origin=...)` renders buttons that make a passkey and sign in with one (WebAuthn),
+  and checks the answers: a signed challenge that works once, the site's origin and RP ID, the user's
+  verification, and the signature (ES256, Ed25519, RS256) and counter. The browser's dialog opens within the
+  click, as Safari requires; its answer reaches the button's new `on_passkey` event. Tested with a software
+  authenticator and with Chromium's virtual one.
 - Two-factor sign-in: `TwoFactor(app)` checks codes from authenticator apps (TOTP, RFC 6238) and runs the
   second step of signing in (`begin` after the password, `complete` with the code, which then signs the user
   in), with recovery codes. A code works once, on every worker; after 5 wrong codes or 5 minutes the password

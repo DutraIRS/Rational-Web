@@ -27,6 +27,7 @@ EVENT_NAMES = frozenset(
     | {"pointerdown", "pointerup", "pointermove", "pointercancel", "pointerenter", "pointerleave"}
     | {"touchstart", "touchmove", "touchend", "touchcancel"}
     | {"dragstart", "dragover", "drop", "dragend"}
+    | {"passkey"}  # rational.passkeys: the browser's answer to a passkey button
 )
 # The ones a browser fires dozens of times a second: it sends them at most every so often (``@throttle``).
 HIGH_FREQUENCY_EVENTS = frozenset({"pointermove", "scroll", "touchmove", "dragover"})

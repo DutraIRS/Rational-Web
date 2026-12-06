@@ -2,7 +2,7 @@ Batteries: auth, payments, mail and more
 ========================================
 
 The pieces most apps need, built in, with safe defaults. None of them needs a package beyond
-Rational itself, except encryption (``pip install "rational[crypto]"``) and the two-factor QR code
+Rational itself, except encryption and passkeys (``pip install "rational[crypto]"``) and the two-factor QR code
 (``pip install "rational[twofactor]"``). Each has its own page:
 
 .. toctree::
@@ -10,6 +10,7 @@ Rational itself, except encryption (``pip install "rational[crypto]"``) and the 
 
    batteries/signing-in
    batteries/two-factor
+   batteries/passkeys
    batteries/oauth
    batteries/accounts
    batteries/stripe
