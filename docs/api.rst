@@ -59,6 +59,9 @@ Primitives
 .. automodule:: rational.components.lists
    :members: VirtualList
 
+.. automodule:: rational.components.sortable
+   :members: SortableList
+
 .. automodule:: rational.components.modelform
    :members: ModelForm
 

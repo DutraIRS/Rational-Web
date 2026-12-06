@@ -134,6 +134,9 @@ All notable changes to this project are documented here. The format follows
   screenful more on each side) in the page. The rows come from a sequence or from `load(start, stop)`, plain or
   `async`; scrolling, by mouse, touch or keyboard, brings in the rest. It works under a strict
   Content-Security-Policy, and screen readers hear each row's position in the whole list.
+- `SortableList`: a list the visitor puts in order by dropping a row on another, with the keyboard (Space,
+  the arrow keys, Space), or with each row's Move up and Move down buttons. `on_reorder(keys)` hears the new
+  order; a drop of a key that is not in the list changes nothing. Its words are in the message catalog.
 - `DataGrid`, with `GridColumn`, `GridView` and `grid_view()`: a table of one server-loaded page with sortable
   columns (`aria-sort`), paging, row selection and a loading state; `GridView.order_by()` feeds
   `Repository.page()`. A control outside a `<form>` shows server-side field errors in its own wrapper. The
@@ -210,6 +213,8 @@ All notable changes to this project are documented here. The format follows
 - Pages with any `auth=` are left out of static exports and sitemaps, not only `auth="required"` ones, and
   the open push streams of such a page end when the visitor signs out or loses the role.
 - `PageRuntime.requires_user` is now `PageRuntime.auth`, the value the page declared.
+- Every public class, method and function of the package has a docstring, and ruff checks it (D101 to
+  D103).
 - `PageRuntime` hands three jobs to classes of their own: `ComponentTree` (what is mounted where),
   `PageScripts` (the scripts the browser loads) and `PageTasks` (background tasks). Its attributes and methods
   keep their names.
@@ -223,6 +228,9 @@ All notable changes to this project are documented here. The format follows
 - `on_hover` is an event (it was refused as unknown).
 
 ### Fixed
+- Keyed rows that change order are moved in the browser, not replaced: the fine-grained patch sent one
+  replacement per position, so a reordered row lost its state, and the button the visitor was on lost the
+  focus. The focus also comes back to an element the update moved.
 - Personal pages and API answers stay out of shared caches. A page with no `cache_control` of its own, sent to
   someone with a cookie or an `Authorization` header, is `private, no-cache`; it was `no-cache`, so with an
   `ETag` a shared cache could give one person's page to the next. A page with `auth=` is `private` whatever

@@ -78,3 +78,35 @@ items, each with its position.
 
 A list taller than about 16 million pixels (``count`` × ``row_height``) is refused, because browsers stop
 an element growing near there. Page through rows that many with a ``DataGrid``.
+
+SortableList
+------------
+
+A list the visitor puts in order. ``items`` are the rows in their current order, ``item_key`` gives each
+one a key (a text, different for every row), and ``render_item`` shows it. When a row moves,
+``on_reorder`` is given every key in the new order. The list does not reorder itself: save the order, and
+the page renders the rows again::
+
+   class Tasks(Page):
+       order = State(factory=lambda: ["write", "test", "ship"])
+
+       def reordered(self, keys):
+           self.order = keys
+
+       def render(self):
+           return SortableList(items=self.order, item_key=str, render_item=Text,
+                               on_reorder=self.reordered, label="Tasks")
+
+There are three ways to move a row:
+
+* With the mouse, drop a row on another and it takes that row's place.
+* With the keyboard, focus a row, pick it up with Space, choose a place with the arrow keys and drop it with
+  Space (see :doc:`events`).
+* Every row also has a Move up and a Move down button, which is the way on a touch screen. The focus stays
+  on the button as its row moves, so pressing it again moves the row one more place.
+
+The buttons are named after their row, "Move Cherry up", with ``item_label(item)`` if you pass it, and
+otherwise with the row's position ("Move item 2 up"). The same name is what a screen reader hears while a
+row is dragged. The key the browser says was dropped is checked against the list's keys, so a forged drop,
+or a card from another list on the page, changes nothing. Two items with the same key are refused with a
+``ValueError``.

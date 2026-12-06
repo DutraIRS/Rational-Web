@@ -625,6 +625,8 @@
     if (data.csrf) M.csrf = data.csrf;
     if (data.css_reset) dropCss();  // data.css is then every rule the page uses, and its patch is the whole page
     if (data.css && data.css.length) insertCss(data.css);
+    // Moving an element (a reordered row) takes the focus off it: give it back if it is still in the page.
+    const focused = document.activeElement;
     for (const p of data.patches || []) {
       const el = document.querySelector(`[data-rw-c="${CSS.escape(p.id)}"]`);
       if (!el) continue;
@@ -634,6 +636,10 @@
       tpl.innerHTML = p.html;
       const next = tpl.content.firstElementChild;
       if (next) morph(el, next);
+    }
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (lost && focused && focused !== document.body && focused.isConnected) {
+      focused.focus({ preventScroll: true });
     }
     for (const a of data.actions || []) {
       if (a.op === "navigate") {

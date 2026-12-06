@@ -29,6 +29,17 @@ def test_added_child_replaces_the_parent_only():
     assert [e[0] for e in edits] == ["h"] and edits[0][1] == [1] and edits[0][2] == "ul"
 
 
+def test_reordered_keyed_children_morph_the_parent_so_the_browser_moves_them():
+    def row(key):
+        return el("li", el("button", TextNode(key)), **{"data-rw-key": key})
+
+    old = el("div", el("ul", row("a"), row("b"), row("c")))
+    new = el("div", el("ul", row("a"), row("c"), row("b")))
+    # An "h" per row would morph Banana's li into Cherry's: different keys, so the browser replaces both rows
+    # and the button the visitor was on loses the focus.
+    assert [e[:3] for e in diff(old, new)] == [["h", [0], "ul"]]
+
+
 def test_tag_change_and_raw_html_fall_back_to_replace():
     assert diff(el("div", el("p")), el("div", el("span")))[0][0] == "h"
     assert diff(el("div", RawHTML("<b>a</b>")), el("div", RawHTML("<b>b</b>")))[0][0] == "h"

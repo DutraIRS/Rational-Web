@@ -24,6 +24,7 @@ from .lists import VirtualList
 from .modelform import ModelForm
 from .overlay import Menu, MenuItem, Modal, Table, Tabs, Toast, Toasts
 from .pickers import Combobox, DatePicker, RadioGroup
+from .sortable import SortableList
 from .suspense import Skeleton, Suspense
 
 __all__ = [
@@ -63,6 +64,7 @@ __all__ = [
     "Section",
     "Select",
     "Skeleton",
+    "SortableList",
     "Spacer",
     "Stack",
     "Suspense",

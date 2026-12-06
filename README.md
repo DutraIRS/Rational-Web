@@ -272,7 +272,7 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [x] More events: pointer, hover, focus, key up, scroll, touch, drag and drop
 - [ ] Error boundaries: a part of the page that fails shows a fallback, not an error page
 - [ ] Client components: DOM refs, browser APIs and JavaScript modules from npm
-- [ ] More components: radio group, date picker, combobox, data grid, virtual lists, sortable lists
+- [x] More components: radio group, date picker, combobox, data grid, virtual lists, sortable lists
       *(in progress: radio group, date picker (the native input), combobox and data grid are built)*
 - [ ] Devtools: the component tree, state and patches of a page, in `--dev`
 - [ ] Hot reload that keeps the page's state

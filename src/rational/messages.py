@@ -98,6 +98,10 @@ MESSAGES: dict[str, str] = {
     "rw.grid.next": "Next",
     "rw.grid.select_row": "Select {row}",
     "rw.grid.select_all": "Select all rows on this page",
+    # {item} names the row a Move button moves: its item_label, or else rw.sortable.item
+    "rw.sortable.item": "item {position}",
+    "rw.sortable.move_up": "Move {item} up",
+    "rw.sortable.move_down": "Move {item} down",
     # The browser runtime (they travel in the page's manifest)
     "rw.browser.bad_response": "Unexpected response",
     "rw.browser.offline": "Could not reach the server",
