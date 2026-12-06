@@ -261,14 +261,12 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
       *(in progress: storage and the server side are built; the browser side and the docs are not)*
 - [ ] Admin panel generated from SQLAlchemy models
 - [ ] Two-factor sign-in (TOTP), then passkeys
-- [ ] Roles and permissions
-      *(built; waiting for review)*
+- [x] Roles and permissions
 - [x] Caching (`@cached`, memory or Redis)
 - [x] Health checks and Prometheus metrics
 - [ ] Content collections: Markdown with front matter as pages
 - [ ] Notifications: in-app, email and web push
-- [ ] Translatable framework messages (validation summary, expired page, 404, rate limits)
-      *(built; waiting for review)*
+- [x] Translatable framework messages (validation summary, expired page, 404, rate limits)
 - [ ] Plurals by each language's rules (CLDR), and number and date formatting
       *(in progress: plurals are built; number and date formatting is not)*
 - [ ] Progressive web apps (manifest, offline service worker), then desktop builds

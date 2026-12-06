@@ -55,6 +55,14 @@ All notable changes to this project are documented here. The format follows
     server and in the browser, and none was ever dropped: 5,000 clicks left 5,002 classes. Past 2,000
     classes (or twice what the page really uses) the browser is told to drop its rules (`css_reset` in the
     reply) and gets the page again with the rules it uses now.
+- Roles are checked on every request that acts for a visitor: page loads, events, push streams (also while
+  they are open, at each keepalive), `@remote` calls (client components' included), socket messages, and page
+  views rebuilt from a snapshot. A role removed while a page is open takes effect at once. A signed-in visitor
+  without the role gets 403 ("Not allowed"), never a hint of what the page holds.
+- `auth=` refuses text other than `"required"` where it is declared. `auth="admin"` used to protect nothing.
+- A radio group, combobox or date picker refuses on the server a value it did not offer, or a date outside its
+  `min`/`max`, before your handler runs. A data grid ignores a sort that is not a declared sortable column and
+  bounds the page size; `grid_view()` does the same for a sort or page taken from the URL.
 
 ### Added
 - `State(..., snapshot=False)` keeps a value out of page snapshots (a card number, a one-time code). It
@@ -90,6 +98,39 @@ All notable changes to this project are documented here. The format follows
 - CI runs three worker processes of one app against real Redis and PostgreSQL, once with each bus, and checks
   that a push, a session, a rate limit and a job work across them. It also builds the Docker recipe from the docs
   on a project made by `rational new`, starts it, and checks that it answers and stops on `SIGTERM`.
+- Roles and permissions: `auth=role("admin")` or `auth=permission("users.delete")` on pages, sockets and
+  `@remote` methods, and `@requires(...)` on event handlers and other async methods (holding any one of the
+  names is enough; a tuple needs all). `@app.roles` says where a user's roles come from and may map roles to
+  permissions. `await ctx.require_role(...)`, `has_role()`, `require_permission()` and `has_permission()`
+  check inside your code. Unlike `auth="required"`, a role on a method also applies when your own code calls
+  it in process. See the new "Roles and permissions" page.
+- Translatable framework messages: every sentence the framework shows a visitor (the validation summary,
+  the expired page, 404 and other error pages, rate limits, bot checks and CAPTCHA, sign-in and checkout
+  errors, socket errors, component labels) has a key starting with `rw.`. Define the key in an `I18n` catalog
+  to translate it; English is built in, and an app without `I18n` is unchanged. Pydantic field errors are
+  translated by error type (`rw.pydantic.<type>`), with the constraint values as parameters. The i18n page
+  lists every key. `Context.localize()`, `I18n.lookup()`, and `rw:offline` events now carry a `message`.
+- Plurals follow each language's rules from CLDR 47 (`zero`, `one`, `two`, `few`, `many`, `other`), for 219
+  languages, with no extra dependency: `rational.plurals.plural_category(locale, count)`.
+- More events: `on_pointerdown`, `on_pointerup`, `on_pointermove`, `on_pointercancel`, `on_pointerenter`,
+  `on_pointerleave`, `on_hover`, `on_focus`, `on_keyup`, `on_scroll`, `on_touchstart`, `on_touchmove`,
+  `on_touchend`, `on_touchcancel`, `on_dragstart`, `on_dragover`, `on_drop` and `on_dragend`. A handler
+  receives a typed payload by annotation (`Pointer`, `KeyPress`, `Scroll`, `Touch`, `Drag`), every field
+  typed and bounded; `on_click`, `on_keydown` and `on_enter` can ask for one too. The browser sends the
+  frequent ones (pointer moves, scrolling) at most every 0.1 s; `@throttle(seconds)` changes that.
+  `drag="id"` makes an element draggable, with the mouse and with the keyboard (Space to pick up, arrows to
+  choose a drop target, Space to drop, Escape to cancel), announced to screen readers. Client components get
+  the new events too.
+- `RadioGroup`, `DatePicker` (the browser's date input, with typed `min`/`max`) and `Combobox` (a static list
+  filtered in the browser, or options loaded as the visitor types with `on_search`), each labelled and
+  following its WAI-ARIA pattern, with `bind=`, `help=` and `error=` like `Input`.
+- `DataGrid`, with `GridColumn`, `GridView` and `grid_view()`: a table of one server-loaded page with sortable
+  columns (`aria-sort`), paging, row selection and a loading state; `GridView.order_by()` feeds
+  `Repository.page()`. A control outside a `<form>` shows server-side field errors in its own wrapper.
+- Docs: a "How it works" page with a diagram and a glossary; a troubleshooting page for HTTP 410, 409, 403 and
+  429 and `ClientCompileError`; how-to guides for sign-in from start to end, routing, running behind nginx and
+  Docker Compose (server-sent events and WebSockets included), and running several workers, with their code
+  tested. The batteries page is split into one page per topic.
 
 ### Changed
 - For custom backends: a session backend needs `discard(session)` and an `on_saved` attribute (`None`, or a
@@ -129,6 +170,17 @@ All notable changes to this project are documented here. The format follows
 - `Accounts` is an abstract class: a subclass without `find()` and `get()` fails when it is created, not at
   the first email. `save_password()` and `mark_verified()` stay optional; they are needed only for password
   resets and email verification, and their errors now say so.
+- Pages with any `auth=` are left out of static exports and sitemaps, not only `auth="required"` ones, and
+  the open push streams of such a page end when the visitor signs out or loses the role.
+- `PageRuntime.requires_user` is now `PageRuntime.auth`, the value the page declared.
+- An exact `.zero`, `.one` or `.two` catalog entry still wins for those counts, but only for a count shown
+  without decimals: `1.0` follows its language's rules.
+- `ModelForm` renders a required `Literal` or `Enum` of up to four strings as radio buttons and a `date`
+  field as a date picker with `min`/`max` from its constraints; `json_schema_extra={"widget": "select"}`
+  keeps the select. `ModelForm(submit_label=)` defaults to `None`, the translatable "Submit".
+- `Context.locale` reads the WebSocket handshake's cookie and `Accept-Language` header, so sockets get the
+  visitor's language.
+- `on_hover` is an event (it was refused as unknown).
 
 ### Fixed
 - `RedisBus.subscribe()` waits until Redis confirms the subscription (up to `subscribe_timeout`, five
