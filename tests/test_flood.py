@@ -6,6 +6,7 @@ Requests without a cookie: review 2026-11-24, #1. Addresses that open session af
 
 import json
 import logging
+import types
 
 import pytest
 
@@ -151,6 +152,14 @@ def test_an_ipv6_network_counts_as_one_address():
     assert TestClient(app, address="2001:db8:1:3::1").open("/").status_code == 200  # another network
 
 
+@pytest.fixture
+def still_clock(monkeypatch):
+    """Rate limits count per minute in fixed windows: a test that ran across the start of a minute would see
+    its count start again. The limiter's clock stays in the middle of one minute instead."""
+    monkeypatch.setattr("rational.bots.time", types.SimpleNamespace(time=lambda: 1_800_000_030.0))
+
+
+@pytest.mark.usefixtures("still_clock")
 def test_new_visitor_pages_are_limited_per_ip_without_a_cookie():
     app = counter_app(new_visitor_pages="3/minute")
     returning = TestClient(app)
@@ -166,6 +175,7 @@ def test_new_visitor_pages_are_limited_per_ip_without_a_cookie():
     assert anonymous_get(app, "/about").status_code == 200  # nor are pages that need no session
 
 
+@pytest.mark.usefixtures("still_clock")
 @pytest.mark.parametrize("persistent", [False, True], ids=["memory", "persistent"])
 def test_refused_first_time_visitors_get_no_session_either(persistent):
     """Or a flood of refused requests would push out the sessions of first-time visitors who use the site."""
