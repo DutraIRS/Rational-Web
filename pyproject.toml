@@ -137,6 +137,8 @@ known-local-folder = ["models", "services", "views", "settings", "content"]
 
 [tool.ruff.lint.per-file-ignores]
 "src/rational/errors.py" = ["N818"]  # HTTP-status names (NotFound, Forbidden) like Werkzeug/Starlette
+"src/rational/_locale_data.py" = ["RUF001"]  # generated: month and day names in every script
+"tests/test_formatting.py" = ["RUF001"]  # expected output in other scripts and with typographic spaces
 "tests/*" = [
     "D1",  # test names say what they check
     "N806",

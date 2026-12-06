@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime, time
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -12,6 +14,7 @@ if TYPE_CHECKING:
     from .cookies import Cookies
     from .session import Session
 
+from . import formatting
 from ._tracking import track_read
 from .i18n import LANG_COOKIE
 from .messages import localize
@@ -130,6 +133,26 @@ class Context:
     def localize(self, value: Any) -> Any:
         """``value`` with the framework's :class:`~rational.messages.Message` texts in this request's locale."""
         return localize(value, self)
+
+    def format_number(self, value: float | Decimal, *, decimals: int | None = None) -> str:
+        """``value`` written the visitor's way (``1.234,5`` in German); see :mod:`rational.formatting`."""
+        return formatting.format_number(value, self.locale, decimals=decimals)
+
+    def format_percent(self, value: float | Decimal, *, decimals: int | None = None) -> str:
+        """``value`` as a percentage the visitor's way (``0.25`` is ``25 %`` in French)."""
+        return formatting.format_percent(value, self.locale, decimals=decimals)
+
+    def format_date(self, value: date, style: formatting.Style = "medium") -> str:
+        """A date in the visitor's language, in style ``full``, ``long``, ``medium`` or ``short``."""
+        return formatting.format_date(value, self.locale, style)
+
+    def format_time(self, value: time | datetime, style: formatting.Style = "medium") -> str:
+        """A time of day in the visitor's language and style."""
+        return formatting.format_time(value, self.locale, style)
+
+    def format_datetime(self, value: datetime, style: formatting.Style = "medium") -> str:
+        """A date and time in the visitor's language and style."""
+        return formatting.format_datetime(value, self.locale, style)
 
     @property
     def user(self) -> Any:

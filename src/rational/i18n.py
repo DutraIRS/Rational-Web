@@ -22,6 +22,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from .formatting import localized
 from .plurals import operands, ordinal_category, plural_category
 
 LANG_COOKIE = "rw_lang"
@@ -133,7 +134,7 @@ class I18n:
             template = _template(catalog, tag, key, params)
             if template is not None:
                 try:
-                    return template.format_map(_Missing(params))
+                    return template.format_map(_Missing({k: localized(v, locale) for k, v in params.items()}))
                 except (ValueError, IndexError, AttributeError):
                     return template
         return None

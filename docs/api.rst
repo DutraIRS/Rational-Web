@@ -216,6 +216,9 @@ Internationalization
 .. automodule:: rational.messages
    :members: Message, localize, pydantic_message
 
+.. automodule:: rational.formatting
+   :members: format_number, format_percent, format_date, format_time, format_datetime, locale_data
+
 .. automodule:: rational.plurals
    :members: plural_category, ordinal_category, operands, Operands
 

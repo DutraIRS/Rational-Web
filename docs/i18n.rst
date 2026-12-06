@@ -29,8 +29,47 @@ matching ``pt``), then the first catalog (or ``default=``). ``<html lang>`` foll
 ``ctx.locale`` / ``Context.locale`` exposes the tag. Switch languages from the browser with
 ``js.set_locale("pt")``, which sets the cookie and reloads.
 
-Number and date formatting is left to ``babel`` or the standard library for now; ``ctx.locale`` is the tag to
-pass them.
+Numbers and dates
+-----------------
+
+Write numbers, percentages, dates and times the visitor's way with the context, which knows the locale:
+
+.. code-block:: python
+
+    ctx = self.context
+    ctx.format_number(1234.5)                # "1,234.5" in English, "1.234,5" in German
+    ctx.format_number(3, decimals=2)         # "3.00"
+    ctx.format_percent(0.25)                 # "25%", "25 %" in French
+    ctx.format_date(day, "long")             # "March 5, 2026", "5 de março de 2026"
+    ctx.format_time(moment, "short")         # "2:05 PM", "14:05"
+    ctx.format_datetime(moment)              # "Mar 5, 2026, 2:05:00 PM"
+
+A date, time or date-time has four styles: ``full``, ``long``, ``medium`` (the default) and ``short``.
+In a catalog message, a parameter takes the same formats with a format spec, in the message's language:
+
+.. code-block:: python
+
+    "en": {"total": "{n:number} people on {day:long}", "share": "{part:percent} done"}
+
+    self.t("total", n=1234, day=date(2026, 3, 5))   # "1,234 people on March 5, 2026"
+
+``{n:number}`` and ``{n:percent}`` work on numbers, and ``{d:short}`` to ``{d:full}`` on dates, times and
+date-times. Without a spec, ``{n}`` prints as before, and other specs (``{n:.2f}``, ``{d:%Y}``) mean what they
+mean in Python.
+
+The functions are also in :mod:`rational.formatting`, taking the locale tag:
+``format_number(1234.5, "de")``.
+
+* Numbers have the locale's decimal sign, grouping (``12,34,567`` in Hindi, ``1234`` but ``12.345`` in
+  Spanish) and minus sign, and its own digits where CLDR says it uses them (Persian, Bengali, Marathi...).
+  Up to three decimals are shown, as many as the value has, or exactly ``decimals``; rounding is half to even.
+* Dates use the Gregorian calendar. A time zone (in the ``full`` and ``long`` time styles) is written as the
+  ``tzinfo``'s name; a naive value has none, and that part is left out.
+* The data covers the 413 locales CLDR 47 rates "modern", regional variants included. Another tag falls back
+  to its language (``de-XX`` to ``de``), then to English.
+
+The data is derived from Unicode CLDR, under the Unicode License v3 (the notice is in
+``rational/_locale_data.py``). ``scripts/generate_locale_data.py`` regenerates it from the CLDR JSON packages.
 
 Plurals
 -------

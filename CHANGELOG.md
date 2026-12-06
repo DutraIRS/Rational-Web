@@ -65,6 +65,12 @@ All notable changes to this project are documented here. The format follows
   bounds the page size; `grid_view()` does the same for a sort or page taken from the URL.
 
 ### Added
+- Numbers, percentages, dates and times in the visitor's language: `ctx.format_number`, `format_percent`,
+  `format_date`, `format_time` and `format_datetime`, the same functions in `rational.formatting`, and
+  `{n:number}`, `{n:percent}` and `{d:short}` to `{d:full}` in catalog messages. The data (separators,
+  grouping, native digits, month and day names, the four date and time styles, flexible day periods) comes
+  from Unicode CLDR 47 for its 413 modern locales, generated into the package (about 28 KB compressed); no
+  new dependency.
 - Ordinals: `t("place", ordinal=22)` picks `place.two` ("22nd") by the language's CLDR ordinal rules, for
   the 104 languages CLDR 47 lists; `ordinal_category(locale, n)` gives the category.
 - `State(..., snapshot=False)` keeps a value out of page snapshots (a card number, a one-time code). It
