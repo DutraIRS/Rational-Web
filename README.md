@@ -263,10 +263,8 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [ ] Two-factor sign-in (TOTP), then passkeys
 - [ ] Roles and permissions
       *(built; waiting for review)*
-- [ ] Caching (`@cached`, memory or Redis)
-      *(built; waiting for review)*
-- [ ] Health checks and Prometheus metrics
-      *(built; waiting for review)*
+- [x] Caching (`@cached`, memory or Redis)
+- [x] Health checks and Prometheus metrics
 - [ ] Content collections: Markdown with front matter as pages
 - [ ] Notifications: in-app, email and web push
 - [ ] Translatable framework messages (validation summary, expired page, 404, rate limits)

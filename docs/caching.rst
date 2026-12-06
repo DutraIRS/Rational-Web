@@ -141,8 +141,9 @@ Call ``invalidate`` after the data changes. It uses the same key as a call, so a
 invalidate does not store its result, so a stale one does not outlive the change. A call running on *another*
 worker may still store one; give results a short ``ttl`` if that matters.
 
-``invalidate_all`` does not delete anything: it gives the function a new key generation, which the old results
-are unreachable under and expire from the store by themselves.
+Without a ``store``, ``invalidate_all`` empties the function's cache. With one, it deletes nothing: it gives the
+function a new key generation, which the old results are unreachable under and expire from the store by themselves.
+Every call then reads the generation from the store first, one extra round trip.
 
 Keys in detail
 ~~~~~~~~~~~~~~

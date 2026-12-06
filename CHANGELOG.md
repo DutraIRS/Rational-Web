@@ -62,6 +62,25 @@ All notable changes to this project are documented here. The format follows
   the submitted form.
 - `TestClient(app, address="203.0.113.9")` sends its requests from that IP address, to test what is limited
   per address. `Context.client_address` is the address a request came from.
+- Health checks: every app answers `/_rational/live` (the process is up) and `/_rational/ready` (it can
+  serve: the database, the session store, the bus, the page snapshot store and the rate limiter's store,
+  plus checks you register with `@app.health.check`). Readiness answers 503 when a check fails and while the
+  server stops. Its body only names each check as `ok` or `failed`; the reason goes to the log. Each check has
+  a timeout, the answer is kept for a second, and the routes create no session.
+- Prometheus metrics, with no extra dependency: `Metrics(app, token=...)` serves `/metrics`. It counts HTTP
+  requests and their duration by route template, events by outcome, page views held, open push streams, jobs
+  and rate-limit refusals, and `metrics.counter()`, `gauge()` and `histogram()` add your own. It is off until
+  you create it; protect it with the token, which is compared in constant time. Nothing a visitor sends becomes
+  a label, and each metric stops adding series at `max_series`.
+- `@cached(ttl=...)` keeps the result of an async function or service method, in memory (bounded, least
+  recently used first) or in any key-value store such as Redis, shared by every worker. Results are stored as
+  JSON and read back strictly through the return annotation, never pickled; a stored value that does not fit
+  is ignored. Callers asking for the same missing key wait for one computation, exceptions are not cached, and
+  a store that is down only costs speed. A method must say what its result depends on (`vary=`, `key=` or
+  `shared=True`), so one person's result is not served to another. `invalidate()` and `invalidate_all()` are
+  in `rational.cache`.
+- The `http.request.completed` log record has a `route` field, the route template. `app.logging.observers`
+  is called with every structured record, and the Redis bus, session driver and job store have `ping()`.
 
 ### Changed
 - For custom backends: a session backend needs `discard(session)` and an `on_saved` attribute (`None`, or a
