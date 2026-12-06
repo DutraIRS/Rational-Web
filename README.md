@@ -273,7 +273,6 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [ ] Error boundaries: a part of the page that fails shows a fallback, not an error page
 - [ ] Client components: DOM refs, browser APIs and JavaScript modules from npm
 - [x] More components: radio group, date picker, combobox, data grid, virtual lists, sortable lists
-      *(in progress: radio group, date picker (the native input), combobox and data grid are built)*
 - [ ] Devtools: the component tree, state and patches of a page, in `--dev`
 - [ ] Hot reload that keeps the page's state
 - [x] A PostgreSQL bus (`LISTEN`/`NOTIFY`), so several workers need only the database
@@ -281,9 +280,10 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
       *(written: it runs in CI from the next push)*
 - [x] Page views that cannot pile up: a quota per address, page snapshots deleted once nothing can use
       them, and a bounded amount of memory per page view
-- [ ] Personal pages kept out of shared caches (`private`, no `ETag`), and `no-store` on `@remote` responses
-- [ ] Account-link tokens kept out of the access log; API docs off in production unless asked for
-- [ ] A docstring on every public name
+- [x] Personal pages kept out of shared caches (`private`), and `no-store` on `@remote` responses
+- [x] Account-link tokens and OAuth codes kept out of the access log; the API docs page loads its scripts
+      with integrity hashes
+- [x] A docstring on every public name, checked by ruff
 - [x] Docs: one learning path, every `App` argument and CLI flag, an upgrading page
       *(in progress: how-to guides, a troubleshooting page and a "How it works" page are built)*
 
