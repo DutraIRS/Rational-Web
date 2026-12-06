@@ -87,6 +87,10 @@ Behaviour you may notice:
 * Page snapshots (``page_snapshots=``) are deleted when the visitor signs in or out, and a page nobody has used
   keeps its snapshot for an hour, not a day.
 * Requests refused by ``new_visitor_pages`` no longer create a session.
+* ``@remote`` answers are ``Cache-Control: no-store`` (they had no header). A ``GET`` that a CDN may cache
+  declares it: ``@remote(method="GET", cache_control="public, max-age=60")``.
+* A page without its own ``cache_control`` is ``private, no-cache`` for a visitor who sends a cookie or an
+  ``Authorization`` header, and a page with ``auth=`` is ``private`` whatever it declares.
 
 Version 0.5.1a1
 ---------------

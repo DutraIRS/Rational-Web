@@ -95,6 +95,17 @@ def test_mode_resolution(monkeypatch):
     assert cli.resolve_mode("dev") == "dev"
 
 
+@pytest.fixture(autouse=True)
+def environment_put_back(monkeypatch):
+    """``--dev`` sets RATIONAL_DEV in this process, and the tests after this file would run in debug mode.
+
+    monkeypatch puts back only a variable that existed when it was first touched, so each is set, then removed.
+    """
+    for name in (cli.DEV_ENV, cli.SUPERVISED_ENV, cli.OPTIONS_ENV):
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)
+
+
 @pytest.fixture
 def uvicorn_calls(monkeypatch):
     import uvicorn
@@ -104,8 +115,7 @@ def uvicorn_calls(monkeypatch):
     monkeypatch.delenv("PORT", raising=False)
     monkeypatch.delenv("HOST", raising=False)
     monkeypatch.delenv("RATIONAL_ENV", raising=False)
-    yield calls
-    monkeypatch.delenv("RATIONAL_DEV", raising=False)
+    return calls
 
 
 def test_dev_mode_supervises_an_importable_app(uvicorn_calls, monkeypatch, capsys):
@@ -362,7 +372,7 @@ def test_sigterm_to_the_dev_supervisor_stops_the_app_it_runs(tmp_path):
             return s.connect_ex(("127.0.0.1", port)) == 0
 
     try:
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + 60  # a busy machine takes a while to start two Pythons
         while not serving():
             assert supervisor.poll() is None and time.monotonic() < deadline, "the dev server did not start"
             time.sleep(0.05)
@@ -409,7 +419,7 @@ def test_the_windows_dev_supervisor_lets_the_app_shut_down_its_way(tmp_path):
             return s.connect_ex(("127.0.0.1", port)) == 0
 
     def wait_for(condition, what):
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + 60
         while not condition():
             assert supervisor.poll() is None and time.monotonic() < deadline, what
             time.sleep(0.05)

@@ -33,6 +33,24 @@ _SECURITY_HEADERS = {
 }
 
 
+def from_a_visitor(conn: Request) -> bool:
+    """Whether the request names who sends it (a cookie, an ``Authorization`` header): its answer may be theirs."""
+    return "cookie" in conn.headers or "authorization" in conn.headers
+
+
+def cache_control(declared: str | None, default: str, *, visitor: bool) -> str:
+    """The ``Cache-Control`` of an answer: ``declared`` or ``default``, kept out of shared caches for a visitor.
+
+    For a visitor, a value that does not already say ``private`` or ``no-store`` becomes ``private, no-cache``
+    (``private, no-store`` if ``default`` is ``no-store``): a shared cache that stored one person's answer
+    would otherwise give it to the next, even after asking with ``If-None-Match``.
+    """
+    value = declared or default
+    if not visitor or "private" in value or "no-store" in value:
+        return value
+    return "private, no-store" if default == "no-store" else "private, no-cache"
+
+
 def base_path(request: Request) -> str:
     """The URL prefix the app is served under (ASGI ``root_path``): ``""`` or e.g. ``"/app"``."""
     return str(request.scope.get("root_path", "")).rstrip("/")

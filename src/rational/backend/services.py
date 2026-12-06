@@ -19,7 +19,7 @@ from pydantic import create_model
 
 from .. import access, markers
 from ..errors import RationalError
-from ..http import CSRF_HEADER, csrf_ok, json_error
+from ..http import CSRF_HEADER, cache_control, csrf_ok, from_a_visitor, json_error
 from ..messages import Message
 from ..typehints import annotations_of
 
@@ -68,6 +68,7 @@ class RemoteSpec:
     method: str
     auth: Auth | None
     path: str | None
+    cache_control: str | None = None
 
 
 def remote(
@@ -76,24 +77,31 @@ def remote(
     method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"] = "POST",
     auth: Auth | None = None,
     path: str | None = None,
+    cache_control: str | None = None,
 ) -> Any:
     """Expose a service method as an HTTP endpoint.
 
-    Use ``GET`` only for safe, idempotent reads. ``auth="required"`` rejects anonymous callers with 401.
-    ``auth=role("admin")`` or ``auth=permission("users.delete")`` (see :mod:`rational.access`) also refuses
-    signed-in callers who lack it, with 403, and holds for calls from your own code as well (see
-    :func:`~rational.access.requires`); ``"required"`` guards the endpoint only.
+    Use ``GET`` only for safe, idempotent reads. Answers are ``no-store`` unless a ``GET`` says otherwise with
+    ``cache_control="public, max-age=60"``. A method with ``auth`` always answers ``private``, and so does a
+    method that declares nothing when the caller sends a cookie or an ``Authorization`` header.
+
+    ``auth="required"`` rejects anonymous callers with 401. ``auth=role("admin")`` or
+    ``auth=permission("users.delete")`` (see :mod:`rational.access`) also refuses signed-in callers who lack it,
+    with 403, and holds for calls from your own code as well (see :func:`~rational.access.requires`);
+    ``"required"`` guards the endpoint only.
 
     Raises:
-        ValueError: ``auth`` is a text other than ``"required"``.
+        ValueError: ``auth`` is a text other than ``"required"``, or ``cache_control`` is set on a non-GET.
         TypeError: ``auth`` is a role or permission and the method is not ``async def``.
     """
     access.needs(auth)  # an unknown text such as auth="admin" must not quietly leave the method open
+    if cache_control is not None and method.upper() != "GET":
+        raise ValueError(f"only a GET answer can be cached; @remote(method={method!r}) takes no cache_control")
 
     def decorate(f: F) -> F:
         if auth is not None and any(need.kind != "signed_in" for need in access.needs(auth)):
             f = access.requires(auth)(f)
-        setattr(f, markers.REMOTE, RemoteSpec(method.upper(), auth, path))
+        setattr(f, markers.REMOTE, RemoteSpec(method.upper(), auth, path, cache_control))
         return f
 
     return decorate(fn) if fn is not None else decorate
@@ -209,7 +217,11 @@ def _add_route(app: App, cls: type[Service], name: str, fn: Callable[..., Any], 
                 error_response = json_error(500, "internal", Message("rw.error.internal"), context=ctx)
                 await app.finish(request, error_response, ctx)
                 return error_response
+            visitor = spec.auth is not None or (spec.cache_control is None and from_a_visitor(request))
+            response.headers["Cache-Control"] = cache_control(spec.cache_control, "no-store", visitor=visitor)
             await app.finish(request, response, ctx)
+            if "set-cookie" in response.headers:  # a new session's cookie is never for a shared cache
+                response.headers["Cache-Control"] = cache_control(spec.cache_control, "no-store", visitor=True)
             return result
 
     endpoint.__signature__ = inspect.Signature([*context_params, *arg_params])  # type: ignore[attr-defined]

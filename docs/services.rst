@@ -45,6 +45,9 @@ annotation as the response model, and publishes everything in OpenAPI at ``/api/
 * Raise :class:`~rational.RemoteError` (or ``NotFound``, ``Forbidden``) for a user-facing
   error; any other exception becomes a generic 500 and is logged.
 * ``GET`` is for safe, idempotent reads only.
+* Answers are ``Cache-Control: no-store``. A ``GET`` that may be cached says so:
+  ``@remote(method="GET", cache_control="public, max-age=60")``. A method with ``auth`` is always
+  ``private``, whatever it declares.
 
 From custom browser code on an interactive page, ``rational.call`` sends the session's CSRF token
 for you and throws on an error response (the parsed body is on ``error.response``)::

@@ -220,6 +220,11 @@ All notable changes to this project are documented here. The format follows
 - `on_hover` is an event (it was refused as unknown).
 
 ### Fixed
+- Personal pages and API answers stay out of shared caches. A page with no `cache_control` of its own, sent to
+  someone with a cookie or an `Authorization` header, is `private, no-cache`; it was `no-cache`, so with an
+  `ETag` a shared cache could give one person's page to the next. A page with `auth=` is `private` whatever
+  it declares. `@remote` answers are `no-store` (they had no `Cache-Control`), and a `GET` that may be cached
+  says so with the new `@remote(cache_control=...)`.
 - Account links (`?token=`) and OAuth's one-time `code` no longer appear in the server's access log: the app
   blanks those query values in uvicorn's log lines once it starts, however it is served.
 - `/api/docs` loads Swagger UI from the CDN with integrity hashes, so the browser refuses changed files; the

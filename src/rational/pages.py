@@ -20,7 +20,7 @@ from .component import Page
 from .context import Context
 from .document import render_document
 from .errors import Forbidden, RationalError, Redirect
-from .http import base_path, request_target
+from .http import base_path, cache_control, from_a_visitor, request_target
 from .messages import Message, browser_strings
 from .rendering.html import escape_attr, escape_text, to_html
 from .rendering.nodes import with_base
@@ -248,7 +248,12 @@ class PageRoute:
                 await app.resume.save(runtime, ttl=UNUSED_TTL)  # until its first event or stream
         personal = manifest is not None and bool(manifest.get("page") or manifest.get("csrf"))  # this visitor's
         status = page.status or 200
-        headers = {"Cache-Control": "no-store" if personal else page.cache_control or "no-cache"}
+        # What the page declares stands, except on a page that needs a sign-in; by default, an answer to someone
+        # who sent a cookie or a token is theirs.
+        visitor = runtime.auth is not None or (page.cache_control is None and from_a_visitor(request))
+        headers = {
+            "Cache-Control": "no-store" if personal else cache_control(page.cache_control, "no-cache", visitor=visitor)
+        }
 
         async def send(response: Response) -> Response:
             await app.finish(request, response, ctx)

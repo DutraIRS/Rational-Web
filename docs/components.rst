@@ -45,7 +45,9 @@ The HTTP response is set the same way: ``status`` (``404`` or ``410`` for missin
 content, the page still rendering), ``cache_control`` (``"public, max-age=3600"``; the default is
 ``no-cache``) and ``etag`` (the browser gets ``304 Not Modified`` when its copy matches). A page
 that loads the browser runtime is always ``no-store``, because it carries a page id and CSRF token
-for one visitor, and a response that sets a cookie is never cached for others. A page with only
+for one visitor, and a response that sets a cookie is never cached for others. Without a
+``cache_control`` of its own, a page answered to someone who sent a cookie or an ``Authorization`` header is
+``private, no-cache``, because it may show who they are; so is a page with ``auth=``, whatever it declares. A page with only
 client components can be cached: when it sets ``cache_control`` it leaves the visitor's CSRF
 token out, and the first ``@remote`` call that needs one fetches it from ``/_rational/csrf``. Set them on the class, or in ``mount()`` when they come from the page's
 data, so one class can serve many pages:
