@@ -411,7 +411,8 @@ def test_a_path_with_a_value_in_it_counts_under_its_template():
         )
         == 3
     )
-    assert "/users/123" not in text and "789" not in text
+    labels = re.findall(r'\{(?:[^"}]|"[^"]*")*\}', text)  # not the values: a duration can hold the digits 789
+    assert labels and not any(n in label for label in labels for n in ("123", "456", "789"))
 
 
 def test_nothing_the_visitor_sends_becomes_a_label():
