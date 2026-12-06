@@ -228,6 +228,9 @@ All notable changes to this project are documented here. The format follows
 - `on_hover` is an event (it was refused as unknown).
 
 ### Fixed
+- `touch()` on the in-memory stores (`MemorySessionDriver`, `LRUMemoryStore`) no longer brings back an
+  entry that has expired but was not swept yet, so a session that timed out stays signed out, as with the
+  SQL and Redis drivers.
 - Keyed rows that change order are moved in the browser, not replaced: the fine-grained patch sent one
   replacement per position, so a reordered row lost its state, and the button the visitor was on lost the
   focus. The focus also comes back to an element the update moved.

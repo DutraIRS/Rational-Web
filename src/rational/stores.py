@@ -152,8 +152,12 @@ class MemorySessionDriver:
     async def touch(self, key: str, ttl: int) -> None:
         """Give ``key`` a new expiry ``ttl`` seconds from now, if it exists."""
         entry = self._items.get(key)
-        if entry is not None:
-            self._items[key] = (time.monotonic() + ttl, entry[1])
+        if entry is None:
+            return
+        if entry[0] < time.monotonic():  # expired, not yet swept: gone, as in the SQL and Redis drivers
+            del self._items[key]
+            return
+        self._items[key] = (time.monotonic() + ttl, entry[1])
 
     async def delete(self, key: str) -> None:
         """Remove ``key`` if it exists."""

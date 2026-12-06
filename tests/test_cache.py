@@ -681,6 +681,22 @@ async def test_the_lru_store_is_a_key_value_store():
         LRUMemoryStore(0)
 
 
+@pytest.mark.parametrize("make", [LRUMemoryStore, MemorySessionDriver])
+async def test_touch_does_not_bring_back_an_expired_entry(make, monkeypatch):
+    from rational import stores as stores_module
+
+    now = [1000.0]
+    clock = types.SimpleNamespace(monotonic=lambda: now[0])
+    monkeypatch.setattr(cache_module, "time", clock)
+    monkeypatch.setattr(stores_module, "time", clock)
+    store = make()
+    await store.set("sid", b"session", 60)
+    now[0] += 61  # expired, but nothing has read it since, so it is still held
+    await store.touch("sid", 60)
+    # The SQL and Redis drivers only touch live keys: a session that timed out stays signed out.
+    assert await store.get("sid") is None
+
+
 async def test_a_long_function_name_still_makes_a_short_key():
     @cached(ttl=60)
     async def f(n: int) -> int:
