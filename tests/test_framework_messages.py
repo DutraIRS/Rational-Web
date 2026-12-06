@@ -16,14 +16,18 @@ from rational import (
     App,
     Button,
     Column,
+    Combobox,
+    DataGrid,
     FieldError,
     Form,
+    GridColumn,
     I18n,
     Input,
     Limits,
     Modal,
     ModelForm,
     Page,
+    RadioGroup,
     Socket,
     Suspense,
     Text,
@@ -372,6 +376,82 @@ def test_a_failed_suspense_section_says_so_in_the_visitors_language():
         assert "[pt rw.suspense.failed]" in client.http.get("/", headers=PT).text
 
 
+def grids_app() -> App:
+    app = translated_app()
+    names = [GridColumn("name", "Name")]
+    people = [{"id": 1, "name": "Ada"}, {"id": 2, "name": "Grace"}]
+
+    @app.page("/")
+    class Home(Page):
+        def render(self):
+            return Column(
+                DataGrid(
+                    names, people, total=3, page_size=2, caption="People", on_page=print, on_select=print, selected={1}
+                ),
+                DataGrid(names, [], caption="Nobody"),
+                DataGrid(names, [], caption="Wait", loading=True),
+                DataGrid(names, [], caption="Mine", empty="No people yet"),
+                DataGrid(names, [], total=3, page=5, page_size=2, caption="Far", on_page=print),
+            )
+
+    return app
+
+
+def test_the_data_grids_own_words_follow_the_visitors_language():
+    with TestClient(grids_app()) as client:
+        html = client.http.get("/", headers=PT).text
+        for text in (
+            "[pt rw.grid.rows] 1 2 3 1 2",  # first, last, count (the total, for plural forms), page, pages
+            'aria-label="[pt rw.grid.pages] People"',
+            ">[pt rw.grid.previous]<",
+            ">[pt rw.grid.next]<",
+            'aria-label="[pt rw.grid.select_all]"',
+            'aria-label="[pt rw.grid.select_row] Ada"',
+            "[pt rw.grid.no_rows]",
+            "[pt rw.grid.empty]",
+            "[pt rw.grid.loading]",
+            "[pt rw.grid.no_rows_on_page] 5 2",
+            "No people yet",  # text the page wrote stays as written
+        ):
+            assert text in html, text
+        english = client.http.get("/", headers={"accept": "text/html"}).text
+        for text in (
+            "Rows 1 to 2 of 3, page 1 of 2",
+            'aria-label="People, pages"',
+            ">Previous<",
+            ">Next<",
+            'aria-label="Select all rows on this page"',
+            'aria-label="Select Ada"',
+            "No rows",
+            "Nothing to show",
+            "Loading…",
+            "No rows on page 5 of 2",
+        ):
+            assert text in english, text
+
+
+def test_the_pickers_refuse_in_the_visitors_language():
+    app = translated_app()
+
+    @app.page("/")
+    class Home(Page):
+        def render(self):
+            return Column(
+                RadioGroup("Size", ["S", "M"], on_change=print),
+                Combobox("Tag", ["a"], allow_custom=True, max_length=5, on_change=print),
+            )
+
+    with TestClient(app) as client:
+        client.http.headers["accept-language"] = "pt"
+        page = client.open("/")
+        (group,) = page.dom.find_all("fieldset")
+        page.fire(group.get("data-rw-on-change"), {"value": "XL"}, check=False)
+        assert page.last["error"]["details"] == [{"field": "size", "message": "[pt rw.choice.not_listed]"}]
+        (tag,) = [el for el in page.dom.find_all("input") if el.get("role") == "combobox"]
+        page.fire(tag.get("data-rw-on-change"), {"value": "far too long"}, check=False)
+        assert page.last["error"]["details"] == [{"field": "tag", "message": "[pt rw.text.too_long] 5"}]
+
+
 # -- services and sockets ---------------------------------------------------------------------------------
 
 
@@ -534,7 +614,7 @@ def test_the_docs_list_every_message():
 
 
 def python_strings(path: Path) -> list[tuple[int, str]]:
-    """The string constants of a module, without docstrings."""
+    """The string constants of a module, without docstrings or the names ``__all__`` exports (code, not text)."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
     docstrings = {
         id(node.body[0].value)
@@ -544,10 +624,22 @@ def python_strings(path: Path) -> list[tuple[int, str]]:
         and isinstance(node.body[0], ast.Expr)
         and isinstance(node.body[0].value, ast.Constant)
     }
+    exported = {
+        id(element)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign | ast.AnnAssign)
+        and any(
+            isinstance(t, ast.Name) and t.id == "__all__"
+            for t in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        )
+        and node.value is not None
+        for element in ast.walk(node.value)
+    }
+    skipped = docstrings | exported
     return [
         (node.lineno, node.value)
         for node in ast.walk(tree)
-        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skipped
     ]
 
 

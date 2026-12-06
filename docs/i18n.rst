@@ -190,6 +190,30 @@ These are the keys. A ``{name}`` in the text is a parameter your translation may
      - Dismiss
    * - ``rw.suspense.failed``
      - Could not load this section.
+   * - ``rw.choice.not_listed``
+     - Choose one of the listed options.
+   * - ``rw.text.too_long``
+     - Use at most {count} characters.
+   * - ``rw.grid.loading``
+     - Loading…
+   * - ``rw.grid.empty``
+     - Nothing to show
+   * - ``rw.grid.no_rows``
+     - No rows
+   * - ``rw.grid.no_rows_on_page``
+     - No rows on page {page} of {pages}
+   * - ``rw.grid.rows``
+     - Rows {first} to {last} of {count}, page {page} of {pages}
+   * - ``rw.grid.pages``
+     - {caption}, pages
+   * - ``rw.grid.previous``
+     - Previous
+   * - ``rw.grid.next``
+     - Next
+   * - ``rw.grid.select_row``
+     - Select {row}
+   * - ``rw.grid.select_all``
+     - Select all rows on this page
    * - ``rw.browser.bad_response``
      - Unexpected response
    * - ``rw.browser.offline``
@@ -219,9 +243,11 @@ What is translated, and where
   summary of a form that failed validation) are translated. So are the errors of ``@remote`` services,
   WebSocket classes and the notices of an expired or changed page.
 * **Components.** ``Modal``'s close button, ``Toast``'s dismiss button, ``ModelForm``'s default submit label, the
-  failed state of ``Suspense`` and the hidden label of ``HumanCheck`` are translated when the component is built
-  while a page renders, which is where components are normally built. One built outside a render
-  (in a module-level constant, say) is English.
+  failed state of ``Suspense``, the hidden label of ``HumanCheck``, and ``DataGrid``'s summary, page buttons,
+  selection labels and default empty text are translated when the component is built while a page renders,
+  which is where components are normally built. One built outside a render (in a module-level constant, say)
+  is English. ``RadioGroup`` and ``Combobox`` refuse an option that is not in their list, and ``Combobox`` a
+  search that is too long, with a translated message under the field.
 * **The browser runtime.** The runtime writes text into the page in two places: the lines under a
   ``FileInput``, and what a screen reader announces during a drag made with the keyboard. When it refuses a
   file before sending it, it uses ``rw.upload.too_large`` and ``rw.upload.type_not_accepted``, which the

@@ -11,6 +11,7 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
 from .._tracking import dom_id
+from ..messages import Message
 from ..rendering.builder import EventValue, h
 from ..rendering.nodes import Node
 from ..styling.style import Style, merge
@@ -167,7 +168,7 @@ def RadioGroup(
 
 def _one_of_options(handler: EventValue, name: str, choices: list[tuple[str, str]]) -> EventValue:
     allowed = {value for value, _ in choices}
-    return each_handler(handler, lambda fn: one_of(fn, name, allowed, "Choose one of the listed options."))
+    return each_handler(handler, lambda fn: one_of(fn, name, allowed, Message("rw.choice.not_listed")))
 
 
 def DatePicker(
@@ -378,7 +379,7 @@ def Combobox(
 
 def _too_long(limit: int) -> Callable[[str], str | None]:
     def check(text: str) -> str | None:
-        return f"Use at most {limit} characters." if len(text) > limit else None
+        return Message("rw.text.too_long", count=limit) if len(text) > limit else None
 
     return check
 

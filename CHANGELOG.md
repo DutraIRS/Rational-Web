@@ -127,10 +127,14 @@ All notable changes to this project are documented here. The format follows
   events too, with their payload as a dictionary.
 - `RadioGroup`, `DatePicker` (the browser's date input, with typed `min`/`max`) and `Combobox` (a static list
   filtered in the browser, or options loaded as the visitor types with `on_search`), each labelled and
-  following its WAI-ARIA pattern, with `bind=`, `help=` and `error=` like `Input`.
+  following its WAI-ARIA pattern, with `bind=`, `help=` and `error=` like `Input`. Their refusals (an option
+  that is not listed, a text that is too long) are messages of the catalog (`rw.choice.not_listed`,
+  `rw.text.too_long`), in the visitor's language.
 - `DataGrid`, with `GridColumn`, `GridView` and `grid_view()`: a table of one server-loaded page with sortable
   columns (`aria-sort`), paging, row selection and a loading state; `GridView.order_by()` feeds
-  `Repository.page()`. A control outside a `<form>` shows server-side field errors in its own wrapper.
+  `Repository.page()`. A control outside a `<form>` shows server-side field errors in its own wrapper. The
+  words the grid writes itself (the summary of the rows shown, Previous and Next, the selection labels,
+  "Loading…" and "Nothing to show") are messages of the catalog (`rw.grid.*`), in the visitor's language.
 - File uploads: `FileInput(label, on_upload=..., accept=..., max_size=..., multiple=...)` uploads each file as
   soon as it is chosen, and the handler receives an `UploadedFile` (name, checked type, size, storage key and a
   download link). Each file gets a line under the input with a progress bar, which ends with a check mark or

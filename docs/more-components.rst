@@ -3,7 +3,9 @@ More components
 
 Radio group, date picker, combobox and data grid. Each is labelled, takes ``help=``, ``error=``,
 ``style=`` and ``**attrs`` like ``Input``, and is styled by every theme in light and dark. Values the
-component did not offer are refused on the server with a field error, and the handler does not run.
+component did not offer are refused on the server with a field error, and the handler does not run. The
+words the components write themselves follow the visitor's language once your catalog translates them
+(the ``rw.choice.*``, ``rw.text.*`` and ``rw.grid.*`` keys in :doc:`i18n`).
 
 RadioGroup
 ----------
@@ -49,3 +51,7 @@ a URL safe (only declared sortable columns, a bounded page size), and ``GridView
    paged = await notes.page(page=view.page, size=view.page_size, order_by=view.order_by(Note))
    DataGrid(COLUMNS, paged.items, caption="Notes", total=paged.total, page=view.page,
             page_size=view.page_size, sort=view.sort_text, on_sort=self.sort_by, on_page=self.go_to)
+
+The grid writes a few words itself: the summary of the rows shown ("Rows 1 to 10 of 47, page 1 of 5"), the
+Previous and Next buttons, the labels of the selection boxes, "Loading…", and "Nothing to show" for an
+empty table unless you pass ``empty=``.

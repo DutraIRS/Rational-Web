@@ -13,6 +13,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from ..messages import render_text
 from ..rendering.builder import h
 from ..rendering.nodes import Node
 from ..styling.style import Style, merge
@@ -223,7 +224,7 @@ def _body_row(
             h(
                 "td",
                 _checkbox(
-                    f"Select {_row_label(row, columns, key)}",
+                    render_text("rw.grid.select_row", row=_row_label(row, columns, key)),
                     key in chosen,
                     toggling(on_select, lambda on: (chosen | {key}) if on else (chosen - {key})),
                 ),
@@ -240,7 +241,7 @@ def _body_row(
 def _select_all(page_keys: set[Any], selection: tuple[set[Any], Callable[[set[Any]], Any]]) -> Node:
     chosen, on_select = selection
     box = _checkbox(
-        "Select all rows on this page",
+        render_text("rw.grid.select_all"),
         bool(page_keys) and page_keys <= chosen,
         toggling(on_select, lambda on: (chosen | page_keys) if on else (chosen - page_keys)),
     )
@@ -249,11 +250,14 @@ def _select_all(page_keys: set[Any], selection: tuple[set[Any], Callable[[set[An
 
 def _summary(view: GridView, count: int, total: int, pages: int, loading: bool) -> str:
     if loading:
-        return "Loading…"
-    if total == 0 or count == 0:
-        return "No rows" if total == 0 else f"No rows on page {view.page} of {pages}"
+        return render_text("rw.grid.loading")
+    if total == 0:
+        return render_text("rw.grid.no_rows")
+    if count == 0:
+        return render_text("rw.grid.no_rows_on_page", page=view.page, pages=pages)
     first = view.offset + 1
-    return f"Rows {first} to {first + count - 1} of {total}, page {view.page} of {pages}"
+    last = first + count - 1
+    return render_text("rw.grid.rows", first=first, last=last, count=total, page=view.page, pages=pages)
 
 
 def _pager_button(label: str, target: int | None, on_page: Callable[[int], Any] | None) -> Node:
@@ -272,8 +276,8 @@ def _pager(
     buttons = (
         h(
             "div",
-            _pager_button("Previous", previous, on_page),
-            _pager_button("Next", following, on_page),
+            _pager_button(render_text("rw.grid.previous"), previous, on_page),
+            _pager_button(render_text("rw.grid.next"), following, on_page),
             style=PAGER_BUTTONS,
         )
         if pages > 1
@@ -289,7 +293,7 @@ def _pager(
             style=Style(font_size="sm", color="muted"),
         ),
         buttons,
-        aria_label=f"{caption}, pages",
+        aria_label=render_text("rw.grid.pages", caption=caption),
         style=PAGER,
     )
 
@@ -309,7 +313,7 @@ def DataGrid(
     selected: Collection[Any] = (),
     on_select: Callable[[set[Any]], Any] | None = None,
     loading: bool = False,
-    empty: Any = "Nothing to show",
+    empty: Any = None,
     max_page_size: int = MAX_PAGE_SIZE,
     style: Style | None = None,
     key: str | int | None = None,
@@ -339,6 +343,9 @@ def DataGrid(
     The grid does not trust ``sort``, ``page`` or ``rows``: a ``sort`` that is not a declared sortable column is
     ignored, and more rows than ``page_size`` (at most ``max_page_size``) are refused. Get both from
     ``grid_view``. ``loading=True`` marks the table busy (``aria-busy``), dims the rows and announces it.
+    ``empty`` is what an empty table shows (default: "Nothing to show"). The grid's own words (that one, the
+    summary, Previous and Next, the selection labels) are in the visitor's language when the app translates
+    the ``rw.grid.*`` messages.
 
     Raises:
         ValueError: ``columns`` is empty, ``rows`` has more than one page of rows or repeats a row key,
@@ -362,7 +369,9 @@ def DataGrid(
         head_cells.insert(0, _select_all(set(keys), selection))
     body = [_body_row(row, rk, columns, selection) for row, rk in zip(rows, keys, strict=True)]
     if not body:
-        message = "Loading…" if loading else empty
+        message = (
+            render_text("rw.grid.loading") if loading else render_text("rw.grid.empty") if empty is None else empty
+        )
         body = [
             h(
                 "tr",
