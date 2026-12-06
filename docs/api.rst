@@ -113,7 +113,6 @@ Services and data
 
 .. automodule:: rational.backend.migrations
    :members: init, revision, upgrade, downgrade, current, history, MigrationError
-   :undoc-members:
 
 Sessions
 --------

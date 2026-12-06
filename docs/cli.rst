@@ -180,5 +180,5 @@ Migrations with Alembic, on the database of your app. ``pip install "rational[mi
    The folder to import the app from, as for ``rational``.
 
 The app must have a database (``App(database=...)``). The ``Database`` should be given your base's metadata
-(``Database(url, metadata=Base.metadata)``), or ``--autogenerate`` refuses to run. The "Migrations" section of
-:doc:`services` has the whole workflow.
+(``Database(url, metadata=Base.metadata)``), or ``--autogenerate`` refuses to run. :ref:`migrations` in the
+services guide has the whole workflow.

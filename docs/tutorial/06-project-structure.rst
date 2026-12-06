@@ -89,7 +89,7 @@ entries, you change its tables with migrations. ``Database(..., metadata=Base.me
 ``init`` creates a ``migrations/`` folder. ``revision --autogenerate`` writes a file in
 ``migrations/versions/`` that holds the difference between the models and the database; read it before you
 apply it. ``upgrade`` applies it. After you add a column to ``EntryRow``, run ``revision`` and ``upgrade``
-again. :doc:`../cli` lists the other actions, and "Migrations" in :doc:`../services` goes further.
+again. :doc:`../cli` lists the other actions, and :ref:`migrations` goes further.
 
 Most of the examples in the repository follow this layout; see :doc:`../examples/index`. (``hello`` is a single
 file, on purpose.)

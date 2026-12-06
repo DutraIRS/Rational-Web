@@ -49,7 +49,7 @@ Pages are registered with ``@app.page(path)``, not with an argument. These argum
 
 ``view_transitions`` (default ``False``)
    Animates changes between pages with the browser's view transitions, on full loads (in browsers that support
-   them) and with ``client_nav``. See :doc:`running`.
+   them) and with ``client_nav``. See :ref:`view-transitions`.
 
 ``api_only`` (default ``False``)
    Serves ``@remote`` services and nothing else: no pages, no runtime script, no event or stream endpoints.

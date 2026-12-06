@@ -211,6 +211,21 @@ to a normal load. Two caveats:
 The old page's server-side view and background tasks stop when its stream closes and the page
 expires. Static export ignores ``client_nav``.
 
+.. _view-transitions:
+
+View transitions
+~~~~~~~~~~~~~~~~
+
+``App(view_transitions=True)`` animates the change from one page to the next with the browser's view
+transitions: by default, the old page fades into the new one. It works on two paths:
+
+* With ``client_nav``, the swap runs inside ``document.startViewTransition()``, in browsers that have it.
+* On full page loads, the theme adds ``@view-transition { navigation: auto; }``, which browsers that support
+  cross-document transitions follow. Others load the page as usual.
+
+Give an element a ``view-transition-name`` (``Style(raw={"view-transition-name": "hero"})``) on both pages to
+animate it from its old place to its new one.
+
 .. _static-export:
 
 Static export

@@ -11,7 +11,7 @@ The table
 Plain SQLAlchemy 2.0: a declarative base and a mapped class. ``App(database=...)`` creates the
 async engine, and ``create_tables`` runs at startup. That is a convenience for development: in
 production you change tables with migrations, which ``rational db`` runs for you (see the next chapter
-and "Migrations" in :doc:`../services`).
+and :ref:`migrations`).
 
 .. literalinclude:: steps/step5.py
    :pyobject: EntryRow

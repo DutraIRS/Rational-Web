@@ -113,6 +113,8 @@ and hands out sessions.
 in production (below). Prefer explicit loading (``selectinload``) to avoid N+1 queries and lazy
 loads outside a session.
 
+.. _migrations:
+
 Migrations
 ----------
 

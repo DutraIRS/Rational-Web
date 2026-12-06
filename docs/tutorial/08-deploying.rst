@@ -25,10 +25,14 @@ A container image:
 
    FROM python:3.13-slim
    WORKDIR /srv
-   COPY . .
    RUN pip install --no-cache-dir "rational[db]" asyncpg
+   COPY . .
    ENV RATIONAL_ENV=production
    CMD ["python", "app.py", "--prod"]
+
+Installing the packages before copying the code lets Docker reuse them when only the code changes. A project
+made by ``rational new`` lists them in ``requirements.txt``; "Containers" in :doc:`../running` shows that
+version.
 
 .. important::
 
