@@ -219,6 +219,9 @@ Internationalization
 .. automodule:: rational.messages
    :members: Message, localize, pydantic_message
 
+.. automodule:: rational.content
+   :members: Collection, Entry, Heading, ContentError, slugify
+
 .. automodule:: rational.formatting
    :members: format_number, format_percent, format_date, format_time, format_datetime, locale_data
 

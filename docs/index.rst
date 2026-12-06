@@ -93,6 +93,7 @@ Side doors, for when the path does not fit you:
    running
    health-and-metrics
    caching
+   content
    uploads
    serverless
    concurrency

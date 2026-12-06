@@ -263,7 +263,7 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [x] Roles and permissions
 - [x] Caching (`@cached`, memory or Redis)
 - [x] Health checks and Prometheus metrics
-- [ ] Content collections: Markdown with front matter as pages
+- [x] Content collections: Markdown with front matter as pages
 - [ ] Notifications: in-app, email and web push
 - [x] Translatable framework messages (validation summary, expired page, 404, rate limits)
 - [x] Plurals and ordinals by each language's rules (CLDR), and number and date formatting

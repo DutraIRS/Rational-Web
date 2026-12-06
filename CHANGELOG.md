@@ -65,6 +65,11 @@ All notable changes to this project are documented here. The format follows
   bounds the page size; `grid_view()` does the same for a sort or page taken from the URL.
 
 ### Added
+- Content collections: `Collection("content/blog", schema=Post)` reads a folder of Markdown files with YAML
+  front matter into typed entries (slug from the path, front matter checked by a Pydantic model, drafts left
+  out, heading anchors for a table of contents) to render in pages, and `paths()` exports them statically.
+  HTML in the files is shown as text unless `allow_html=True`. The `content` extra installs markdown-it-py
+  and PyYAML.
 - `ErrorBoundary`: a part of the page whose components fail to render shows a fallback (or a translated
   message, with the exception in debug mode) while the rest of the page renders and keeps working, on the
   first render and on later ones. `fallback(error, retry)` can offer a "Try again"; `on_error` reports the
