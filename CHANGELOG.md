@@ -65,6 +65,16 @@ All notable changes to this project are documented here. The format follows
   bounds the page size; `grid_view()` does the same for a sort or page taken from the URL.
 
 ### Added
+- Client components reach the browser. `canvas = Ref()` with `h("canvas", ref=self.canvas)` gives the
+  element as `self.canvas.current` (`None` on the server); `browser` is the page's global scope
+  (`browser.localStorage`, `browser.navigator.clipboard`...), and `new(browser.Date)` builds a JavaScript
+  object. `npm("canvas-confetti@1.9.3")` (exact versions only, from esm.sh or `cdn=`) and
+  `js_module("/static/x.js")` declare modules that `await mod.load()` imports in the browser; the CDN's
+  origin is added to the page's Content-Security-Policy. Code on these JavaScript values is compiled as
+  written, keywords becoming an options object; a parameter annotated `JSValue` takes one from a callback.
+  An element with a ref keeps what code adds to it when the component re-renders: its added attributes,
+  and its children when `render()` gives it none. On the server, `browser`, `load()` and `new()` raise
+  `BrowserOnlyError`.
 - Notifications: `Notifier(app).send(user_id, title, body, url=..., email=...)` keeps a notification for the
   in-app list (`recent`, `unread`, `mark_read`; in memory or `SQLNotificationStore`), updates the user's open
   pages at once, on every worker with a bus (`NotificationBell` shows the live unread count), emails it, and

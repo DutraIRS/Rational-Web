@@ -106,6 +106,23 @@ Client components
 
 .. autoexception:: rational.client.ClientCompileError
 
+.. autoclass:: rational.client.Ref
+   :members: current
+
+.. autodata:: rational.client.browser
+   :annotation:
+
+.. autofunction:: rational.client.npm
+
+.. autofunction:: rational.client.js_module
+
+.. autofunction:: rational.client.new
+
+.. autodata:: rational.client.JSValue
+   :annotation:
+
+.. autoexception:: rational.client.BrowserOnlyError
+
 Services and data
 -----------------
 

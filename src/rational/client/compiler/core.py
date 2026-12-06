@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from ...rendering.nodes import Node, RawHTML, TextNode
 from ...styling.style import Style
+from ..browser import Foreign
 from ..templates import TraceFrame, string_js
 from .base import ClientCompileError, js_name, number
 from .source import definition, namespace_of
@@ -63,6 +64,8 @@ class FunctionCore:
         self.scopes: list[set[str]] = []  # names bound by lambdas and comprehensions being compiled
         self.loops: list[set[str]] = []  # names bound by the for loops around the current statement
         self.async_ok = [self.is_async]  # False inside lambdas and comprehensions (JS arrow functions)
+        self.foreign_names: set[str] = set()  # variables holding JavaScript values (see ForeignCode)
+        self.foreign_scopes: list[set[str]] = []  # the same, for each of self.scopes
 
     # -- errors ----------------------------------------------------------------------------------
 
@@ -136,6 +139,8 @@ class FunctionCore:
         for n in ast.walk(node):
             if isinstance(n, ast.Name) and (self.is_local(n.id) or (self.method and n.id == "self")):
                 return False
+            if isinstance(n, ast.Name) and isinstance(self.namespace.get(n.id), Foreign):
+                return False  # browser, a JavaScript module: only in the browser
             if isinstance(n, (ast.Await, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
                 return False
             if isinstance(n, ast.NamedExpr):
@@ -235,6 +240,18 @@ class FunctionCore:
 
         def call(self, node: ast.Call) -> str:
             """Compile a call (implemented by ``Calls``)."""
+            ...
+
+        def is_foreign(self, node: ast.expr) -> bool:
+            """True if ``node`` is a JavaScript value (implemented by ``ForeignCode``)."""
+            ...
+
+        def foreign_js(self, node: ast.expr) -> str:
+            """Compile a JavaScript value's expression (implemented by ``ForeignCode``)."""
+            ...
+
+        def foreign_target(self, target: ast.Attribute | ast.Subscript) -> str:
+            """An attribute or item of a JavaScript value, as an assignment target (implemented by ``ForeignCode``)."""
             ...
 
         def template(self, node: ast.Call, fn: Callable[..., Any]) -> str:

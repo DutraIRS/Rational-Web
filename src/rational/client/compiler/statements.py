@@ -123,6 +123,8 @@ class Statements(FunctionCore):
             self.emit(f"{js_name(target.id)} = {value};")
         elif isinstance(target, ast.Attribute) and self.is_self(target.value):
             self.emit(f"{self.state_ref(target)} = {value};")
+        elif isinstance(target, (ast.Attribute, ast.Subscript)) and self.is_foreign(target.value):
+            self.emit(f"{self.foreign_target(target)} = {value};")
         elif isinstance(target, ast.Subscript):
             if isinstance(target.slice, ast.Slice):
                 raise self.error(target, "slice assignment is not supported in client code")
@@ -158,6 +160,10 @@ class Statements(FunctionCore):
         elif isinstance(target, ast.Attribute) and self.is_self(target.value):
             ref = self.state_ref(target)
             self.emit(f"{ref} = {op(ref, value)};")
+        elif isinstance(target, ast.Attribute) and self.is_foreign(target.value):
+            obj = self.temp("v")
+            self.emit(f"{obj} = {self.foreign_js(target.value)};")
+            self.emit(f"{obj}.{target.attr} = {op(f'{obj}.{target.attr}', value)};")
         elif isinstance(target, ast.Subscript) and not isinstance(target.slice, ast.Slice):
             obj, key = self.temp("v"), self.temp("v")
             self.emit(f"{obj} = {self.expr(target.value)}; {key} = {self.expr(target.slice)};")

@@ -67,11 +67,11 @@ Python 3.14.7, Windows 11, Intel Core (Tiger Lake), single process.
      - Raw
      - gzip
    * - ``runtime.js`` (interactive pages only)
-     - 57.5 KiB
-     - 17.1 KiB
+     - 62.6 KiB
+     - 18.6 KiB
    * - ``islands.js`` (pages with client components only)
-     - 35.9 KiB
-     - 10.8 KiB
+     - 37.3 KiB
+     - 11.2 KiB
    * - Theme CSS (immutable, cached)
      - 6.0 KiB
      - 1.8 KiB
@@ -90,7 +90,7 @@ Reading the numbers
 * An interaction costs about a millisecond of server time or less; network latency dominates.
 * Cost grows with the number of elements, ≈23 µs per element including styling. Very
   large pages (thousands of rows) should paginate or virtualize, as in any SSR framework.
-* The browser downloads about 17 KiB of JavaScript, once, and only for interactive pages
+* The browser downloads about 19 KiB of JavaScript, once, and only for interactive pages
   (about 11 KiB more on pages with client components).
 
 Is it "blazingly fast"? It is Python, so no — not in the sense of Rust or Go servers. It

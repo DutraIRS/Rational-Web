@@ -42,6 +42,10 @@ class ClientModules:
         """The module served as ``/_rational/c/<name>``."""
         return self._by_file.get(name)
 
+    def origins(self) -> list[str]:
+        """The other sites that compiled client code loads JavaScript modules from (``npm()``...)."""
+        return sorted({origin for module in self._by_class.values() for origin in module.origins})
+
     def all(self) -> tuple[ClientModule, ...]:
         """Every module compiled so far (for static export)."""
         return tuple(self._by_class.values())

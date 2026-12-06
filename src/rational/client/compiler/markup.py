@@ -59,6 +59,8 @@ class Markup(FunctionCore):
     def argument(self, node: ast.expr, frame: TraceFrame, choices: dict[int, tuple[str, list[Any]]]) -> Any:
         """A template argument: a Python value when it is constant, otherwise a hole evaluated now."""
         label = ast.unparse(node)
+        if isinstance(node, ast.Attribute) and self.is_self(node.value) and node.attr in self.module.refs:
+            return self.module.refs[node.attr]  # ref=self.canvas
         if self.is_static(node):
             return self.evaluate(node)
         if (

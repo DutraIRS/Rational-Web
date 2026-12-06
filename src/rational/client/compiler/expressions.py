@@ -8,6 +8,7 @@ from collections.abc import Callable
 
 from .base import js_name
 from .core import FunctionCore
+from .foreign import FOREIGN_KINDS
 from .tables import ORDER, SERVER_ONLY
 
 
@@ -32,6 +33,8 @@ class Expressions(FunctionCore):
 
         Raises ``ClientCompileError`` for a kind client code does not support.
         """
+        if isinstance(node, FOREIGN_KINDS) and self.is_foreign(node):
+            return self.foreign_js(node)
         kind = EXPRESSION_KINDS.get(type(node))
         if kind is None:
             raise self.error(node, f"{type(node).__name__} expressions are not supported in client code")
@@ -65,7 +68,11 @@ class Expressions(FunctionCore):
         base = self.expr(node.value)  # reports a problem with the object itself first (self.context...)
         if node.attr in ("message", "args"):
             return f"{base}.{node.attr}"
-        raise self.error(node, f'.{node.attr}: use item["{node.attr}"] for dictionaries in client code')
+        raise self.error(
+            node,
+            f'.{node.attr}: use item["{node.attr}"] for dictionaries in client code '
+            "(or annotate the parameter `: JSValue` if it holds a JavaScript object)",
+        )
 
     def binary(self, node: ast.BinOp) -> str:
         """A binary operator, as a call of a runtime helper or as the native JavaScript operator."""
@@ -150,6 +157,8 @@ class Expressions(FunctionCore):
         if name in module.methods:
             fn = module.method(name)
             return f"((...a) => {fn}($c, ...a))"
+        if name in module.refs:
+            raise self.error(node, f"self.{name} is a Ref: its element is self.{name}.current")
         if name in SERVER_ONLY:
             raise self.error(node, f"self.{name} is only available on the server, not in client code")
         raise self.error(node, f"{module.cls.__name__} has no prop, state or method named {name}")
@@ -229,13 +238,16 @@ class Expressions(FunctionCore):
         try:
             for gen in generators:
                 lines.append(f"for (let {self.binding(gen.target)} of $rt.iter({self.expr(gen.iter)})) {{")
-                self.scopes.append({t.id for t in ast.walk(gen.target) if isinstance(t, ast.Name)})
+                names = {t.id for t in ast.walk(gen.target) if isinstance(t, ast.Name)}
+                self.foreign_scopes.append(names if self.is_foreign(gen.iter) else set())
+                self.scopes.append(names)
                 opened += 1
                 lines.extend(f"if (!{self.condition(test)}) continue;" for test in gen.ifs)
             lines.append(body())
         finally:
             for _ in range(opened):
                 self.scopes.pop()
+                self.foreign_scopes.pop()
             self.async_ok.pop()
             temps = self.temps.pop()
         decl = f"let {', '.join(temps)}; " if temps else ""
@@ -255,12 +267,14 @@ class Expressions(FunctionCore):
             js_name(p) + ("" if d is None else f" = {self.expr(d)}") for p, d in zip(params, defaults, strict=True)
         ]
         self.scopes.append(set(params))
+        self.foreign_scopes.append(set())
         self.temps.append([])
         self.async_ok.append(False)
         try:
             body = self.expr(node.body)
         finally:
             self.scopes.pop()
+            self.foreign_scopes.pop()
             self.async_ok.pop()
             temps = self.temps.pop()
         if temps:

@@ -57,7 +57,7 @@ Rational Web keeps the whole application in Python **without pretending the brow
 there**:
 
 - **Server-rendered first.** Every page is real HTML before any script runs. Static pages ship
-  zero JavaScript (unless you turn on client-side navigation). Interactive pages load a 17 KiB
+  zero JavaScript (unless you turn on client-side navigation). Interactive pages load a 19 KiB
   (gzipped) runtime that wires events and morphs updated HTML into place, preserving focus and typing.
 - **Explicit boundaries.** Event handlers run on the server, unless you write a
   `ClientComponent`: then the same Python is compiled to JavaScript and runs in the browser, with
@@ -160,8 +160,8 @@ an equivalent *pre-built* HTML string. Measured on Python 3.14.7, Windows 11, In
 
 | On the wire | gzip |
 |---|---:|
-| `runtime.js` (interactive pages only, cached) | 8.8 KiB |
-| `islands.js` (pages with client components only, cached) | 10.5 KiB |
+| `runtime.js` (interactive pages only, cached) | 18.6 KiB |
+| `islands.js` (pages with client components only, cached) | 11.2 KiB |
 | Theme CSS (immutable, cached) | 1.6 KiB |
 | A click's response | 0.1 KiB |
 
@@ -272,7 +272,7 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [ ] Desktop builds
 - [x] More events: pointer, hover, focus, key up, scroll, touch, drag and drop
 - [x] Error boundaries: a part of the page that fails shows a fallback, not an error page
-- [ ] Client components: DOM refs, browser APIs and JavaScript modules from npm
+- [x] Client components: DOM refs, browser APIs and JavaScript modules from npm
 - [x] More components: radio group, date picker, combobox, data grid, virtual lists, sortable lists
 - [ ] Devtools: the component tree, state and patches of a page, in `--dev`
 - [ ] Hot reload that keeps the page's state

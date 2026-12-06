@@ -29,8 +29,9 @@ def h(
     """Build an element.
 
     ``on_<event>=`` accepts a server handler, a ``js.*`` client operation or a
-    list mixing both. ``drag="id"`` lets the user drag the element (see ``on_dragstart``). Every other
-    keyword is an HTML attribute (see ``attr_name``).
+    list mixing both. ``drag="id"`` lets the user drag the element (see ``on_dragstart``). ``ref=``
+    takes a client component's ``Ref``, to reach the element from its code. Every other keyword is an
+    HTML attribute (see ``attr_name``).
     """
     attrs: list[tuple[str, AttrValue]] = []
     events: list[tuple[str, Callable[..., Any]]] = []
@@ -48,6 +49,9 @@ def h(
         if py_name == "drag":
             attrs.extend(drag_attrs(value, "tabindex" in kwargs))
             continue
+        if py_name == "ref":
+            attrs.append(("data-rw-ref", ref_name(value)))
+            continue
         attrs.append((attr_name(py_name), value))
     return Node(
         tag,
@@ -58,6 +62,17 @@ def h(
         events=tuple(events),
         client=tuple(client),
     )
+
+
+def ref_name(ref: Any) -> str:
+    """The name ``ref=`` marks the element with (``data-rw-ref``).
+
+    Raises ``TypeError`` unless ``ref`` is a client component's ``Ref``.
+    """
+    name = getattr(ref, "rw_ref_name", None)
+    if not isinstance(name, str):
+        raise TypeError(f"ref= takes a Ref() of a client component (ref=self.canvas), not {ref!r}")
+    return name
 
 
 def drag_attrs(item: AttrValue, has_tabindex: bool) -> list[tuple[str, AttrValue]]:

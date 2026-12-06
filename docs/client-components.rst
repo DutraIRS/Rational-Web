@@ -130,6 +130,89 @@ JavaScript has one number type, so a few things cannot match exactly. They are d
 * Dictionary keys are strings, as in JSON.
 * ``isinstance(x, float)`` is false for whole numbers.
 
+Reaching the browser
+--------------------
+
+Sometimes the browser itself is the point: drawing on a canvas, reading ``localStorage``, copying to
+the clipboard, a chart or map library from npm. Three things in :mod:`rational.client` reach it.
+
+**Elements, through a Ref.** Declare ``Ref()`` on the class, give it to an element with ``ref=``, and
+``self.<name>.current`` is that element in the browser:
+
+.. code-block:: python
+
+   from rational import ClientComponent, State, h
+   from rational.client import Ref
+
+
+   class Sparkline(ClientComponent):
+       points: list = []
+       canvas = Ref()
+
+       def hydrated(self):
+           ctx = self.canvas.current.getContext("2d")
+           ctx.strokeStyle = "teal"
+           ctx.beginPath()
+           for x, y in enumerate(self.points):
+               ctx.lineTo(x * 4, 40 - y)
+           ctx.stroke()
+
+       def render(self):
+           return h("canvas", ref=self.canvas, width=200, height=40)
+
+``current`` is ``None`` on the server, and while no element has the ref; so it belongs in
+``hydrated()``, event handlers and the methods they call. A component finds its own elements only, not
+those of a client component inside it. What code changes on the element stays when the component
+re-renders: an attribute it adds is kept (those ``render()`` sets are ``render()``'s), and an element
+with no children in ``render()`` keeps the ones code put inside, so a library can fill it.
+
+**The page's JavaScript, through browser.** ``browser`` is the page's global scope (``globalThis``)::
+
+   from rational.client import browser, new
+
+   browser.localStorage.setItem("theme", "dark")
+   await browser.navigator.clipboard.writeText(self.link)
+   browser.document.title = f"({self.unread}) Inbox"
+   started = new(browser.Date)                     # new Date()
+
+**Modules, from npm or your app.** Declare them at module level and load them where they are used:
+
+.. code-block:: python
+
+   from rational.client import js_module, npm
+
+   confetti = npm("canvas-confetti@1.9.3")           # from https://esm.sh/, pinned to that version
+   charts = js_module("/static/charts.js")           # a module file of your app
+
+
+   class Celebrate(ClientComponent):
+       async def party(self):
+           lib = await confetti.load()
+           lib.default(particleCount=150, spread=70)  # keywords become one options object
+
+       def render(self):
+           return Button("Celebrate", on_click=self.party)
+
+``load()`` gives the module's exports (``lib.default`` is its default export) and loads it once per
+page, the first time it is needed. ``npm()`` needs an exact version, so visitors run the code you
+tested; ``npm(spec, cdn="https://cdn.jsdelivr.net/npm/")`` picks another CDN. The CDN's origin is added
+to the page's Content-Security-Policy (``App(csp=True)``) when the component is compiled.
+
+JavaScript values
+~~~~~~~~~~~~~~~~~
+
+What comes from ``browser``, an element, a module or ``new()`` is a JavaScript value, and so is a
+variable it is assigned to, a loop variable over it, and a parameter annotated
+``JSValue`` (``def resized(self, entries: JSValue)``, for a callback a library calls). Attributes,
+items and calls on a JavaScript value are compiled as written, with JavaScript's meaning:
+``text.length``, not ``len(text)``. Wrap a value in ``str()``, ``int()``, ``float()``, ``bool()`` or
+``list()`` to get Python's again: ``name = str(browser.localStorage.getItem("name") or "")``. Python
+values passed to JavaScript arrive as you would expect: lists as arrays, dicts as objects, methods and
+lambdas as functions.
+
+On the server, where none of this exists, using ``browser``, ``load()`` or ``new()`` raises
+:class:`~rational.client.BrowserOnlyError`, which names where it belongs.
+
 What stays on the server
 ------------------------
 
@@ -144,6 +227,8 @@ The browser builds elements with DOM methods, never by parsing strings: text is 
 attribute names and event wiring are fixed at compile time; a URL attribute built from data
 (``href=f"/items/{id}"``) is checked in the browser, and ``javascript:`` URLs are refused.
 ``unsafe_html()`` accepts constant markup only. Calls to services carry the session's CSRF token.
+Code from ``browser``, ``npm()`` and ``js_module()`` runs with the page's full power, as any script
+you add does: load modules you trust, at exact versions.
 
 Deploying
 ---------

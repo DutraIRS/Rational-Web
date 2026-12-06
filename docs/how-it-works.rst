@@ -136,7 +136,7 @@ Glossary
       so nothing reloads.
 
    runtime
-      ``runtime.js``, the small script (about 17 KiB gzipped) that pages with events load. It sends
+      ``runtime.js``, the small script (about 19 KiB gzipped) that pages with events load. It sends
       events, applies patches, opens the :term:`push stream` and handles client-side navigation.
       Static pages do not load it.
 

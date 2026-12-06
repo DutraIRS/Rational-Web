@@ -850,6 +850,9 @@
       if (document.activeElement !== from && from.value !== to.value) from.value = to.value;
       return;
     }
+    // An element a client component reaches through a Ref, with no children in render(): what its code
+    // (or a library it handed the element to) puts inside is the code's.
+    if (to.hasAttribute("data-rw-ref") && !to.hasChildNodes()) return;
     morphChildren(from, to);
     syncFormState(from, to);
   }
@@ -862,13 +865,19 @@
 
   function syncAttributes(from, to) {
     const focused = document.activeElement === from;
+    // An element reached through a Ref keeps the attributes its code added: only those render() set are
+    // removed when render() stops setting them (all of them, the first time: no code has run yet).
+    const ref = to.hasAttribute("data-rw-ref");
+    const managed = ref ? from.__rwAttrs : undefined;
     for (const { name } of Array.from(from.attributes)) {
-      if (!to.hasAttribute(name) && !(focused && name === "value")) from.removeAttribute(name);
+      if (to.hasAttribute(name) || (focused && name === "value") || (managed && !managed.has(name))) continue;
+      from.removeAttribute(name);
     }
     for (const { name, value } of Array.from(to.attributes)) {
       if (focused && name === "value") continue;
       if (from.getAttribute(name) !== value) from.setAttribute(name, value);
     }
+    if (ref) from.__rwAttrs = new Set(Array.from(to.attributes, (a) => a.name));
   }
 
   function syncFormState(from, to) {

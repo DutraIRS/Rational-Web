@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, cast
 from ...component import Component
 from ...state import MISSING, State, computed, json_plain
 from ...styling.style import Style
+from ..browser import Ref
 from ..templates import has_placeholder
 from .base import ClientCompileError, ClientModule, module_key
 from .function import FunctionCompiler
@@ -49,6 +50,13 @@ class ModuleCompiler:
             for name, value in vars(klass).items()
             if isinstance(value, computed)
         }
+        self.refs = {
+            name: value
+            for klass in reversed(cls.__mro__)
+            for name, value in vars(klass).items()
+            if isinstance(value, Ref)
+        }
+        self.origins: set[str] = set()  # other sites the compiled code loads JavaScript modules from
         self.computed_names: dict[str, str] = {}
         self.functions: dict[str, str] = {}  # js name -> source, in first-use order
         self.method_names: dict[str, str] = {}
@@ -168,4 +176,12 @@ class ModuleCompiler:
         if has_placeholder(js) or "\\ue000" in js or "\\ue001" in js:  # raw, or escaped by json.dumps
             raise ClientCompileError(f"{self.cls.__name__}: a value only known in the browser was mangled")
         digest = hashlib.sha256(js.encode()).hexdigest()[:12]
-        return ClientModule(self.key, js, tuple(self.styles.values()), digest, mount_error, tuple(self.children))
+        return ClientModule(
+            self.key,
+            js,
+            tuple(self.styles.values()),
+            digest,
+            mount_error,
+            tuple(self.children),
+            tuple(sorted(self.origins)),
+        )

@@ -7,12 +7,13 @@ import ast
 from .base import js_name
 from .calls import Calls
 from .expressions import Expressions
+from .foreign import ForeignCode
 from .markup import Markup
 from .source import bound_names, loop_targets
 from .statements import Statements
 
 
-class FunctionCompiler(Statements, Expressions, Calls, Markup):
+class FunctionCompiler(Statements, Expressions, Calls, Markup, ForeignCode):
     """Compiles one method or helper function to a JavaScript function declaration."""
 
     def compile(self) -> str:
@@ -40,6 +41,7 @@ class FunctionCompiler(Statements, Expressions, Calls, Markup):
             )
         if self.loop_names & self.params:
             raise self.error(self.node, "a for-loop variable cannot reuse a parameter's name")
+        self.foreign_names = self.find_foreign_locals()
         js_params = ["$c"]
         for name, default in zip(params, defaults, strict=True):
             js_params.append(js_name(name) + ("" if default is None else f" = {self.constant(default)}"))

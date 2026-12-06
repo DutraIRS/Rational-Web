@@ -23,6 +23,7 @@ class ClientModule:
     digest: str
     mount_error: str | None = None  # why mount() cannot run in the browser, if it cannot
     children: tuple[type, ...] = ()  # client components this one creates in the browser (their scripts are needed)
+    origins: tuple[str, ...] = ()  # other sites its code loads JavaScript modules from (for the page's CSP)
 
     @property
     def path(self) -> str:

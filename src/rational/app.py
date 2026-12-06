@@ -626,7 +626,9 @@ class App:
             return
         sources = {
             **self.csp_sources,
-            "script-src": _with_origins(self.csp_sources.get("script-src", ()), self.scripts),
+            "script-src": _with_origins(
+                [*self.csp_sources.get("script-src", ()), *self.client.origins()], self.scripts
+            ),
             "style-src": _with_origins(self.csp_sources.get("style-src", ()), self.stylesheets),
         }
         response.headers["Content-Security-Policy"] = content_security_policy(

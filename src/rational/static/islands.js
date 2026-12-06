@@ -22,7 +22,12 @@
 
   // ---- types, truthiness, equality ------------------------------------------------------------------
   const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-  const isDict = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
+  // A dict is a plain object (JSON data, a dict display); an element or another JavaScript object is not.
+  const isDict = (x) => {
+    if (x === null || typeof x !== "object" || Array.isArray(x)) return false;
+    const proto = Object.getPrototypeOf(x);
+    return proto === Object.prototype || proto === null;
+  };
   const isNum = (x) => typeof x === "number" || typeof x === "boolean";
 
   function typeName(x) {
@@ -32,7 +37,8 @@
     if (typeof x === "string") return "str";
     if (Array.isArray(x)) return "list";
     if (typeof x === "function") return "function";
-    return "dict";
+    if (isDict(x)) return "dict";
+    return (x.constructor && x.constructor.name) || "object";  // an element, a Map... from browser code
   }
 
   function truthy(x) {
@@ -155,6 +161,7 @@
     if (Array.isArray(x)) return "[" + x.map(repr).join(", ") + "]";
     if (isDict(x)) return "{" + Object.keys(x).map((k) => `${reprStr(k)}: ${repr(x[k])}`).join(", ") + "}";
     if (typeof x === "function") return "<function>";
+    if (x !== null && typeof x === "object" && !(x instanceof Error)) return `<${typeName(x)} object>`;
     return str(x);
   }
 
@@ -278,6 +285,7 @@
     if (Array.isArray(x)) return x;
     if (typeof x === "string") return Array.from(x);
     if (isDict(x)) return Object.keys(x);
+    if (x !== null && x !== undefined && typeof x[Symbol.iterator] === "function") return Array.from(x);  // NodeList, Map...
     throw error("TypeError", `'${typeName(x)}' object is not iterable`);
   }
   const list = (x) => (x === undefined ? [] : Array.from(iter(x)));
@@ -648,6 +656,7 @@
       if (value === null || value === undefined || value === false) continue;
       el.setAttribute(name, value === true ? "" : typeof value === "string" ? value : str(value));
     }
+    if (el.hasAttribute("data-rw-ref")) el.__rwAttrs = new Set(Array.from(el.attributes, (x) => x.name));  // see syncAttributes
     if (v.island) el.__rwInit = v.island;
     if (v.keep) el.__rwKeep = true;
     build(v.c, el, v.t === "foreignObject" ? null : space);
@@ -821,6 +830,11 @@
     navigate: (target) => { R._go(target); return null; },
     touch: (c) => { schedule(c); return null; },
     runjs: (c, ops) => { R._runOps(ops, c.el); return null; },
+    // self.<name>.current: the element marked ref=self.<name> in this island (not in an island inside it).
+    ref: (c, name) => {
+      for (const el of c.el.querySelectorAll(`[data-rw-ref="${name}"]`)) if (el.closest("rw-island") === c.el) return el;
+      return null;
+    },
   };
 
   R.island = (key, factory) => {
