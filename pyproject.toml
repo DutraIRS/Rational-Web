@@ -72,7 +72,7 @@ dev = [
 ]
 browser = ["playwright>=1.44"]
 telemetry = ["opentelemetry-api>=1.25"]
-docs = ["rational[db,testing]", "sphinx>=7", "furo>=2024.1", "sphinx-autobuild>=2024.2"]
+docs = ["rational[db,testing,migrations]", "sphinx>=7", "furo>=2024.1", "sphinx-autobuild>=2024.2"]
 
 [tool.hatch.version]
 source = "vcs"  # the version is the git tag: tagging v1.2.3 releases 1.2.3

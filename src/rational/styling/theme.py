@@ -138,6 +138,9 @@ BASE_CSS = (
     "button,input,select,textarea{font:inherit;color:inherit}"
     "a{color:var(--rw-color-primary)}"
     ":focus-visible{outline:2px solid var(--rw-color-focus);outline-offset:2px}"
+    # WebKit does not count date and time fields as text fields, so their keyboard focus is not :focus-visible
+    "input:is([type=date],[type=time],[type=datetime-local],[type=month],[type=week]):focus"
+    "{outline:2px solid var(--rw-color-focus);outline-offset:2px}"
     "[hidden]{display:none!important}"
     "rw-island,rw-slot{display:contents}"
     "[aria-invalid=true]{border-color:var(--rw-color-danger)!important}"
