@@ -55,13 +55,26 @@ jobs:
     env:
       RATIONAL_TEST_POSTGRES: postgresql+asyncpg://postgres:postgres@localhost:5432/postgres
       RATIONAL_TEST_REDIS: redis://localhost:6379/0
+      RATIONAL_TEST_S3: http://localhost:9000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.13"
+      - name: Start MinIO, for S3Storage
+        # A step, not a service: a service cannot be given `server /data`. MinIO stopped publishing its own image
+        # in October 2025; Chainguard builds a free one from the source.
+        run: |
+          docker run -d --name minio -p 9000:9000 --tmpfs /data:rw,mode=1777 \
+            -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
+            cgr.dev/chainguard/minio:latest server /data
+          for _ in $(seq 1 60); do curl -sf http://localhost:9000/minio/health/live && exit 0; sleep 1; done
+          docker logs minio
+          exit 1
       - run: python -m pip install -e ".[dev]" asyncpg
-      - run: python -m pytest tests/test_session_drivers.py tests/test_jobs.py tests/test_bus.py tests/test_postgres_bus.py
+      - run: >-
+          python -m pytest tests/test_session_drivers.py tests/test_jobs.py tests/test_bus.py tests/test_postgres_bus.py
+          tests/test_s3.py
 
   workers:
     # Three worker processes of one app on real Redis and PostgreSQL: a push, a session, a rate limit and

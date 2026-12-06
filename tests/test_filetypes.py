@@ -1,8 +1,15 @@
 """File types, names and local storage: what an upload may claim, and what is kept of it."""
 
+import mimetypes
+import re
+from pathlib import Path
+
 import pytest
 
 from rational.filetypes import (
+    _ALIASES,
+    _MISREPORTED,
+    ACTIVE_TYPES,
     TypeRules,
     UnsupportedTypeError,
     check_type,
@@ -148,3 +155,69 @@ def test_a_download_name_cannot_break_out_of_its_header():
     assert "\r" not in header and "\n" not in header
     assert header.count('"') == 2
     assert "filename*=UTF-8''" in header and "%C3%A9" in header and "%E4%B8%AD" in header
+
+
+def test_the_browser_runtime_checks_types_by_the_same_tables():
+    """The runtime refuses a file before it is sent by these tables: they must not drift from the server's."""
+    source = (Path(__file__).resolve().parent.parent / "src/rational/static/runtime.js").read_text(encoding="utf-8")
+    active = re.search(r"const ACTIVE_TYPES = \[([^\]]*)\]", source)
+    aliases = re.search(r"const TYPE_ALIASES = \{([^}]*)\}", source)
+    misreported = re.search(r"const MISREPORTED = \{(.*?)\};", source, re.DOTALL)
+    assert active and aliases and misreported
+    assert set(re.findall(r'"([^"]+)"', active.group(1))) == ACTIVE_TYPES
+    assert dict(re.findall(r'"([^"]+)": "([^"]+)"', aliases.group(1))) == _ALIASES
+    pairs = re.findall(r'"([^"]+)": \[([^\]]*)\]', misreported.group(1))
+    assert {k: tuple(re.findall(r'"([^"]+)"', v)) for k, v in pairs} == _MISREPORTED
+
+
+# -- the same rules on every system ------------------------------------------------------------------
+
+
+@pytest.fixture
+def windows_registry(monkeypatch):
+    """What ``mimetypes`` reads from the Windows registry when Excel is installed: .csv as an Excel file."""
+    db = mimetypes.MimeTypes()
+    db.add_type("application/vnd.ms-excel", ".csv")
+    db.add_type("application/x-zip-compressed", ".zip")
+    monkeypatch.setattr(mimetypes, "_db", db)
+
+
+def test_an_extension_has_the_same_type_whatever_the_system_says(windows_registry):
+    assert TypeRules.parse([".csv", ".zip"]).patterns == ("text/csv", "application/zip")
+
+
+def test_common_extensions_are_known_on_every_python_version():
+    rules = TypeRules.parse([".md", ".docx", ".xlsx", ".flac", ".7z", ".epub", ".yaml", ".m4a", ".wav", ".ico"])
+    assert rules.patterns == (
+        "text/markdown",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "audio/flac",
+        "application/x-7z-compressed",
+        "application/epub+zip",
+        "application/yaml",
+        "audio/mp4",
+        "audio/wav",
+        "image/vnd.microsoft.icon",
+    )
+
+
+CSV = b"name,email\nAda,ada@example.com\n"
+XLS = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 32  # the old Excel format: binary
+
+
+@pytest.mark.parametrize("declared", ["text/csv", "application/vnd.ms-excel", "text/plain", "application/csv"])
+def test_a_csv_is_a_csv_whatever_the_visitors_system_calls_it(declared):
+    """Windows browsers take the type from the registry, where Excel claims .csv; some systems say text/plain."""
+    assert check_type(declared, CSV, TypeRules.parse(".csv")) == "text/csv"
+
+
+def test_an_excel_file_is_not_taken_for_a_csv():
+    with pytest.raises(UnsupportedTypeError):
+        check_type("application/vnd.ms-excel", XLS, TypeRules.parse(".csv"))
+    assert check_type("application/vnd.ms-excel", XLS, TypeRules.parse([".csv", ".xls"])) == "application/vnd.ms-excel"
+
+
+@pytest.mark.parametrize("declared", ["application/zip", "application/x-zip-compressed"])
+def test_a_zip_is_a_zip_on_every_browser(declared):
+    assert check_type(declared, ZIP, TypeRules.parse(".zip")) == "application/zip"

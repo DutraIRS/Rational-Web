@@ -208,11 +208,14 @@ What is translated, and where
   failed state of ``Suspense`` and the hidden label of ``HumanCheck`` are translated when the component is built
   while a page renders, which is where components are normally built. One built outside a render
   (in a module-level constant, say) is English.
-* **The browser runtime.** The runtime never writes text into the page itself. The two sentences it
-  produces travel in ``rw-manifest`` as ``msg`` when your catalog translates ``rw.browser.bad_response`` or
-  ``rw.browser.offline``: the first is the ``message`` of the ``rw:error`` event for a reply that was not
-  JSON, and the second is the ``message`` of the ``rw:offline`` event, which fires when a request could not
-  reach the server. Show them from your own listeners if you want visitors to see them.
+* **The browser runtime.** The runtime writes text into the page in one place: the lines under a
+  ``FileInput``. When it refuses a file before sending it, it uses ``rw.upload.too_large`` and
+  ``rw.upload.type_not_accepted``, which the server renders into the input in the visitor's language.
+  The two sentences it produces itself travel in ``rw-manifest`` as ``msg`` when your catalog translates
+  ``rw.browser.bad_response`` or ``rw.browser.offline``: the first is the ``message`` of the ``rw:error``
+  event for a reply that was not JSON, and the second is the ``message`` of the ``rw:offline`` event, which
+  fires when a request could not reach the server (an upload's line shows it too). Show them from your own
+  listeners if you want visitors to see them.
 
 What stays English
 ~~~~~~~~~~~~~~~~~~

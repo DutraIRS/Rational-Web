@@ -1,4 +1,4 @@
-"""The how-to guides run as printed: every file under ``docs/howto/code`` works as the page says."""
+"""The guides run as printed: every file under ``docs/howto/code`` works as its page says."""
 
 import importlib.util
 import re
@@ -32,6 +32,14 @@ def signin(monkeypatch):
     monkeypatch.setenv("RATIONAL_SECRET_KEY", "a-secret-for-the-sign-in-guide-0123456789")
     module = load("signin")
     module.mailer.backend = Memory()
+    return module
+
+
+@pytest.fixture
+def uploads(monkeypatch, tmp_path):
+    monkeypatch.setenv("RATIONAL_SECRET_KEY", "a-secret-for-the-uploads-guide-0123456789")
+    module = load("uploads")
+    module.storage.directory = tmp_path / "uploads"
     return module
 
 
@@ -247,3 +255,37 @@ def test_the_proxy_files_keep_what_the_guide_explains():
     app = compose["services"]["app"]
     assert app["environment"]["FORWARDED_ALLOW_IPS"] == "*" and "ports" not in app  # only nginx reaches it
     assert compose["services"]["nginx"]["ports"] == ["80:80"]
+
+
+# -- uploads ----------------------------------------------------------------------------------------------
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
+PDF = b"%PDF-1.7\n" + b"x" * 200
+
+
+def test_uploads_keep_a_photo_and_documents(uploads):
+    with TestClient(uploads.app) as client:
+        view = client.open("/")
+        assert "No photo yet" in view.text
+        view.upload("Profile photo", "me.png", PNG, "image/png")
+        [image] = view.dom.find_all("img")
+        photo = client.http.get(image.get("src"))
+        assert photo.status_code == 200 and photo.content == PNG
+        view.upload("Documents", "cv.pdf", PDF, "application/pdf")
+        view.upload("Documents", "people.csv", b"name\n" + b"Ada\n" * 30, "application/vnd.ms-excel")  # Windows
+        links = view.dom.find_all("a")
+        assert [link.text for link in links] == ["cv.pdf", "people.csv"]
+        assert all(client.http.get(link.get("href")).status_code == 200 for link in links)
+
+
+def test_uploads_refuse_what_the_page_says_they_refuse(uploads):
+    with TestClient(uploads.app) as client:
+        view = client.open("/")
+        empty = view.upload("Documents", "empty.pdf", b"%PDF-1.7\n", "application/pdf", check=False)
+        assert empty["error"]["details"] == [{"field": "documents", "message": "This file looks empty"}]
+        gif = view.upload("Profile photo", "me.gif", b"GIF89a" + b"\x00" * 50, "image/gif", check=False)
+        assert gif["error"]["code"] == "unsupported_type"
+        big = view.upload("Profile photo", "big.png", PNG + b"\x00" * 2_000_000, "image/png", check=False)
+        assert big["error"]["code"] == "too_large"
+        folder = uploads.storage.directory
+        assert not folder.exists() or not any(folder.iterdir())  # nothing refused is kept

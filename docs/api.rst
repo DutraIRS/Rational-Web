@@ -41,7 +41,7 @@ Primitives
    :members: Stack, Row, Column, Grid, Card, Container, Spacer, Divider
 
 .. automodule:: rational.components.forms
-   :members: Form, Input, Textarea, Select, Checkbox
+   :members: Form, Input, Textarea, Select, Checkbox, FileInput
 
 .. automodule:: rational.components.pickers
    :members: RadioGroup, DatePicker, Combobox
@@ -111,6 +111,18 @@ Sessions
 .. automodule:: rational.stores
    :members: PersistentSessionStore, RedisSessionDriver, SQLSessionDriver, MemorySessionDriver, KeyValueStore,
       claim_once
+
+Files
+-----
+
+.. automodule:: rational.storage
+   :members: Storage, LocalStorage, UploadedFile
+
+.. automodule:: rational.s3
+   :members: S3Storage, StorageError
+
+.. automodule:: rational.filetypes
+   :members: TypeRules, UploadRule, check_type, extension_type, sniff, clean_name, UnsupportedTypeError
 
 Bus
 ---

@@ -8,6 +8,7 @@ as a path.
 
 from __future__ import annotations
 
+import functools
 import json
 import mimetypes
 import re
@@ -74,10 +75,90 @@ _ALSO = {
 _ALIASES = {
     "image/jpg": "image/jpeg",
     "image/pjpeg": "image/jpeg",
+    "image/x-icon": "image/vnd.microsoft.icon",
     "audio/x-wav": "audio/wav",
     "audio/wave": "audio/wav",
+    "audio/vnd.wave": "audio/wav",
     "audio/mp3": "audio/mpeg",
+    "audio/x-flac": "audio/flac",
+    "audio/x-m4a": "audio/mp4",
     "application/x-gzip": "application/gzip",
+    "application/x-zip-compressed": "application/zip",
+    "application/x-zip": "application/zip",
+    "application/x-rar-compressed": "application/vnd.rar",
+    "application/csv": "text/csv",
+    "application/x-csv": "text/csv",
+    "text/x-csv": "text/csv",
+    "text/comma-separated-values": "text/csv",
+    "text/x-markdown": "text/markdown",
+    "text/xml": "application/xml",
+    "text/rtf": "application/rtf",
+    "application/javascript": "text/javascript",
+    "application/x-yaml": "application/yaml",
+    "text/yaml": "application/yaml",
+}
+
+# Types that browsers declare for files of another type. A Windows browser takes a file's type from the
+# registry, where Excel claims .csv; some systems call any text file text/plain. An input that accepts the
+# type on the left takes a file declared as one on the right, as the type on the left: its bytes must then
+# be text, so an Excel file is still not a CSV.
+_MISREPORTED = {
+    "text/csv": ("application/vnd.ms-excel", "text/plain"),
+    "text/tab-separated-values": ("text/plain",),
+    "text/markdown": ("text/plain",),
+}
+
+# The type of each common extension in an ``accept`` list, the same on every system and Python version:
+# ``mimetypes`` reads the Windows registry (where Excel claims .csv) and its own table changes between
+# versions. Other extensions come from Python's own table, never from the system's.
+_EXTENSION_TYPES = {
+    ".txt": "text/plain",
+    ".csv": "text/csv",
+    ".tsv": "text/tab-separated-values",
+    ".md": "text/markdown",
+    ".json": "application/json",
+    ".xml": "application/xml",
+    ".yaml": "application/yaml",
+    ".yml": "application/yaml",
+    ".pdf": "application/pdf",
+    ".rtf": "application/rtf",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".avif": "image/avif",
+    ".heic": "image/heic",
+    ".heif": "image/heif",
+    ".svg": "image/svg+xml",
+    ".ico": "image/vnd.microsoft.icon",
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".wav": "audio/wav",
+    ".flac": "audio/flac",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/opus",
+    ".mp4": "video/mp4",
+    ".webm": "video/webm",
+    ".mov": "video/quicktime",
+    ".zip": "application/zip",
+    ".gz": "application/gzip",
+    ".tar": "application/x-tar",
+    ".7z": "application/x-7z-compressed",
+    ".rar": "application/vnd.rar",
+    ".epub": "application/epub+zip",
+    ".doc": "application/msword",
+    ".xls": "application/vnd.ms-excel",
+    ".ppt": "application/vnd.ms-powerpoint",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".odt": "application/vnd.oasis.opendocument.text",
+    ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+    ".odp": "application/vnd.oasis.opendocument.presentation",
+    ".html": "text/html",
+    ".htm": "text/html",
+    ".js": "text/javascript",
 }
 
 _PREFIXES: tuple[tuple[bytes, str], ...] = (
@@ -113,6 +194,19 @@ _SNIFFABLE = (
 
 class UnsupportedTypeError(ValueError):
     """The file's type is not one the input accepts, or the file is not what it says it is."""
+
+
+@functools.cache
+def _python_types() -> mimetypes.MimeTypes:
+    """Python's own table of types, without what the system adds (the Windows registry, ``/etc/mime.types``)."""
+    return mimetypes.MimeTypes()
+
+
+def extension_type(extension: str) -> str | None:
+    """The type of files named ``*<extension>`` (``".csv"``), the same on every system; ``None`` if unknown."""
+    ext = extension.lower()
+    found = _EXTENSION_TYPES.get(ext) or _python_types().guess_type("x" + ext, strict=False)[0]
+    return None if found is None else _ALIASES.get(found, found)
 
 
 def sniff(head: bytes) -> str | None:
@@ -163,8 +257,8 @@ def _honest(declared: str, sniffed: str) -> bool:
 class TypeRules:
     """Which types an input accepts: the entries of an HTML ``accept`` attribute that name a type.
 
-    ``"image/png"`` is one type, ``"image/*"`` is every image type except SVG, ``".pdf"`` is whatever
-    type that extension has. No entries: any type.
+    ``"image/png"`` is one type, ``"image/*"`` is every image type except SVG, ``".pdf"`` is the type of
+    that extension (the same on every system: :func:`extension_type`). No entries: any type.
     """
 
     patterns: tuple[str, ...] = ()
@@ -181,7 +275,7 @@ class TypeRules:
         for raw in entries:
             entry = raw.strip().lower()
             if entry.startswith("."):
-                guessed = mimetypes.guess_type("x" + entry, strict=False)[0]
+                guessed = extension_type(entry)
                 if guessed is None:
                     raise ValueError(f"accept: no known type for the extension {raw!r}; list its type instead")
                 entry = guessed
@@ -195,13 +289,21 @@ class TypeRules:
         """True if any type is accepted."""
         return not self.patterns
 
-    def allows(self, content_type: str) -> bool:
-        """Whether ``content_type`` (a bare type) is accepted. Wildcards never take in HTML or SVG."""
+    def accepts(self, content_type: str) -> str | None:
+        """The type that a file declared as ``content_type`` (a bare type) is accepted as, or ``None``.
+
+        That is ``content_type`` itself, or the type that browsers misreport as it (a CSV that a Windows
+        browser called an Excel file). Wildcards never take in HTML or SVG.
+        """
         if self.open or content_type in self.patterns:
-            return True
-        if content_type in ACTIVE_TYPES:
-            return False
-        return f"{content_type.split('/', 1)[0]}/*" in self.patterns
+            return content_type
+        if content_type not in ACTIVE_TYPES and f"{content_type.split('/', 1)[0]}/*" in self.patterns:
+            return content_type
+        return next((p for p in self.patterns if content_type in _MISREPORTED.get(p, ())), None)
+
+    def allows(self, content_type: str) -> bool:
+        """Whether a file declared as ``content_type`` (a bare type) is accepted, as itself or another type."""
+        return self.accepts(content_type) is not None
 
 
 @dataclass(frozen=True)
@@ -234,7 +336,9 @@ def check_type(declared: str | None, head: bytes, rules: TypeRules) -> str:
     that type does; text types must hold no NUL bytes; and whatever the declared type, a file that starts
     like HTML or SVG is that, and is accepted only where HTML or SVG is. A file declared as
     ``application/octet-stream`` (what browsers send for extensions they do not know) takes the type of its
-    bytes, or is accepted only if the rules are open or name that generic type.
+    bytes, or is accepted only if the rules are open or name that generic type. A file declared as a type
+    that browsers misreport it as (an Excel file, for a CSV on Windows) is checked and kept as the type the
+    rules accept it as.
 
     Raises:
         UnsupportedTypeError: the type is not accepted, or the bytes show another type.
@@ -242,12 +346,13 @@ def check_type(declared: str | None, head: bytes, rules: TypeRules) -> str:
     kind = normalize_type(declared)
     shown = sniff(head)
     generic = kind == GENERIC
-    if not generic and not rules.allows(kind):
-        raise UnsupportedTypeError(Message("rw.upload.type_not_accepted", type=kind))
-    if shown is not None and not generic and not _honest(kind, shown):
-        raise UnsupportedTypeError(Message("rw.upload.content_mismatch"))
-    if shown is None and not generic and kind in _SNIFFABLE:
-        raise UnsupportedTypeError(Message("rw.upload.content_mismatch"))
+    if not generic:
+        accepted = rules.accepts(kind)
+        if accepted is None:
+            raise UnsupportedTypeError(Message("rw.upload.type_not_accepted", type=kind))
+        if (shown is not None and not _honest(kind, shown)) or (shown is None and kind in _SNIFFABLE):
+            raise UnsupportedTypeError(Message("rw.upload.content_mismatch"))
+        kind = accepted
     if shown is None and _TEXTUAL.match(kind) and b"\x00" in head:
         raise UnsupportedTypeError(Message("rw.upload.content_mismatch"))
     effective = shown if generic and shown is not None else kind

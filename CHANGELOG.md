@@ -127,6 +127,25 @@ All notable changes to this project are documented here. The format follows
 - `DataGrid`, with `GridColumn`, `GridView` and `grid_view()`: a table of one server-loaded page with sortable
   columns (`aria-sort`), paging, row selection and a loading state; `GridView.order_by()` feeds
   `Repository.page()`. A control outside a `<form>` shows server-side field errors in its own wrapper.
+- File uploads: `FileInput(label, on_upload=..., accept=..., max_size=..., multiple=...)` uploads each file as
+  soon as it is chosen, and the handler receives an `UploadedFile` (name, checked type, size, storage key and a
+  download link). Each file gets a line under the input with a progress bar, which ends with a check mark or
+  with the reason it was refused, and `rw:upload` events report the same steps. Files go through the page's
+  event queue, one at a time, so a click during an upload waits for it. The browser refuses a file that is too
+  large or of a type the input does not take before sending it, in the visitor's language. The server checks
+  again: the CSRF token, the page view's own file input, the rate limits before the body is read, the size as
+  the body arrives, and the declared type against the file's first bytes (HTML and SVG are refused unless the
+  input names them). A refused file, or one whose handler raises, is deleted again.
+- Storage for uploads: `App(storage=LocalStorage("folder"))` serves files at `/_rational/files/` through signed
+  links that expire, with `nosniff`, and as downloads except for a short list of image, audio, video and text
+  types. `S3Storage` stores them in AWS S3, MinIO, Cloudflare R2 or Backblaze B2, with Signature Version 4 over
+  `httpx` and no AWS SDK (`pip install "rational[s3]"`); large files go up in parts. `Limits` gains
+  `max_upload_bytes` (10 MiB), `upload_rate` (30 files a minute per IP address) and `upload_quota` (500 MiB an
+  hour per IP address). `PageView.upload()` sends a file in tests. CI runs the S3 tests against MinIO.
+- An extension in `accept` means the same type on every server and Python version (`mimetypes` reads the
+  Windows registry, where Excel claims `.csv`), and a CSV that a Windows browser calls an Excel file is taken
+  as a CSV when its bytes are text.
+- Docs: a "File uploads" page.
 - Docs: a "How it works" page with a diagram and a glossary; a troubleshooting page for HTTP 410, 409, 403 and
   429 and `ClientCompileError`; how-to guides for sign-in from start to end, routing, running behind nginx and
   Docker Compose (server-sent events and WebSockets included), and running several workers, with their code

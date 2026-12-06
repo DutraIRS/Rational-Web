@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 
 import pytest
 
-from rational import App, Button, Column, FieldError, FileInput, Form, Limits, Page, State, Text
+from rational import App, Button, Column, FieldError, FileInput, Form, I18n, Limits, Page, State, Text
 from rational.bots import limit
 from rational.storage import FILES_PATH, LocalStorage, UploadedFile
 from rational.testing import EventFailedError, TestClient
@@ -99,6 +99,29 @@ def test_a_file_input_renders_its_rule_a_label_and_a_place_for_progress(site):
     assert field.get("aria-describedby") and site.view.manifest["upload"] == "/_rational/upload"
     progress = site.view.dom.find_all("ul", data_rw_upload_list="")
     assert progress and progress[0].get("id") == field.get("id") + "-files" and "data-rw-ignore" in progress[0].attrs
+    # What the browser says when it refuses a file itself; it fills in the size and the type.
+    assert progress[0].get("data-rw-too-large") == "The file is too large (at most {size})"
+    assert progress[0].get("data-rw-wrong-type") == "Files of type {type} are not accepted"
+    assert site.view.dom.find_all("div", data_rw_field="")  # a handler's FieldError shows in the input's wrapper
+
+
+def test_the_browsers_own_refusals_are_rendered_in_the_visitors_language(tmp_path):
+    app = App(
+        storage=LocalStorage(tmp_path),
+        secret_key="k" * 40,
+        i18n=I18n({"en": {}, "pt": {"rw.upload.type_not_accepted": "Arquivos do tipo {type} não são aceitos"}}),
+    )
+
+    @app.page("/")
+    class Home(Page):
+        def render(self):
+            return FileInput("Foto", accept="image/*", on_upload=lambda file: None)
+
+    with TestClient(app) as client:
+        client.http.headers["accept-language"] = "pt-BR"
+        [progress] = client.open("/").dom.find_all("ul", data_rw_upload_list="")
+        assert progress.get("data-rw-wrong-type") == "Arquivos do tipo {type} não são aceitos"
+        assert progress.get("data-rw-too-large") == "The file is too large (at most {size})"  # not translated
 
 
 def test_the_handler_receives_each_file_stored_and_the_page_updates(site):
@@ -416,8 +439,10 @@ def test_a_body_that_lies_about_its_length_pays_for_what_it_sent(tmp_path):
     site = Site(tmp_path, upload_quota=500, upload_rate=None)
     status, _, _ = raw(site, chunks=[PNG + b"x" * 300], headers={"content-length": "10"})
     assert status == 200  # stored, but charged 408 bytes
-    refused = site.post()
-    assert refused.status_code == 429, refused.text
+    # The next upload, from the same address, goes past the quota (408 + 108 > 500). Both go through raw():
+    # the test client of older Starlette versions sends no client address, which counts as another one.
+    status, body, _ = raw(site, chunks=[PNG], headers={"content-length": str(len(PNG))})
+    assert status == 429, body
 
 
 def test_the_handlers_own_limit_applies_to_uploads_and_is_counted_once(tmp_path):

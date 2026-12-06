@@ -20,7 +20,7 @@ Events
 ------
 
 ``on_click=self.like`` passes a method. It runs **on the server**: the browser only knows an
-opaque handler id, never your method's name. Rational adds a ~9 KiB (gzipped) script to pages that
+opaque handler id, never your method's name. Rational adds a ~17 KiB (gzipped) script to pages that
 have handlers and wires everything up for you.
 
 Forms and validation

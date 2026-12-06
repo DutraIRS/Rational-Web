@@ -376,16 +376,10 @@
     if (!quiet) document.documentElement.setAttribute("data-rw-busy", "");
     if (el && item.name !== "input" && !quiet) el.setAttribute("aria-busy", "true");
     try {
-      const res = await fetch(M.endpoint, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "X-RW-CSRF": M.csrf },
-        body: JSON.stringify({ v: PROTOCOL, page: M.page, rev, handler: item.handler, payload: item.payload }),
-      });
+      const res = await send(item);
       if (mine !== epoch) return;  // we navigated away while this was in flight
       if (res.status === 410) { location.reload(); return; }
-      const data = await res.json().catch(() => ({ error: { code: "bad_response", message: say("bad_response", "Unexpected response") } }));
-      if (mine !== epoch) return;
+      const data = res.data || { error: { code: "bad_response", message: say("bad_response", "Unexpected response") } };
       const refused = data.error?.code;  // the event did not run (a handler's own 403 has other codes)
       if (res.status === 403 && (refused === "session" || refused === "csrf")) {
         if (refused === "session" || item.retried) { location.reload(); return; }
@@ -403,10 +397,13 @@
       if (data.error) { rollback(item, data); showError(data.error, el); }
       else if (el && item.name === "submit") clearErrors(el);
       else if (el) { const field = el.closest("[data-rw-field]"); if (field) clearErrors(field); }
+      if (item.file) uploadStatus(item, data.error ? "error" : "done", data.error);
     } catch (err) {
       while (held.length) apply(held.shift());
       rollback(item, null);
-      emit(document, "rw:offline", { error: String(err), message: say("offline", "Could not reach the server") });
+      const message = say("offline", "Could not reach the server");
+      if (item.file) uploadStatus(item, "error", { code: "offline", message });
+      emit(document, "rw:offline", { error: String(err), message });
       if (M.debug) console.error("[rational]", err);
     } finally {
       if (el) el.removeAttribute("aria-busy");
@@ -416,9 +413,140 @@
     }
   }
 
+  // An event goes as JSON. A file goes as the raw body of a request of its own, for the handler that its input
+  // has now (an earlier event may have rendered it again), and shows its progress as it goes.
+  async function send(item) {
+    if (item.file) return sendFile(item);
+    const res = await fetch(M.endpoint, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-RW-CSRF": M.csrf },
+      body: JSON.stringify({ v: PROTOCOL, page: M.page, rev, handler: item.handler, payload: item.payload }),
+    });
+    return { status: res.status, data: await res.json().catch(() => null) };
+  }
+
+  function sendFile(item) {
+    const handler = item.el.getAttribute("data-rw-on-upload") || "";
+    const query = new URLSearchParams({ page: M.page, rev: String(rev), handler, name: item.file.name });
+    uploadStatus(item, "uploading");
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();  // fetch() cannot tell how much of a body has gone
+      xhr.open("POST", `${M.upload}?${query}`);
+      xhr.setRequestHeader("X-RW-CSRF", M.csrf);
+      xhr.upload.onprogress = (e) => uploadStatus(item, "uploading", null, e.loaded);
+      xhr.onload = () => {
+        let data = null;
+        try { data = JSON.parse(xhr.responseText); } catch { /* not JSON: the pump answers it as a bad response */ }
+        resolve({ status: xhr.status, data });
+      };
+      xhr.onerror = xhr.onabort = () => reject(new Error("the upload did not reach the server"));
+      xhr.send(item.file);  // with the file's own type as its Content-Type, when the browser knows it
+    });
+  }
+
   async function refreshCsrf() {
     const res = await fetch((M.base || "") + "/_rational/csrf", { credentials: "same-origin" });
     M.csrf = (await res.json()).csrf;
+  }
+
+  // ---- file uploads --------------------------------------------------------------------------
+  // A FileInput's files go one at a time through the event queue, so the page's events stay in order and each
+  // file's handler runs on the page as the browser shows it. The checks here only spare a file the server would
+  // refuse; the server makes them again. The three tables are rational.filetypes' own (a test compares them).
+  const ACTIVE_TYPES = ["text/html", "application/xhtml+xml", "image/svg+xml"];  // never taken by a wildcard
+  const TYPE_ALIASES = {
+    "image/jpg": "image/jpeg", "image/pjpeg": "image/jpeg", "image/x-icon": "image/vnd.microsoft.icon",
+    "audio/x-wav": "audio/wav", "audio/wave": "audio/wav", "audio/vnd.wave": "audio/wav", "audio/mp3": "audio/mpeg",
+    "audio/x-flac": "audio/flac", "audio/x-m4a": "audio/mp4", "application/x-gzip": "application/gzip",
+    "application/x-zip-compressed": "application/zip", "application/x-zip": "application/zip",
+    "application/x-rar-compressed": "application/vnd.rar", "application/csv": "text/csv",
+    "application/x-csv": "text/csv", "text/x-csv": "text/csv", "text/comma-separated-values": "text/csv",
+    "text/x-markdown": "text/markdown", "text/xml": "application/xml", "text/rtf": "application/rtf",
+    "application/javascript": "text/javascript", "application/x-yaml": "application/yaml",
+    "text/yaml": "application/yaml",
+  };
+  // What browsers declare for files of another type: a CSV, on Windows, as an Excel file.
+  const MISREPORTED = {
+    "text/csv": ["application/vnd.ms-excel", "text/plain"], "text/tab-separated-values": ["text/plain"],
+    "text/markdown": ["text/plain"],
+  };
+
+  document.addEventListener("change", (e) => {
+    const input = e.target;
+    if (!(input instanceof HTMLInputElement) || input.type !== "file" || !input.hasAttribute("data-rw-on-upload")) return;
+    const list = document.getElementById(`${input.id}-files`);
+    for (const row of list ? Array.from(list.children) : []) {
+      if (row.dataset.rwStatus === "done" || row.dataset.rwStatus === "error") row.remove();
+    }
+    flushPendingInputs();  // what was typed before the file was chosen reaches the server first
+    for (const file of Array.from(input.files || [])) {
+      const item = { name: "upload", el: input, file, row: fileRow(list, file), payload: null, snapshot: null };
+      const refusal = refuseFile(input, list, file);
+      uploadStatus(item, refusal ? "error" : "queued", refusal);
+      if (!refusal) queue.push(item);
+    }
+    pump();
+  });
+
+  // Why the server would refuse this file, as {code, message}; null if it would not.
+  function refuseFile(input, list, file) {
+    let rule = {};
+    try { rule = JSON.parse(input.getAttribute("data-rw-upload")) || {}; } catch { /* the server's rule still applies */ }
+    const most = M.upload_max || Infinity;
+    const cap = rule.max > 0 ? Math.min(rule.max, most) : most;
+    if (file.size > cap) {
+      const message = (list?.getAttribute("data-rw-too-large") || "").replace("{size}", sizeText(cap));
+      return { code: "too_large", message };
+    }
+    const type = TYPE_ALIASES[file.type.toLowerCase()] || file.type.toLowerCase();
+    if (type && !typeAccepted(type, Array.isArray(rule.accept) ? rule.accept : [])) {
+      return { code: "unsupported_type", message: (list?.getAttribute("data-rw-wrong-type") || "").replace("{type}", type) };
+    }
+    return null;  // a file of no known type is the server's to judge, by its first bytes
+  }
+
+  function typeAccepted(type, accept) {
+    if (!accept.length || accept.includes(type) || type === "application/octet-stream") return true;
+    if (!ACTIVE_TYPES.includes(type) && accept.includes(`${type.split("/")[0]}/*`)) return true;
+    return accept.some((pattern) => (MISREPORTED[pattern] || []).includes(type));
+  }
+
+  function sizeText(count) {
+    for (const [unit, step] of [["GiB", 2 ** 30], ["MiB", 2 ** 20], ["KiB", 2 ** 10]]) {
+      if (count >= step) return `${(count / step).toFixed(1).replace(/\.0$/, "")} ${unit}`;
+    }
+    return `${count} bytes`;
+  }
+
+  // A line under the input: the file's name, a progress bar, and room for the reason it was refused.
+  function fileRow(list, file) {
+    if (!list) return null;
+    const row = document.createElement("li");
+    const name = document.createElement("span");
+    const bar = document.createElement("progress");
+    const note = document.createElement("span");
+    name.textContent = file.name;
+    bar.max = 1;
+    bar.value = 0;
+    bar.setAttribute("aria-label", file.name);
+    row.append(name, " ", bar, " ", note);
+    list.append(row);
+    return row;
+  }
+
+  // Where a file is (queued, uploading, done or error), on its line and as an rw:upload event on its input.
+  function uploadStatus(item, status, error = null, loaded = status === "done" ? item.file.size : 0) {
+    const { file, row } = item;
+    if (row) {
+      row.dataset.rwStatus = status;
+      const bar = row.querySelector("progress");
+      if (bar && status === "error") bar.remove();
+      else if (bar) bar.value = file.size ? Math.min(1, loaded / file.size) : Number(status === "done");
+      // A handler's FieldError says what is wrong with the file in its details; other errors in their message.
+      if (error) row.lastElementChild.textContent = error.details?.length ? error.details.map((d) => d.message).join(" ") : error.message;
+    }
+    emit(item.el, "rw:upload", { name: file.name, size: file.size, type: file.type, status, loaded, error });
   }
 
   // ---- server push -------------------------------------------------------------------------
@@ -645,6 +773,7 @@
 
   function syncFormState(from, to) {
     if (from instanceof HTMLInputElement) {
+      if (from.type === "file") return;  // the chosen files are the browser's: the server never has them
       if (from.type === "checkbox" || from.type === "radio") from.checked = to.hasAttribute("checked");
       else if (document.activeElement !== from) {
         const v = to.getAttribute("value") ?? "";

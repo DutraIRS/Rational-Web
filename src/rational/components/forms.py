@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from .._tracking import dom_id
 from ..filetypes import TypeRules, UploadRule
+from ..messages import render_text
 from ..rendering.builder import EventValue, h
 from ..rendering.nodes import Node
 from ..styling.style import Style, merge
@@ -318,8 +319,10 @@ def FileInput(
     The browser checks both before it sends a file, and the server checks them again against the file's
     first bytes: never rely on the browser's check.
 
-    Progress and failures are shown under the input, and sent as ``rw:upload`` events on it. Inside a
-    ``Form``, an upload does not wait for the submit: keep the file's ``key`` in state and submit that.
+    Each file gets a line under the input with its name and a progress bar, which ends with a check mark or
+    with the reason it was refused. The same steps arrive as ``rw:upload`` events on the input, for your own
+    display. Inside a ``Form``, an upload does not wait for the submit: keep the file's ``key`` in state and
+    submit that.
 
     Raises:
         ValueError: ``accept`` is not a list of types or known extensions, or ``max_size`` is not positive.
@@ -348,9 +351,29 @@ def FileInput(
         style=CONTROL,
         **attrs,
     )
-    # The runtime fills this list in; a re-render must not wipe it.
+    # The runtime fills this list in; a re-render must not wipe it. It carries the browser's own refusals, in
+    # the visitor's language, for the runtime to fill in.
     progress = h(
-        "ul", id=f"{control_id}-files", data_rw_upload_list=True, data_rw_ignore=True, aria_live="polite", style=UPLOADS
+        "ul",
+        id=f"{control_id}-files",
+        data_rw_upload_list=True,
+        data_rw_ignore=True,
+        data_rw_too_large=render_text("rw.upload.too_large", size="{size}"),
+        data_rw_wrong_type=render_text("rw.upload.type_not_accepted", type="{type}"),
+        aria_live="polite",
+        style=UPLOADS,
     )
-    node = _field(label, control_id, name, control, help=help, error=error, hide_label=hide_label, style=style, key=key)
+    # Standalone: an upload is not a submit, so the browser shows a handler's FieldError in this wrapper.
+    node = _field(
+        label,
+        control_id,
+        name,
+        control,
+        help=help,
+        error=error,
+        hide_label=hide_label,
+        style=style,
+        key=key,
+        standalone=True,
+    )
     return replace(node, children=(*node.children[:2], progress, *node.children[2:]))  # after label and control

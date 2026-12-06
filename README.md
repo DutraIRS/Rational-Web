@@ -57,7 +57,7 @@ Rational Web keeps the whole application in Python **without pretending the brow
 there**:
 
 - **Server-rendered first.** Every page is real HTML before any script runs. Static pages ship
-  zero JavaScript (unless you turn on client-side navigation). Interactive pages load a 9 KiB
+  zero JavaScript (unless you turn on client-side navigation). Interactive pages load a 17 KiB
   (gzipped) runtime that wires events and morphs updated HTML into place, preserving focus and typing.
 - **Explicit boundaries.** Event handlers run on the server, unless you write a
   `ClientComponent`: then the same Python is compiled to JavaScript and runs in the browser, with
@@ -257,8 +257,7 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [x] `--dev` warns about static URLs whose capitals differ from the file's (a 404 on Linux)
 
 **0.6: more batteries**
-- [ ] File uploads and storage (local, S3-compatible), with size and type checks
-      *(in progress: storage and the server side are built; the browser side and the docs are not)*
+- [x] File uploads and storage (local, S3-compatible), with size and type checks
 - [ ] Admin panel generated from SQLAlchemy models
 - [ ] Two-factor sign-in (TOTP), then passkeys
 - [x] Roles and permissions
