@@ -220,6 +220,15 @@ All notable changes to this project are documented here. The format follows
 - `on_hover` is an event (it was refused as unknown).
 
 ### Fixed
+- `app.run(log_level=...)` and `app.run(root_path=...)` raised a `TypeError` (uvicorn got the value twice), and
+  so did a uvicorn keyword the framework sets itself, such as `proxy_headers` in `--prod`. Now a keyword named
+  like a flag beats the flag (`workers` too), and other keywords beat the framework's choice.
+- Under hot reload, the uvicorn keywords of `app.run()` were dropped: the restarted app was started from the
+  flags only. It now gets them; a value that cannot be passed to another process turns hot reload off, and
+  the banner says which keyword.
+- `python -m rational --help` exited with an error and printed only the usage lines. It lists the flags now.
+- With `--no-reload`, the banner said to "run the app file as a script" to get hot reload. It says
+  `hot reload off (--no-reload)`.
 - `RedisBus.subscribe()` waits until Redis confirms the subscription (up to `subscribe_timeout`, five
   seconds). It returned as soon as the command was sent, so a message published right after it, on another
   connection, could reach Redis first and be dropped: a session change missed by another worker, say.

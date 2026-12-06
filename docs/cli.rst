@@ -70,8 +70,8 @@ Development mode
 
 ``--dev`` runs the app in a child process and restarts it when a ``.py`` file in the app's folder changes.
 This needs a name uvicorn can import again, so it works when the app is a variable at the top of the file you
-run (``app = App()``), or when you start it with ``python -m rational``. In any other case the banner says
-``hot reload off``. If the app cannot be imported at all, ``python -m rational`` keeps a server up that shows the
+run (``app = App()``), or when you start it with ``python -m rational``. In any other case, and with
+``--no-reload``, the banner says ``hot reload off`` and why. If the app cannot be imported at all, ``python -m rational`` keeps a server up that shows the
 error, and reloads when you fix the file; ``--prod`` raises the error instead.
 
 A ``--dev`` server on an address other than ``127.0.0.1`` or ``localhost`` prints a warning: it shows
@@ -99,15 +99,13 @@ What ``app.run()`` accepts
    app.run(mode="prod", port=9000)  # keywords win over the flags
 
 ``run(argv=None, **overrides)`` parses ``argv`` (default ``sys.argv[1:]``) with the flags above. A keyword
-beats the flag of the same meaning: ``mode`` (``"dev"`` or ``"prod"``), ``host`` and ``port``. Any other keyword
-goes to ``uvicorn.run``, such as ``timeout_graceful_shutdown=60``.
+named like a flag beats that flag: ``mode`` (``"dev"`` or ``"prod"``), ``host``, ``port``, ``workers``,
+``root_path``, ``log_level`` and the others, with ``_`` for ``-``. Any other keyword goes to ``uvicorn.run``,
+such as ``timeout_graceful_shutdown=60``, and wins over what the framework would choose, such as
+``proxy_headers`` in ``--prod``.
 
-Two limits, both in ``rational/cli.py``:
-
-* ``log_level`` and ``root_path`` are not keywords: uvicorn then receives them twice and ``run()`` raises a
-  ``TypeError``. Pass ``--log-level`` and ``--root-path`` as flags.
-* With hot reload, the app runs in a child process that is started from the flags only, so uvicorn keywords
-  other than ``host`` and ``port`` reach it only with ``--prod`` or ``--no-reload``.
+With hot reload, the app runs in a child process, which gets the uvicorn keywords as JSON. A value JSON cannot
+carry (an object, such as an ``ssl.SSLContext``) turns hot reload off, and the banner names the keyword.
 
 Starting an app by name
 -----------------------
@@ -118,7 +116,7 @@ from ``--app-dir``; without ``:name`` the first ``App`` in the module is used. I
 stops with ``no rational.App instance found``.
 
 Run with no target, or with a flag first, it prints a usage message and stops: the flags come after the target.
-(``python -m rational --help`` prints only that usage; ``python app.py --help`` lists the flags.)
+``python -m rational --help`` prints the usage and the flags.
 
 Writing a static site
 ---------------------

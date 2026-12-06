@@ -423,8 +423,9 @@ class App:
     def run(self, argv: list[str] | None = None, **overrides: Any) -> None:
         """Serve from the command line: ``python app.py --dev`` or ``python app.py --prod``.
 
-        ``argv`` defaults to ``sys.argv[1:]``; keyword ``overrides`` (``mode``, ``host``, ``port``
-        and any uvicorn option) take precedence. See :mod:`rational.cli`.
+        ``argv`` defaults to ``sys.argv[1:]``. A keyword named like a flag (``mode``, ``host``, ``port``,
+        ``workers``, ``root_path``, ``log_level`` and the others) beats that flag; any other keyword goes to
+        ``uvicorn.run``, also under hot reload. See :mod:`rational.cli`.
         """
         from .cli import serve
 
