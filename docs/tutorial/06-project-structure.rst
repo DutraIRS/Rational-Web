@@ -69,6 +69,29 @@ Run it from the project folder, exactly as before:
    $ cd guestbook
    $ python app.py --dev
 
-Every example in the repository follows this layout; see :doc:`../examples/index`.
+You do not have to write this skeleton by hand next time: ``rational new NAME`` creates a project with the same
+layout (an ``app.py``, pages on a ``Router``, a test). See :doc:`../cli`.
+
+Migrations
+----------
+
+``create_tables`` makes missing tables, but it never changes one that exists. Once the guestbook has real
+entries, you change its tables with migrations. ``Database(..., metadata=Base.metadata)`` in
+``models/database.py`` is what lets ``rational db`` compare your models with the database:
+
+.. code-block:: console
+
+   $ pip install "rational[migrations]"
+   $ rational db init
+   $ rational db revision app.py -m "create entries" --autogenerate
+   $ rational db upgrade app.py
+
+``init`` creates a ``migrations/`` folder. ``revision --autogenerate`` writes a file in
+``migrations/versions/`` that holds the difference between the models and the database; read it before you
+apply it. ``upgrade`` applies it. After you add a column to ``EntryRow``, run ``revision`` and ``upgrade``
+again. :doc:`../cli` lists the other actions, and "Migrations" in :doc:`../services` goes further.
+
+Most of the examples in the repository follow this layout; see :doc:`../examples/index`. (``hello`` is a single
+file, on purpose.)
 
 Next: :doc:`07-testing`.

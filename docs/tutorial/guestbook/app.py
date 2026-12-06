@@ -9,8 +9,9 @@ from rational import App
 from models import create_tables, database
 from services import GuestbookService
 from views.pages import router
+from views.styles import THEME
 
-app = App(title="Guestbook", theme="soft", database=database)
+app = App(title="Guestbook", theme=THEME, database=database)
 app.include(router)
 app.service(GuestbookService)
 app.on_startup(create_tables)

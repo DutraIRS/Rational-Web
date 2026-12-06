@@ -42,6 +42,13 @@ A container image:
 
 :doc:`../running` covers the other options: any ASGI server, ``python -m rational``,
 mounting inside an existing FastAPI app, sub-paths behind a proxy and Content Security Policy.
+Every app also answers ``/_rational/live`` and ``/_rational/ready``, the probes a load balancer or an
+orchestrator asks (:doc:`../health-and-metrics`). The flags of ``--prod`` (``--host``, ``--port``,
+``--workers``, ``--root-path``) are on :doc:`../cli`.
 
-That's it: you built, tested and shipped a full-stack app in Python. Explore the
-:doc:`../examples/index` next, from a CV site to a marketplace.
+That's it: you built, tested and shipped a full-stack app in Python.
+
+Next: the Guide pages go deeper on each part you used: :doc:`../components`, :doc:`../events`,
+:doc:`../styling`, :doc:`../services`, :doc:`../testing` and :doc:`../running`. For finished programs to
+read, see the :doc:`../examples/index`, from a CV site to a marketplace. If an app of yours must grow past one
+process, :doc:`../howto/workers` is the checklist.

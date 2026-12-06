@@ -23,6 +23,9 @@ Events
 opaque handler id, never your method's name. Rational adds a ~17 KiB (gzipped) script to pages that
 have handlers and wires everything up for you.
 
+Clicks are one of many events: typing, keys, focus, pointer movement, scrolling, touch and drag and drop
+work the same way, and a handler can ask for a typed payload. They are listed on :doc:`../events`.
+
 Forms and validation
 --------------------
 

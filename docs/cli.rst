@@ -1,0 +1,186 @@
+The command line
+================
+
+Rational Web has two entry points that share one set of flags:
+
+* ``python app.py [flags]``: your file calls ``app.run()``, which reads the flags.
+* ``python -m rational <target> [flags]``, or ``rational <target> [flags]`` once the package is
+  installed: runs an app you name, without a ``run()`` call in it.
+
+Two more commands do other work: ``rational new`` writes a project, and ``rational db`` runs database
+migrations. Every flag on this page is in ``rational/cli.py``; ``python app.py --help`` prints the same list.
+
+Running an app
+--------------
+
+.. code-block:: console
+
+   $ python app.py --dev
+   $ python app.py --prod --port 8080
+   $ python -m rational app.py --prod          # the same app, started from outside
+   $ python -m rational shop.web:app --prod    # a module and the name of the app in it
+
+Without a mode, ``--dev`` runs, unless the environment says ``RATIONAL_ENV=production`` (or ``prod``), in
+which case ``--prod`` does. :doc:`running` says what each mode does and how to deploy it.
+
+The flags
+~~~~~~~~~
+
+==========================  ============================================================================
+``--dev``                   Development: hot reload, live browser reload, readable errors. The default.
+``--prod``                  Production: no debug output, proxy headers trusted from ``FORWARDED_ALLOW_IPS``,
+                            no ``server`` header. ``--dev`` and ``--prod`` exclude each other.
+``--host HOST``             The address to listen on. Default: ``127.0.0.1`` in ``--dev``; ``$HOST``, or
+                            ``0.0.0.0`` if that is not set, in ``--prod``.
+``--port PORT``             The port. Default: ``$PORT``, or ``8000``.
+``--workers N``             The number of server processes. Used by ``--prod`` only; default ``1``.
+                            More than one needs sticky sessions or page snapshots (see below).
+``--root-path PREFIX``      The URL prefix when a proxy serves the app under a sub-path, such as
+                            ``/my-app``. Also used by ``--export``.
+``--no-reload``             ``--dev`` only: do not restart when a ``.py`` file changes.
+``--log-level LEVEL``       The log level of uvicorn, the server underneath. Default: ``info``.
+``--app-dir DIR``           ``python -m rational`` only: the folder to import the app from. Default: the
+                            current folder.
+``--export DIR``            Do not serve. Write the app's static pages to ``DIR`` instead (see below).
+``--relative``              With ``--export``: link assets relative to each page.
+``--no-404``                With ``--export``: write no ``404.html``.
+``-h``, ``--help``          Print the flags and stop.
+==========================  ============================================================================
+
+The environment
+~~~~~~~~~~~~~~~
+
+``RATIONAL_ENV``
+   ``production`` or ``prod`` makes ``--prod`` the default mode. Any other value, or none, leaves ``--dev``.
+``PORT``
+   The port when ``--port`` is not given, in both modes.
+``HOST``
+   The address when ``--host`` is not given. ``--prod`` reads it; ``--dev`` always listens on ``127.0.0.1``
+   unless you pass ``--host``.
+``FORWARDED_ALLOW_IPS``
+   ``--prod`` only: the addresses of the proxies whose ``X-Forwarded-*`` headers are believed. Default:
+   ``127.0.0.1``. Set it to the address of a proxy that runs on another machine, or every visitor seems to come
+   from the proxy.
+
+``RATIONAL_SECRET_KEY`` and ``RATIONAL_OLD_SECRET_KEYS`` are read by the app, not by the command line:
+see :doc:`/batteries/secrets-and-cookies`.
+
+Development mode
+~~~~~~~~~~~~~~~~
+
+``--dev`` runs the app in a child process and restarts it when a ``.py`` file in the app's folder changes.
+This needs a name uvicorn can import again, so it works when the app is a variable at the top of the file you
+run (``app = App()``), or when you start it with ``python -m rational``. In any other case the banner says
+``hot reload off``. If the app cannot be imported at all, ``python -m rational`` keeps a server up that shows the
+error, and reloads when you fix the file; ``--prod`` raises the error instead.
+
+A ``--dev`` server on an address other than ``127.0.0.1`` or ``localhost`` prints a warning: it shows
+tracebacks and source code to anyone who can reach it.
+
+Production mode
+~~~~~~~~~~~~~~~
+
+``--workers`` starts that many processes. Page views live in the memory of one process, so with more than one,
+give the app sticky sessions at the load balancer or ``App(page_snapshots=...)``: the banner reminds you when
+it has neither. See :doc:`/howto/workers`. Several workers need an app that can be imported again by name: use
+``python app.py`` with ``app`` defined in that file, or ``python -m rational module:app --prod``. Otherwise
+the command stops with a message saying so.
+
+When the server stops, open connections get 30 seconds in ``--prod`` and 1 second in ``--dev``
+(see :doc:`running`).
+
+What ``app.run()`` accepts
+--------------------------
+
+.. code-block:: python
+
+   app.run()                        # the flags of sys.argv
+   app.run(["--prod"])              # the flags you give, in a list
+   app.run(mode="prod", port=9000)  # keywords win over the flags
+
+``run(argv=None, **overrides)`` parses ``argv`` (default ``sys.argv[1:]``) with the flags above. A keyword
+beats the flag of the same meaning: ``mode`` (``"dev"`` or ``"prod"``), ``host`` and ``port``. Any other keyword
+goes to ``uvicorn.run``, such as ``timeout_graceful_shutdown=60``.
+
+Two limits, both in ``rational/cli.py``:
+
+* ``log_level`` and ``root_path`` are not keywords: uvicorn then receives them twice and ``run()`` raises a
+  ``TypeError``. Pass ``--log-level`` and ``--root-path`` as flags.
+* With hot reload, the app runs in a child process that is started from the flags only, so uvicorn keywords
+  other than ``host`` and ``port`` reach it only with ``--prod`` or ``--no-reload``.
+
+Starting an app by name
+-----------------------
+
+``python -m rational TARGET`` takes either a path that ends in ``.py`` or ``module:name``. A path is imported
+from its own folder, and the first ``App`` in it is used. ``module:name`` is imported from the current folder, or
+from ``--app-dir``; without ``:name`` the first ``App`` in the module is used. If there is none, the command
+stops with ``no rational.App instance found``.
+
+Run with no target, or with a flag first, it prints a usage message and stops: the flags come after the target.
+(``python -m rational --help`` prints only that usage; ``python app.py --help`` lists the flags.)
+
+Writing a static site
+---------------------
+
+.. code-block:: console
+
+   $ python app.py --export dist
+   $ python app.py --export dist --root-path /my-repo --relative
+
+``--export DIR`` writes each static page of the app to ``DIR`` as plain HTML, with the assets it needs, and does
+not start a server. It prints a line for every page it wrote or skipped (with the reason: a page with server
+events needs a live server) and ends with the number written. The exit code is 1 if no page was written.
+``--root-path`` prefixes the app's own links, for a site that lives under a sub-path such as a GitHub project
+page; ``--relative`` makes them relative instead, so the files also work from disk. :ref:`static-export` says
+which pages can be exported.
+
+``rational new``
+----------------
+
+.. code-block:: console
+
+   $ rational new shop
+
+Creates the folder ``shop/`` with a runnable project: ``app.py``, a page on a ``Router``, a test,
+``requirements.txt`` and a README, and prints the three commands that start it. It takes one argument, the
+project name: a letter, then letters, digits, ``-`` or ``_``. It stops with a message if the folder exists and
+is not empty. The :doc:`tutorial/06-project-structure` chapter explains the layout.
+
+``rational db``
+---------------
+
+Migrations with Alembic, on the database of your app. ``pip install "rational[migrations]"`` first.
+
+.. code-block:: console
+
+   $ rational db init
+   $ rational db revision app.py -m "add users" --autogenerate
+   $ rational db upgrade app.py
+   $ rational db downgrade app.py -1
+   $ rational db current app.py
+   $ rational db history app.py
+
+``rational db ACTION [TARGET] [REVISION] [options]``:
+
+``ACTION``
+   ``init``, ``revision``, ``upgrade``, ``downgrade``, ``current`` or ``history``. ``init`` creates the
+   migrations folder and needs no app.
+``TARGET``
+   The app, as for ``rational``: a ``.py`` file or ``module:name``. Default: ``app.py``.
+``REVISION``
+   For ``upgrade``, the revision to go to (default ``head``); for ``downgrade``, the revision to go back to
+   (default ``-1``, one step back).
+``-m MESSAGE``, ``--message MESSAGE``
+   ``revision`` only, and required there: the revision's name.
+``--autogenerate``
+   ``revision`` only: write the changes between your models and the database. Review the file before you
+   apply it.
+``--directory DIR``
+   The migrations folder. Default: ``migrations``.
+``--app-dir DIR``
+   The folder to import the app from, as for ``rational``.
+
+The app must have a database (``App(database=...)``). The ``Database`` should be given your base's metadata
+(``Database(url, metadata=Base.metadata)``), or ``--autogenerate`` refuses to run. The "Migrations" section of
+:doc:`services` has the whole workflow.

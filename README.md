@@ -284,7 +284,7 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [ ] Personal pages kept out of shared caches (`private`, no `ETag`), and `no-store` on `@remote` responses
 - [ ] Account-link tokens kept out of the access log; API docs off in production unless asked for
 - [ ] A docstring on every public name
-- [ ] Docs: one learning path, every `App` argument and CLI flag, an upgrading page
+- [x] Docs: one learning path, every `App` argument and CLI flag, an upgrading page
       *(in progress: how-to guides, a troubleshooting page and a "How it works" page are built)*
 
 **0.7: platforms and real services** (these need a paid developer account or a cloud account)

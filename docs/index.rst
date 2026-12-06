@@ -48,19 +48,24 @@ one consistent, typed, inspectable API. It is built on FastAPI, Pydantic and SQL
 Where to start
 --------------
 
-Not sure where *you* should start?
+There is one path through these docs. Follow it in this order:
+
+1. :doc:`quickstart`: install Rational Web and run a first page, in five minutes.
+2. :doc:`tutorial/index`: build a guestbook in eight steps, from one file to a tested, deployed project.
+3. The **Guide**: one page for each part of the framework, such as :doc:`components`, :doc:`events`,
+   :doc:`styling`, :doc:`services` and :doc:`running`. Read the ones you need, when you need them.
+4. The **Reference**: every argument of ``App`` (:doc:`app`), every command and flag (:doc:`cli`), the
+   generated :doc:`api`, and :doc:`upgrading` when a new release comes out.
+
+Side doors, for when the path does not fit you:
 
 * Coming from React, Vue or a Django-style stack: :doc:`crash-course-fullstack` maps what you
   know onto Rational Web in ten minutes.
 * You know Python but are new to web development: :doc:`crash-course-beginner` teaches the four
   concepts you need, in Python terms.
-
-:doc:`tutorial/index`
-   Build a guestbook step by step, from one file to a tested, deployed project.
-:doc:`examples/index`
-   Ten complete applications, from a CV site to a marketplace, explained file by file.
-:doc:`quickstart`
-   The five-minute version.
+* You learn from finished programs: :doc:`examples/index` has ten complete applications, from a CV site to a
+  marketplace, explained file by file.
+* You have one task or one error: the :doc:`How-to guides <howto/signin>` and :doc:`troubleshooting`.
 
 .. toctree::
    :maxdepth: 2
@@ -117,4 +122,7 @@ Not sure where *you* should start?
    :maxdepth: 2
    :caption: Reference
 
+   app
+   cli
    api
+   upgrading

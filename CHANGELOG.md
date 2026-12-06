@@ -154,6 +154,10 @@ All notable changes to this project are documented here. The format follows
   Windows registry, where Excel claims `.csv`), and a CSV that a Windows browser calls an Excel file is taken
   as a CSV when its bytes are text.
 - Docs: a "File uploads" page.
+- Docs: one path through the docs (quickstart, tutorial, guide, reference) on the front page; a page with every
+  `App` argument and its default; a page with every command, flag and environment variable; an "Upgrading"
+  page with what each release asks of you; migrations in the tutorial; `computed`, `watch`, `Suspense` and the
+  migration functions in the API reference.
 - Docs: an "Events" page: every event and its payload, streams and `@throttle`, hover and touch, drag and drop
   with the keyboard, and testing them; with a task board you can run.
 - Docs: a "How it works" page with a diagram and a glossary; a troubleshooting page for HTTP 410, 409, 403 and

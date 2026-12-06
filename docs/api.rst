@@ -31,6 +31,13 @@ Components
 
 .. autoclass:: rational.State
 
+.. autoclass:: rational.computed
+
+.. autofunction:: rational.watch
+
+.. automodule:: rational.components.suspense
+   :members: Suspense, Skeleton
+
 Primitives
 ----------
 
@@ -100,6 +107,10 @@ Services and data
 
 .. autoclass:: rational.backend.database.Database
    :members:
+
+.. automodule:: rational.backend.migrations
+   :members: init, revision, upgrade, downgrade, current, history, MigrationError
+   :undoc-members:
 
 Sessions
 --------

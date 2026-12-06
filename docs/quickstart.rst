@@ -70,6 +70,11 @@ What just happened
 Next steps
 ----------
 
+**Next:** the :doc:`tutorial/index`. It builds a guestbook step by step, from one file to a tested,
+deployed project, and it is the way into the guide pages below. The :doc:`index` shows the whole path.
+
+Or jump to a guide page:
+
 * :doc:`components` — props, state, identity and events.
 * :doc:`styling` — ``Style``, themes and responsive design.
 * :doc:`services` — server operations, the JSON API and databases.

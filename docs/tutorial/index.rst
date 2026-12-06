@@ -5,6 +5,9 @@ In this tutorial you build a guestbook: a page where visitors leave messages. Yo
 single file and finish with a structured, tested project backed by a database, with a JSON
 API and a production server.
 
+If you have not yet run a first page, the :doc:`../quickstart` takes five minutes and is the step before this
+tutorial. After the last chapter, the Guide pages go deeper on each part (see :doc:`../index`).
+
 Each step is a complete program you can run. The code shown here is the code in the
 repository's ``docs/tutorial`` folder, and the test suite runs every step, so it is guaranteed
 to work.
