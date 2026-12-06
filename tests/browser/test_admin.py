@@ -106,7 +106,8 @@ def test_search_edit_add_and_delete_with_the_confirmation(site):
     page.get_by_label("Title").fill("Persuasion")
     page.get_by_label("Pages").fill("249")
     page.get_by_role("button", name="Save").click()
-    expect(page.get_by_label("Title")).to_have_value("Persuasion")  # its own page now
+    expect(page).to_have_url(f"{url}/admin/books/4")  # its own page now: the row was added
+    expect(page.get_by_label("Title")).to_have_value("Persuasion")
     assert titles(db)[3] == "Persuasion"
 
     page.once("dialog", lambda dialog: dialog.dismiss())  # changed their mind: nothing is deleted
