@@ -217,7 +217,7 @@ Internationalization
    :members: Message, localize, pydantic_message
 
 .. automodule:: rational.plurals
-   :members: plural_category, operands, Operands
+   :members: plural_category, ordinal_category, operands, Operands
 
 .. automethod:: rational.context.Context.localize
 

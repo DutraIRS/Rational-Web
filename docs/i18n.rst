@@ -53,11 +53,28 @@ decimals. A ``Decimal`` shows those of its exponent (``Decimal("1.50")`` shows t
 ``Decimal("1.50")``. A count that shows decimals is never an exact 0, 1 or 2: ``1.0`` takes its language's
 category. ``nan`` and ``inf`` are ``other``, and the sign is ignored.
 
-Ordinals ("1st", "2nd") are not supported.
+Ordinals
+~~~~~~~~
 
-The plural rules are derived from Unicode CLDR data, under the Unicode License v3 (the notice is in
-``rational/_plural_rules.py`` and ``scripts/cldr/LICENSE-UNICODE.txt``). ``scripts/generate_plural_rules.py``
-regenerates the module from ``scripts/cldr/plurals.json``.
+``ordinal=`` picks the form by the language's ordinal rules instead, for "1st", "2nd", "3rd":
+
+.. code-block:: python
+
+    "en": {"place.one": "{ordinal}st", "place.two": "{ordinal}nd", "place.few": "{ordinal}rd",
+           "place.other": "{ordinal}th"},
+    "fr": {"place.one": "{ordinal}er", "place.other": "{ordinal}e"},
+
+    self.t("place", ordinal=22)   # "22nd" in English, "22e" in French
+
+English has ``one`` (1st, 21st), ``two`` (2nd, 22nd), ``few`` (3rd, 23rd) and ``other`` (4th, 11th to 13th);
+French ``one`` (1er) and ``other``; Portuguese only ``other`` (1º, 2º). A form the catalog lacks falls to
+``place.other``, then plain ``place``. ``ordinal`` is a whole number; with ``count=`` as well, ``count``
+chooses. ``from rational.plurals import ordinal_category`` gives the category of a number.
+
+The plural and ordinal rules are derived from Unicode CLDR data, under the Unicode License v3 (the notice is
+in ``rational/_plural_rules.py`` and ``scripts/cldr/LICENSE-UNICODE.txt``).
+``scripts/generate_plural_rules.py`` regenerates the module from ``scripts/cldr/plurals.json`` and
+``scripts/cldr/ordinals.json``.
 
 Rational's own messages
 -----------------------

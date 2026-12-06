@@ -65,6 +65,8 @@ All notable changes to this project are documented here. The format follows
   bounds the page size; `grid_view()` does the same for a sort or page taken from the URL.
 
 ### Added
+- Ordinals: `t("place", ordinal=22)` picks `place.two` ("22nd") by the language's CLDR ordinal rules, for
+  the 104 languages CLDR 47 lists; `ordinal_category(locale, n)` gives the category.
 - `State(..., snapshot=False)` keeps a value out of page snapshots (a card number, a one-time code). It
   starts again from its default when another worker takes the page over, so prefer reading such values from
   the submitted form.

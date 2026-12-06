@@ -5,6 +5,7 @@
     plural_category("ar", 11)         # "many"
     plural_category("fr", 1.5)        # "one"
     plural_category("en", Decimal("1.0"))  # "other": "1.0" is not "1"
+    ordinal_category("en", 22)        # "two": "22nd"
 
 :class:`~rational.i18n.I18n` uses this to choose ``key.one``, ``key.few`` and the rest from ``count``. The
 rules are in :mod:`rational._plural_rules`, generated from the CLDR data, so no other package is needed.
@@ -29,7 +30,7 @@ import functools
 from decimal import Decimal
 from typing import NamedTuple
 
-from ._plural_rules import LANGUAGES, RULES, Number
+from ._plural_rules import LANGUAGES, ORDINAL_LANGUAGES, ORDINAL_RULES, RULES, Number
 
 
 class Operands(NamedTuple):
@@ -78,11 +79,12 @@ def operands(number: float | Decimal, exponent: int = 0) -> Operands | None:
 
 
 @functools.lru_cache(maxsize=512)
-def _rules_for(tag: str) -> int | None:
+def _rules_for(tag: str, ordinal: bool = False) -> int | None:
     """The index of the rules for a language tag (``pt-BR``, ``zh-Hant``): the tag, then shorter ones."""
+    table = ORDINAL_LANGUAGES if ordinal else LANGUAGES
     parts = tag.lower().replace("_", "-").split("-")
     while parts:
-        found = LANGUAGES.get("-".join(parts))
+        found = table.get("-".join(parts))
         if found is not None:
             return found
         parts.pop()
@@ -100,3 +102,16 @@ def plural_category(locale: str, number: float | Decimal, exponent: int = 0) -> 
     if index is None or found is None:
         return "other"
     return RULES[index](*found)
+
+
+def ordinal_category(locale: str, number: int) -> str:
+    """The ordinal category of a whole ``number`` in ``locale``'s language, the form of "1st", "2nd", "3rd".
+
+    ``ordinal_category("en", 22)`` is ``"two"`` ("22nd"), ``ordinal_category("en", 13)`` is ``"other"``
+    ("13th"). A language CLDR lists no ordinal rules for has only ``other``.
+    """
+    index = _rules_for(locale, ordinal=True)
+    found = operands(number)
+    if index is None or found is None:
+        return "other"
+    return ORDINAL_RULES[index](*found)

@@ -1,9 +1,10 @@
 """Plural rules of every language in Unicode CLDR 47: generated, do not edit.
 
 Run ``python scripts/generate_plural_rules.py`` to regenerate this module from the CLDR data in
-``scripts/cldr/plurals.json``. The rules are those of ``supplemental/plurals.json`` (cardinal numbers),
-written as Python. ``LANGUAGES`` maps a lowercase language tag to the index of its function in ``RULES``;
-a function takes the plural operands of UTS #35 (``n i v w f t e``) and returns the category.
+``scripts/cldr/plurals.json`` (cardinal numbers: "1 day", "2 days") and ``scripts/cldr/ordinals.json``
+(ordinal numbers: "1st", "2nd"), written as Python. ``LANGUAGES`` maps a lowercase language tag to the
+index of its function in ``RULES``, and ``ORDINAL_LANGUAGES`` to one in ``ORDINAL_RULES``. A function takes
+the plural operands of UTS #35 (``n i v w f t e``) and returns the category.
 
 The Unicode data this module is derived from comes with this notice:
 
@@ -504,6 +505,274 @@ def _rules_38(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
     return "other"
 
 
+def _ordinal_0(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    return "other"
+
+
+def _ordinal_1(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # one: n = 1,5,7,8,9,10
+    # two: n = 2,3
+    # few: n = 4
+    # many: n = 6
+    if n in (1, 5, 7, 8, 9, 10):
+        return "one"
+    if n in (2, 3):
+        return "two"
+    if n == 4:
+        return "few"
+    if n == 6:
+        return "many"
+    return "other"
+
+
+def _ordinal_2(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # one: i % 10 = 1,2,5,7,8 or i % 100 = 20,50,70,80
+    # few: i % 10 = 3,4 or i % 1000 = 100,200,300,400,500,600,700,800,900
+    # many: i = 0 or i % 10 = 6 or i % 100 = 40,60,90
+    if i % 10 in (1, 2, 5, 7, 8) or i % 100 in (20, 50, 70, 80):
+        return "one"
+    if i % 10 in (3, 4) or i % 1000 in (100, 200, 300, 400, 500, 600, 700, 800, 900):
+        return "few"
+    if i == 0 or i % 10 == 6 or i % 100 in (40, 60, 90):
+        return "many"
+    return "other"
+
+
+def _ordinal_3(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # one: n = 1
+    if n == 1:
+        return "one"
+    return "other"
+
+
+def _ordinal_4(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # few: n % 10 = 2,3 and n % 100 != 12,13
+    if n % 10 in (2, 3) and n % 100 not in (12, 13):
+        return "few"
+    return "other"
+
+
+def _ordinal_5(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # zero: i = 0
+    # one: i = 1
+    # few: i = 2,3,4,5,6
+    if i == 0:
+        return "zero"
+    if i == 1:
+        return "one"
+    if i in (2, 3, 4, 5, 6):
+        return "few"
+    return "other"
+
+
+def _ordinal_6(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # one: n = 1,3
+    # two: n = 2
+    # few: n = 4
+    if n in (1, 3):
+        return "one"
+    if n == 2:
+        return "two"
+    if n == 4:
+        return "few"
+    return "other"
+
+
+def _ordinal_7(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # zero: n = 0,7,8,9
+    # one: n = 1
+    # two: n = 2
+    # few: n = 3,4
+    # many: n = 5,6
+    if n in (0, 7, 8, 9):
+        return "zero"
+    if n == 1:
+        return "one"
+    if n == 2:
+        return "two"
+    if n in (3, 4):
+        return "few"
+    if n in (5, 6):
+        return "many"
+    return "other"
+
+
+def _ordinal_8(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # one: n % 10 = 1 and n % 100 != 11
+    # two: n % 10 = 2 and n % 100 != 12
+    # few: n % 10 = 3 and n % 100 != 13
+    if n % 10 == 1 and n % 100 != 11:
+        return "one"
+    if n % 10 == 2 and n % 100 != 12:
+        return "two"
+    if n % 10 == 3 and n % 100 != 13:
+        return "few"
+    return "other"
+
+
+def _ordinal_9(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # one: n = 1,11
+    # two: n = 2,12
+    # few: n = 3,13
+    if n in (1, 11):
+        return "one"
+    if n in (2, 12):
+        return "two"
+    if n in (3, 13):
+        return "few"
+    return "other"
+
+
+def _ordinal_10(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # one: n = 1
+    # two: n = 2,3
+    # few: n = 4
+    # many: n = 6
+    if n == 1:
+        return "one"
+    if n in (2, 3):
+        return "two"
+    if n == 4:
+        return "few"
+    if n == 6:
+        return "many"
+    return "other"
+
+
+def _ordinal_11(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # one: n = 1,5
+    if n in (1, 5):
+        return "one"
+    return "other"
+
+
+def _ordinal_12(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # many: n = 11,8,80,800
+    if n in (11, 8, 80, 800):
+        return "many"
+    return "other"
+
+
+def _ordinal_13(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # one: i = 1
+    # many: i = 0 or i % 100 = 2..20,40,60,80
+    if i == 1:
+        return "one"
+    if i == 0 or (i % 100 in (40, 60, 80) or _between(i % 100, 2, 20)):
+        return "many"
+    return "other"
+
+
+def _ordinal_14(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # many: n % 10 = 6 or n % 10 = 9 or n % 10 = 0 and n != 0
+    if n % 10 == 6 or n % 10 == 9 or (n % 10 == 0 and n != 0):
+        return "many"
+    return "other"
+
+
+def _ordinal_15(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # one: n = 1..4 or n % 100 = 1..4,21..24,41..44,61..64,81..84
+    # many: n = 5 or n % 100 = 5
+    if _between(n, 1, 4) or (
+        _between(n % 100, 1, 4)
+        or _between(n % 100, 21, 24)
+        or _between(n % 100, 41, 44)
+        or _between(n % 100, 61, 64)
+        or _between(n % 100, 81, 84)
+    ):
+        return "one"
+    if n == 5 or n % 100 == 5:
+        return "many"
+    return "other"
+
+
+def _ordinal_16(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # many: n = 11,8,80..89,800..899
+    if n in (11, 8) or _between(n, 80, 89) or _between(n, 800, 899):
+        return "many"
+    return "other"
+
+
+def _ordinal_17(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # one: i % 10 = 1 and i % 100 != 11
+    # two: i % 10 = 2 and i % 100 != 12
+    # many: i % 10 = 7,8 and i % 100 != 17,18
+    if i % 10 == 1 and i % 100 != 11:
+        return "one"
+    if i % 10 == 2 and i % 100 != 12:
+        return "two"
+    if i % 10 in (7, 8) and i % 100 not in (17, 18):
+        return "many"
+    return "other"
+
+
+def _ordinal_18(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # one: n = 1
+    # two: n = 2,3
+    # few: n = 4
+    if n == 1:
+        return "one"
+    if n in (2, 3):
+        return "two"
+    if n == 4:
+        return "few"
+    return "other"
+
+
+def _ordinal_19(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # one: n = 1..4
+    if _between(n, 1, 4):
+        return "one"
+    return "other"
+
+
+def _ordinal_20(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # one: n = 1,5,7..9
+    # two: n = 2,3
+    # few: n = 4
+    # many: n = 6
+    if n in (1, 5) or _between(n, 7, 9):
+        return "one"
+    if n in (2, 3):
+        return "two"
+    if n == 4:
+        return "few"
+    if n == 6:
+        return "many"
+    return "other"
+
+
+def _ordinal_21(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # one: n = 1
+    # many: n % 10 = 4 and n % 100 != 14
+    if n == 1:
+        return "one"
+    if n % 10 == 4 and n % 100 != 14:
+        return "many"
+    return "other"
+
+
+def _ordinal_22(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # one: n % 10 = 1,2 and n % 100 != 11,12
+    if n % 10 in (1, 2) and n % 100 not in (11, 12):
+        return "one"
+    return "other"
+
+
+def _ordinal_23(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # few: n % 10 = 6,9 or n = 10
+    if n % 10 in (6, 9) or n == 10:
+        return "few"
+    return "other"
+
+
+def _ordinal_24(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:
+    # few: n % 10 = 3 and n % 100 != 13
+    if n % 10 == 3 and n % 100 != 13:
+        return "few"
+    return "other"
+
+
 RULES: tuple[Callable[[Number, int, int, int, int, int, int], str], ...] = (
     _rules_0,
     _rules_1,
@@ -766,4 +1035,139 @@ LANGUAGES: dict[str, int] = {
     "yue": 7,
     "zh": 7,
     "zu": 2,
+}
+
+ORDINAL_RULES: tuple[Callable[[Number, int, int, int, int, int, int], str], ...] = (
+    _ordinal_0,
+    _ordinal_1,
+    _ordinal_2,
+    _ordinal_3,
+    _ordinal_4,
+    _ordinal_5,
+    _ordinal_6,
+    _ordinal_7,
+    _ordinal_8,
+    _ordinal_9,
+    _ordinal_10,
+    _ordinal_11,
+    _ordinal_12,
+    _ordinal_13,
+    _ordinal_14,
+    _ordinal_15,
+    _ordinal_16,
+    _ordinal_17,
+    _ordinal_18,
+    _ordinal_19,
+    _ordinal_20,
+    _ordinal_21,
+    _ordinal_22,
+    _ordinal_23,
+    _ordinal_24,
+)
+
+ORDINAL_LANGUAGES: dict[str, int] = {
+    "af": 0,
+    "am": 0,
+    "an": 0,
+    "ar": 0,
+    "as": 1,
+    "ast": 0,
+    "az": 2,
+    "bal": 3,
+    "be": 4,
+    "bg": 0,
+    "blo": 5,
+    "bn": 1,
+    "bs": 0,
+    "ca": 6,
+    "ce": 0,
+    "cs": 0,
+    "cy": 7,
+    "da": 0,
+    "de": 0,
+    "dsb": 0,
+    "el": 0,
+    "en": 8,
+    "es": 0,
+    "et": 0,
+    "eu": 0,
+    "fa": 0,
+    "fi": 0,
+    "fil": 3,
+    "fr": 3,
+    "fy": 0,
+    "ga": 3,
+    "gd": 9,
+    "gl": 0,
+    "gsw": 0,
+    "gu": 10,
+    "he": 0,
+    "hi": 10,
+    "hr": 0,
+    "hsb": 0,
+    "hu": 11,
+    "hy": 3,
+    "ia": 0,
+    "id": 0,
+    "is": 0,
+    "it": 12,
+    "ja": 0,
+    "ka": 13,
+    "kk": 14,
+    "km": 0,
+    "kn": 0,
+    "ko": 0,
+    "kw": 15,
+    "ky": 0,
+    "lij": 16,
+    "lld": 12,
+    "lo": 3,
+    "lt": 0,
+    "lv": 0,
+    "mk": 17,
+    "ml": 0,
+    "mn": 0,
+    "mo": 3,
+    "mr": 18,
+    "ms": 3,
+    "my": 0,
+    "nb": 0,
+    "ne": 19,
+    "nl": 0,
+    "no": 0,
+    "or": 20,
+    "pa": 0,
+    "pl": 0,
+    "prg": 0,
+    "ps": 0,
+    "pt": 0,
+    "ro": 3,
+    "ru": 0,
+    "sc": 12,
+    "scn": 12,
+    "sd": 0,
+    "sh": 0,
+    "si": 0,
+    "sk": 0,
+    "sl": 0,
+    "sq": 21,
+    "sr": 0,
+    "sv": 22,
+    "sw": 0,
+    "ta": 0,
+    "te": 0,
+    "th": 0,
+    "tk": 23,
+    "tl": 3,
+    "tpi": 0,
+    "tr": 0,
+    "uk": 24,
+    "und": 0,
+    "ur": 0,
+    "uz": 0,
+    "vec": 12,
+    "vi": 3,
+    "yue": 0,
+    "zh": 0,
+    "zu": 0,
 }

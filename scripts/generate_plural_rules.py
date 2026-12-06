@@ -1,11 +1,12 @@
-"""Generate ``src/rational/_plural_rules.py`` from the Unicode CLDR plural rules.
+"""Generate ``src/rational/_plural_rules.py`` from the Unicode CLDR plural rules, cardinal and ordinal.
 
-    python scripts/generate_plural_rules.py [path/to/plurals.json]
+    python scripts/generate_plural_rules.py [path/to/plurals.json path/to/ordinals.json]
 
-The default input is ``scripts/cldr/plurals.json``: ``cldr-core/supplemental/plurals.json`` of a
-CLDR release (https://github.com/unicode-org/cldr-json). To move to a newer CLDR, replace that file,
-run this script and run ``tests/test_plurals.py``, which checks the generated rules against the
-sample values the file lists for every category of every language.
+The default inputs are ``scripts/cldr/plurals.json`` and ``scripts/cldr/ordinals.json``:
+``cldr-core/supplemental/plurals.json`` and ``ordinals.json`` of a CLDR release
+(https://github.com/unicode-org/cldr-json). To move to a newer CLDR, replace those files, run this script
+and run ``tests/test_plurals.py``, which checks the generated rules against the sample values the files
+list for every category of every language.
 
 Each distinct set of rules becomes one Python function, so nothing is parsed at run time. If ``ruff`` is
 installed, the output is formatted with it.
@@ -22,6 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_INPUT = ROOT / "scripts" / "cldr" / "plurals.json"
+DEFAULT_ORDINALS = ROOT / "scripts" / "cldr" / "ordinals.json"
 OUTPUT = ROOT / "src" / "rational" / "_plural_rules.py"
 LICENSE = ROOT / "scripts" / "cldr" / "LICENSE-UNICODE.txt"
 CATEGORIES = ("zero", "one", "two", "few", "many")  # "other" is what is left
@@ -114,8 +116,8 @@ def expression(branches: list[list[str]]) -> str:
     return " or ".join(groups)
 
 
-def function(index: int, rules: dict[str, str]) -> str:
-    lines = [f"def _rules_{index}(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:"]
+def function(name: str, rules: dict[str, str]) -> str:
+    lines = [f"def {name}(n: Number, i: int, v: int, w: int, f: int, t: int, e: int) -> str:"]
     comments = [
         line
         for category in CATEGORIES
@@ -132,11 +134,11 @@ def function(index: int, rules: dict[str, str]) -> str:
     return "\n".join([*lines, *comments, *body, '    return "other"', ""])
 
 
-def load(path: Path) -> tuple[dict[str, dict[str, str]], str]:
+def load(path: Path, kind: str = "cardinal") -> tuple[dict[str, dict[str, str]], str]:
     data = json.loads(path.read_text(encoding="utf-8"))["supplemental"]
     version = f"CLDR {data['version']['_cldrVersion']}"
     languages: dict[str, dict[str, str]] = {}
-    for tag, rules in data["plurals-type-cardinal"].items():
+    for tag, rules in data[f"plurals-type-{kind}"].items():
         languages[tag.lower()] = {
             key.removeprefix("pluralRule-count-"): value.partition("@")[0].strip()
             for key, value in rules.items()
@@ -145,8 +147,8 @@ def load(path: Path) -> tuple[dict[str, dict[str, str]], str]:
     return languages, version
 
 
-def generate(path: Path) -> str:
-    languages, version = load(path)
+def section(languages: dict[str, dict[str, str]], prefix: str) -> tuple[list[str], str, str]:
+    """One function per distinct set of rules, their names, and the table from language tag to index."""
     distinct: dict[str, int] = {}
     functions: list[str] = []
     index_of: dict[str, int] = {}
@@ -155,18 +157,29 @@ def generate(path: Path) -> str:
         key = json.dumps(rules, sort_keys=True)
         if key not in distinct:
             distinct[key] = len(functions)
-            functions.append(function(len(functions), rules))
+            functions.append(function(f"{prefix}{len(functions)}", rules))
         index_of[tag] = distinct[key]
     table = "\n".join(f'    "{tag}": {index_of[tag]},' for tag in sorted(index_of))
-    names = ", ".join(f"_rules_{i}" for i in range(len(functions)))
+    names = ", ".join(f"{prefix}{i}" for i in range(len(functions)))
+    return functions, names, table
+
+
+def generate(path: Path, ordinals_path: Path = DEFAULT_ORDINALS) -> str:
+    languages, version = load(path)
+    ordinals, ordinals_version = load(ordinals_path, "ordinal")
+    if ordinals_version != version:
+        raise SystemExit(f"the plurals are {version} but the ordinals are {ordinals_version}")
+    functions, names, table = section(languages, "_rules_")
+    ordinal_functions, ordinal_names, ordinal_table = section(ordinals, "_ordinal_")
     notice = LICENSE.read_text(encoding="utf-8").strip()
     return (
         f'''"""Plural rules of every language in Unicode {version}: generated, do not edit.
 
 Run ``python scripts/generate_plural_rules.py`` to regenerate this module from the CLDR data in
-``scripts/cldr/plurals.json``. The rules are those of ``supplemental/plurals.json`` (cardinal numbers),
-written as Python. ``LANGUAGES`` maps a lowercase language tag to the index of its function in ``RULES``;
-a function takes the plural operands of UTS #35 (``n i v w f t e``) and returns the category.
+``scripts/cldr/plurals.json`` (cardinal numbers: "1 day", "2 days") and ``scripts/cldr/ordinals.json``
+(ordinal numbers: "1st", "2nd"), written as Python. ``LANGUAGES`` maps a lowercase language tag to the
+index of its function in ``RULES``, and ``ORDINAL_LANGUAGES`` to one in ``ORDINAL_RULES``. A function takes
+the plural operands of UTS #35 (``n i v w f t e``) and returns the category.
 
 The Unicode data this module is derived from comes with this notice:
 
@@ -187,7 +200,7 @@ def _between(x: Number, low: int, high: int) -> bool:
 
 
 '''
-        + "\n\n".join(functions)
+        + "\n\n".join([*functions, *ordinal_functions])
         + f"""
 
 RULES: tuple[Callable[[Number, int, int, int, int, int, int], str], ...] = ({names},)
@@ -195,13 +208,20 @@ RULES: tuple[Callable[[Number, int, int, int, int, int, int], str], ...] = ({nam
 LANGUAGES: dict[str, int] = {{
 {table}
 }}
+
+ORDINAL_RULES: tuple[Callable[[Number, int, int, int, int, int, int], str], ...] = ({ordinal_names},)
+
+ORDINAL_LANGUAGES: dict[str, int] = {{
+{ordinal_table}
+}}
 """
     )
 
 
 def main(argv: list[str]) -> None:
     source = Path(argv[1]) if len(argv) > 1 else DEFAULT_INPUT
-    OUTPUT.write_text(generate(source), encoding="utf-8", newline="\n")
+    ordinals = Path(argv[2]) if len(argv) > 2 else DEFAULT_ORDINALS
+    OUTPUT.write_text(generate(source, ordinals), encoding="utf-8", newline="\n")
     try:
         subprocess.run([sys.executable, "-m", "ruff", "format", str(OUTPUT)], check=True, capture_output=True)
     except (OSError, subprocess.CalledProcessError):

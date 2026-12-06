@@ -7,9 +7,11 @@
 
 Plural forms use dotted suffixes (``items.one``, ``items.few``, ``items.other``...) and are chosen from the
 ``count`` parameter by the language's CLDR rules (:mod:`rational.plurals`); an exact ``.zero``, ``.one`` or
-``.two`` for 0, 1 or 2 wins over them. The locale comes from the ``rw_lang`` cookie,
-then the ``Accept-Language`` header, then the default. Switch it from the browser with
-``js.set_locale("pt")``.
+``.two`` for 0, 1 or 2 wins over them. An ``ordinal`` parameter chooses them by the language's ordinal rules
+instead ("1st", "2nd", "3rd": ``place.one``, ``place.two``, ``place.few``, ``place.other`` in English).
+
+The locale comes from the ``rw_lang`` cookie, then the ``Accept-Language`` header, then the default. Switch
+it from the browser with ``js.set_locale("pt")``.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from .plurals import operands, plural_category
+from .plurals import operands, ordinal_category, plural_category
 
 LANG_COOKIE = "rw_lang"
 
@@ -37,6 +39,19 @@ def _plural_template(catalog: Mapping[str, str], tag: str, key: str, count: floa
         if template:
             break
     return template if template is not None else catalog.get(key)
+
+
+def _template(catalog: Mapping[str, str], tag: str, key: str, params: Mapping[str, Any]) -> str | None:
+    """The text for ``key``: the form for ``count`` (cardinal) or ``ordinal`` if one is given, else the key's own."""
+    count, ordinal = params.get("count"), params.get("ordinal")
+    if isinstance(count, int | float | Decimal):
+        return _plural_template(catalog, tag, key, count)
+    if isinstance(ordinal, int) and not isinstance(ordinal, bool):
+        for name in dict.fromkeys((ordinal_category(tag, ordinal), "other")):
+            template = catalog.get(f"{key}.{name}")
+            if template:
+                return template
+    return catalog.get(key)
 
 
 class _Missing(dict[str, Any]):
@@ -115,11 +130,7 @@ class I18n:
             catalog = self.catalogs.get(tag)
             if catalog is None:
                 continue
-            count = params.get("count")
-            if isinstance(count, int | float | Decimal):
-                template = _plural_template(catalog, tag, key, count)
-            else:
-                template = catalog.get(key)
+            template = _template(catalog, tag, key, params)
             if template is not None:
                 try:
                     return template.format_map(_Missing(params))

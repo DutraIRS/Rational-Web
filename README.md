@@ -267,7 +267,7 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [ ] Notifications: in-app, email and web push
 - [x] Translatable framework messages (validation summary, expired page, 404, rate limits)
 - [ ] Plurals by each language's rules (CLDR), and number and date formatting
-      *(in progress: plurals are built; number and date formatting is not)*
+      *(in progress: plurals and ordinals are built; number and date formatting is not)*
 - [ ] Progressive web apps (manifest, offline service worker), then desktop builds
 - [x] More events: pointer, hover, focus, key up, scroll, touch, drag and drop
 - [ ] Error boundaries: a part of the page that fails shows a fallback, not an error page

@@ -11,12 +11,14 @@ from pathlib import Path
 import pytest
 
 from rational import I18n
-from rational.plurals import Operands, operands, plural_category
+from rational.plurals import Operands, operands, ordinal_category, plural_category
 
 ROOT = Path(__file__).resolve().parent.parent
 CLDR = ROOT / "scripts" / "cldr" / "plurals.json"
 SAMPLE = re.compile(r"(\d+(?:\.\d+)?)(?:c(\d+))?")
 CARDINAL = json.loads(CLDR.read_text(encoding="utf-8"))["supplemental"]["plurals-type-cardinal"]
+ORDINALS = ROOT / "scripts" / "cldr" / "ordinals.json"
+ORDINAL = json.loads(ORDINALS.read_text(encoding="utf-8"))["supplemental"]["plurals-type-ordinal"]
 
 
 def expand(token: str) -> list[tuple[str, int]]:
@@ -82,6 +84,67 @@ def test_all_the_languages_and_all_the_samples_are_covered():
         "many",
         "other",
     }
+
+
+ORDINAL_CASES = [
+    (language, name.removeprefix("pluralRule-count-"), rule)
+    for language, rules in ORDINAL.items()
+    for name, rule in rules.items()
+]
+
+
+@pytest.mark.parametrize(
+    ("language", "category", "rule"), ORDINAL_CASES, ids=[f"{lang}-{cat}" for lang, cat, _ in ORDINAL_CASES]
+)
+def test_every_ordinal_sample_cldr_lists_is_in_its_category(language, category, rule):
+    found = samples(rule)
+    assert found and all(kind == "integer" for kind, _, _ in found)  # ordinals are whole numbers
+    wrong = [(digits, ordinal_category(language, int(digits))) for _, digits, _ in found]
+    assert [(digits, got) for digits, got in wrong if got != category] == []
+
+
+def test_all_the_ordinal_languages_are_covered():
+    assert len(ORDINAL) == 104 and sum(len(samples(rule)) for _, _, rule in ORDINAL_CASES) > 2000
+
+
+def test_ordinals_in_the_languages_the_docs_name():
+    assert [ordinal_category("en", n) for n in (1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101, 111)] == [
+        "one", "two", "few", "other", "other", "other", "other", "one", "two", "few", "one", "other",
+    ]  # fmt: skip
+    assert ordinal_category("en-GB", 22) == "two"  # from the language
+    assert ordinal_category("fr", 1) == "one" and ordinal_category("fr", 2) == "other"  # 1er, 2e
+    assert ordinal_category("pt", 1) == "other"  # 1º, 2º: one form
+    assert ordinal_category("xx", 1) == "other"  # no rules: other
+
+
+def test_translate_picks_the_ordinal_form():
+    i18n = I18n(
+        {
+            "en": {
+                "place.one": "{ordinal}st",
+                "place.two": "{ordinal}nd",
+                "place.few": "{ordinal}rd",
+                "place.other": "{ordinal}th",
+            },
+            "fr": {"place.one": "{ordinal}er", "place.other": "{ordinal}e"},
+        }
+    )
+    assert [i18n.translate("en", "place", ordinal=n) for n in (1, 2, 3, 4, 11, 12, 13, 21, 112)] == [
+        "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "112th",
+    ]  # fmt: skip
+    assert i18n.translate("fr", "place", ordinal=1) == "1er" and i18n.translate("fr", "place", ordinal=2) == "2e"
+    assert I18n({"en": {"place": "#{ordinal}"}}).translate("en", "place", ordinal=3) == "#3"  # no forms
+    assert i18n.translate("en", "place", ordinal=True) == "place"  # a bool is not a number of places
+
+
+def test_the_ordinal_rules_follow_babel():
+    pytest.importorskip("babel")
+    from babel import Locale
+
+    for language in ("en", "fr", "it", "sv", "ca", "cy", "hu", "ka", "kk", "mr", "ne", "sq", "bn", "gu", "as"):
+        locale = Locale.parse(language)
+        for number in [*range(300), 1000, 10000, 1000000]:
+            assert ordinal_category(language, number) == locale.ordinal_form(number), (language, number)
 
 
 def test_the_generated_module_is_what_the_script_writes():
