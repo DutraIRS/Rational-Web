@@ -280,10 +280,9 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
       *(in progress: radio group, date picker (the native input), combobox and data grid are built)*
 - [ ] Devtools: the component tree, state and patches of a page, in `--dev`
 - [ ] Hot reload that keeps the page's state
-- [ ] A PostgreSQL bus (`LISTEN`/`NOTIFY`), so several workers need only the database
-      *(built; waiting for review)*
+- [x] A PostgreSQL bus (`LISTEN`/`NOTIFY`), so several workers need only the database
 - [ ] CI runs several workers against a real Redis, and builds and starts the Docker recipe
-      *(written; it has not run in CI yet)*
+      *(written: it runs in CI from the next push)*
 - [x] Page views that cannot pile up: a quota per address, page snapshots deleted once nothing can use
       them, and a bounded amount of memory per page view
 - [ ] Personal pages kept out of shared caches (`private`, no `ETag`), and `no-store` on `@remote` responses

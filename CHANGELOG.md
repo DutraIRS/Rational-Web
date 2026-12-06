@@ -81,6 +81,15 @@ All notable changes to this project are documented here. The format follows
   in `rational.cache`.
 - The `http.request.completed` log record has a `route` field, the route template. `app.logging.observers`
   is called with every structured record, and the Redis bus, session driver and job store have `ping()`.
+- `PostgresBus`: a bus over PostgreSQL `LISTEN`/`NOTIFY`, so several workers need only the database
+  (`pip install "rational[postgres]"`). It takes a DSN or an `asyncpg` pool. A message of any size up to
+  16 MiB arrives whole (one notification holds less than 8,000 bytes, so larger ones travel in pieces), and
+  after losing its connection the bus reconnects with a growing delay and listens again. Messages sent while it
+  is away are missed, as with `RedisBus`. No SQL is built from a channel name or a message, and a name longer
+  than PostgreSQL keeps (63 bytes) is hashed, so two long room names never share a channel.
+- CI runs three worker processes of one app against real Redis and PostgreSQL, once with each bus, and checks
+  that a push, a session, a rate limit and a job work across them. It also builds the Docker recipe from the docs
+  on a project made by `rational new`, starts it, and checks that it answers and stops on `SIGTERM`.
 
 ### Changed
 - For custom backends: a session backend needs `discard(session)` and an `on_saved` attribute (`None`, or a
