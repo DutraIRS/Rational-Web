@@ -79,7 +79,7 @@ there**:
 |---|---|
 | Components | Props from annotations, `State` (component/page/session scope), keyed identity, async `mount()`/`render()` |
 | Primitives | `Text`, `Heading`, `Button`, `Link`, `Image`, `Badge`, `Avatar`, `Modal`, `Tabs`, `Table`, `Toast`, `Menu`, `ModelForm`, `Row`/`Column`/`Stack`/`Grid`, `Card`, `Container`, `Form`, `Input`, `Textarea`, `Select`, `Checkbox`, semantic regions, `h()` for anything else |
-| Events | `on_click`, `on_input` (debounced), `on_change`, `on_submit`, `on_enter`, `on_keydown`, `on_blur`; sync or async; lambdas capture values server-side |
+| Events | `on_click`, `on_input` (debounced), `on_change`, `on_submit`, `on_enter`, `on_keydown`, `on_blur`, and pointer, hover, focus, key up, scroll, touch and drag-and-drop events with typed payloads; sync or async; lambdas capture values server-side |
 | Forms | Pydantic validation from handler annotations; `FieldError` for business rules; messages shown under the right field |
 | Local interactions | `js.confirm`, `js.toggle_class`, `js.set_attr`, `js.focus`, `js.set_theme`... run with no round trip |
 | Styling | `Style` merging with `\|`, four theme presets, light/dark/system, responsive breakpoints and container queries |
@@ -269,8 +269,7 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [ ] Plurals by each language's rules (CLDR), and number and date formatting
       *(in progress: plurals are built; number and date formatting is not)*
 - [ ] Progressive web apps (manifest, offline service worker), then desktop builds
-- [ ] More events: pointer, hover, focus, key up, scroll, touch, drag and drop
-      *(in progress: built and tested; the docs are not written)*
+- [x] More events: pointer, hover, focus, key up, scroll, touch, drag and drop
 - [ ] Error boundaries: a part of the page that fails shows a fallback, not an error page
 - [ ] Client components: DOM refs, browser APIs and JavaScript modules from npm
 - [ ] More components: radio group, date picker, combobox, data grid, virtual lists, sortable lists

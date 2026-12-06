@@ -78,6 +78,7 @@ Not sure where *you* should start?
 
    how-it-works
    components
+   events
    more-components
    client-components
    styling

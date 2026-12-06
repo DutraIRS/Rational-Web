@@ -111,9 +111,10 @@ class Drag(Pointer):
     """A drag: for ``on_dragstart``, ``on_dragover``, ``on_drop`` and ``on_dragend``.
 
     ``item`` is what is being dragged: the ``drag=`` of the element picked up, as the browser reports it.
-    It is untrusted input like any other, so check it before acting on it. It is ``None`` for something
-    that did not come from the page (a file from the desktop). ``keyboard`` says the drag is made with
-    the keys. ``dropped`` is set on ``on_dragend`` only: whether it ended on a place that accepts the drop.
+    It is untrusted input like any other, so check it before acting on it. It is ``None`` for anything else
+    (a file from the desktop, text selected on the page). ``keyboard`` says the drag is made with the keys.
+    ``dropped`` is set on ``on_dragend`` only: whether it was dropped on one of the page's drop targets (an
+    element with ``on_drop``).
     """
 
     item: Annotated[str, Field(strict=True, max_length=MAX_ITEM_LENGTH)] | None = None

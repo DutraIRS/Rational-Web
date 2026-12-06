@@ -67,14 +67,14 @@ Python 3.14.7, Windows 11, Intel Core (Tiger Lake), single process.
      - Raw
      - gzip
    * - ``runtime.js`` (interactive pages only)
-     - 55.9 KiB
-     - 16.5 KiB
+     - 57.5 KiB
+     - 17.1 KiB
    * - ``islands.js`` (pages with client components only)
      - 35.9 KiB
      - 10.8 KiB
    * - Theme CSS (immutable, cached)
-     - 5.9 KiB
-     - 1.7 KiB
+     - 6.0 KiB
+     - 1.8 KiB
    * - Counter event response
      - 0.1 KiB
      - 0.1 KiB

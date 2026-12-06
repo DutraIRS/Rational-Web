@@ -55,6 +55,8 @@ Primitives
 .. automodule:: rational.components.overlay
    :members: Modal, Tabs, Table, Toast, Toasts, Menu, MenuItem
 
+.. _api-events:
+
 Events
 ------
 

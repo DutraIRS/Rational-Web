@@ -61,7 +61,9 @@ Events
    ``on_click=self.method``, a ``lambda`` (``lambda item=item: self.remove(item)``) or ``js.*``
    operations, alone or in a list. As on the server, ``on_input`` and ``on_change`` handlers receive
    the value, ``on_submit`` the form's fields as a dict, and a parameter annotated ``int``, ``float``,
-   ``bool`` or ``str`` is converted.
+   ``bool`` or ``str`` is converted. The pointer, hover, focus, key, scroll, touch and drag events of
+   :doc:`events` work too. A handler that asks for their payload (``pointer: Pointer``) is given a
+   dictionary, so it reads ``pointer["x"]``.
 
 Lifecycle
    ``mount()`` runs where the instance is created: on the server for the first render, in the browser

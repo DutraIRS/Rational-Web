@@ -194,6 +194,20 @@ These are the keys. A ``{name}`` in the text is a parameter your translation may
      - Unexpected response
    * - ``rw.browser.offline``
      - Could not reach the server
+   * - ``rw.browser.drag_picked_up``
+     - Picked up {item}. Use the arrow keys to choose where to drop it, Space or Enter to drop, Escape to cancel.
+   * - ``rw.browser.drag_over``
+     - {target}, {position} of {total}
+   * - ``rw.browser.drag_choose_first``
+     - Choose a place to drop it first.
+   * - ``rw.browser.drag_dropped``
+     - Dropped {item} on {target}
+   * - ``rw.browser.drag_cancelled``
+     - Cancelled
+   * - ``rw.browser.drag_item``
+     - item
+   * - ``rw.browser.drag_target``
+     - drop target
 
 What is translated, and where
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -208,14 +222,20 @@ What is translated, and where
   failed state of ``Suspense`` and the hidden label of ``HumanCheck`` are translated when the component is built
   while a page renders, which is where components are normally built. One built outside a render
   (in a module-level constant, say) is English.
-* **The browser runtime.** The runtime writes text into the page in one place: the lines under a
-  ``FileInput``. When it refuses a file before sending it, it uses ``rw.upload.too_large`` and
-  ``rw.upload.type_not_accepted``, which the server renders into the input in the visitor's language.
-  The two sentences it produces itself travel in ``rw-manifest`` as ``msg`` when your catalog translates
-  ``rw.browser.bad_response`` or ``rw.browser.offline``: the first is the ``message`` of the ``rw:error``
-  event for a reply that was not JSON, and the second is the ``message`` of the ``rw:offline`` event, which
-  fires when a request could not reach the server (an upload's line shows it too). Show them from your own
-  listeners if you want visitors to see them.
+* **The browser runtime.** The runtime writes text into the page in two places: the lines under a
+  ``FileInput``, and what a screen reader announces during a drag made with the keyboard. When it refuses a
+  file before sending it, it uses ``rw.upload.too_large`` and ``rw.upload.type_not_accepted``, which the
+  server renders into the input in the visitor's language. Its other sentences are the ``rw.browser.*``
+  keys, and the ones your catalog translates travel to the browser in ``rw-manifest`` as ``msg``:
+
+  * ``rw.browser.drag_*`` are the drag announcements. ``{item}`` and ``{target}`` are the names of the
+    dragged element and of the drop target (their ``aria-label``, else their text), which come from your
+    page; ``drag_item`` and ``drag_target`` name one that has neither. ``{position}`` and ``{total}`` say
+    which drop target of how many.
+  * ``rw.browser.bad_response`` is the ``message`` of the ``rw:error`` event for a reply that was not JSON,
+    and ``rw.browser.offline`` the ``message`` of the ``rw:offline`` event, which fires when a request could
+    not reach the server (an upload's line shows it too). Show those two from your own listeners if you want
+    visitors to see them.
 
 What stays English
 ~~~~~~~~~~~~~~~~~~

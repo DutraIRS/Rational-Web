@@ -447,6 +447,29 @@ def test_the_manifest_carries_only_the_browser_strings_the_app_translated():
         assert "msg" not in client.open("/").manifest
 
 
+def test_a_browser_string_reaches_the_runtime_with_its_placeholders_for_it_to_fill():
+    app = translated_app(
+        {
+            "rw.browser.drag_dropped": "Soltou {item} em {target}",
+            "rw.browser.drag_over": "{target}, {position} de {total}",
+            "rw.browser.drag_cancelled": "Cancelado",
+        }
+    )
+
+    @app.page("/")
+    class Home(Page):
+        def render(self):
+            return Button("x", on_click=lambda: None)
+
+    with TestClient(app) as client:
+        client.http.headers["accept-language"] = "pt"
+        assert client.open("/").manifest["msg"] == {
+            "drag_dropped": "Soltou {item} em {target}",
+            "drag_over": "{target}, {position} de {total}",
+            "drag_cancelled": "Cancelado",
+        }
+
+
 def test_the_runtime_falls_back_to_the_english_text_of_each_browser_key():
     source = (ROOT / "src/rational/static/runtime.js").read_text(encoding="utf-8")
     used = set(re.findall(r'say\("(\w+)", "([^"]+)"\)', source))

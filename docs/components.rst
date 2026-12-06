@@ -148,7 +148,8 @@ Events
 ------
 
 Pass a callable as ``on_click``, ``on_input``, ``on_change``, ``on_submit``,
-``on_keydown``, ``on_enter`` or ``on_blur``. Handlers run **on the server**, may be
+``on_keydown``, ``on_enter`` or ``on_blur``, or as one of the pointer, hover, focus, key, scroll,
+touch and drag events of :doc:`events`. Handlers run **on the server**, may be
 ``async``, and take zero or one argument whose annotation drives validation:
 
 .. code-block:: python
@@ -156,7 +157,8 @@ Pass a callable as ``on_click``, ``on_input``, ``on_change``, ``on_submit``,
    def increment(self): ...                     # no payload
    def set_age(self, value: int): ...           # input/change value, validated as int
    def save(self, form: SignupForm): ...        # submit: a Pydantic model
-   def raw(self, event: Event): ...             # name, value, key, form
+   def moved(self, pointer: Pointer): ...       # where the pointer is (see Events)
+   def raw(self, event: Event): ...             # name, value, key, form, data
 
 Invalid input never reaches the handler: the browser receives the errors and shows them
 next to the matching fields (``aria-invalid`` + the field's error slot). For rules a type

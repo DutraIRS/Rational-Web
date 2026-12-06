@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from rational import App, Component, Drag, KeyPress, Page, Pointer, Scroll, State, Text, Touch, h, throttle
+from rational import App, Component, Drag, I18n, KeyPress, Page, Pointer, Scroll, State, Text, Touch, h, throttle
 from tests.browser._support import collect_errors, playwright, serve
 
 pytestmark = pytest.mark.browser
@@ -135,14 +135,26 @@ class Lab(Component):
                     on_drop=self.drop,
                     style_="margin:8px;padding:12px;border:1px dashed",
                 ),
+                h("div", id="zone-3", on_drop=self.drop, style_="margin:8px;padding:12px;border:1px dashed"),  # no name
             ),
             style_="display:flex;flex-wrap:wrap;align-items:flex-start",
         )
 
 
+# The visitors whose browser asks for Portuguese hear the keyboard drag in it.
+PORTUGUESE = {
+    "rw.browser.drag_picked_up": "Pegou {item}. Use as setas para escolher onde soltar, Espaço ou Enter para soltar.",
+    "rw.browser.drag_over": "{target}, {position} de {total}",
+    "rw.browser.drag_choose_first": "Escolha primeiro onde soltar.",
+    "rw.browser.drag_dropped": "Soltou {item} em {target}",
+    "rw.browser.drag_cancelled": "Cancelado",
+    "rw.browser.drag_target": "área de soltar",
+}
+
+
 @pytest.fixture(scope="module")
 def app():
-    app = App()
+    app = App(i18n=I18n({"en": {}, "pt": PORTUGUESE}))
 
     @app.page("/")
     class Home(Page):
@@ -163,7 +175,7 @@ def url(app):
 @pytest.fixture
 def page(browser, url):
     SEEN.clear()
-    context = browser.new_context(viewport={"width": 900, "height": 900})
+    context = browser.new_context(locale="en-US", viewport={"width": 900, "height": 900})  # whatever the machine's
     page = context.new_page()
     page.errors = collect_errors(page)
     page.goto(url)
@@ -329,20 +341,39 @@ def test_scrolling_the_page_does_not_send_an_element_scroll(page):
 # -- touch --------------------------------------------------------------------------------------------
 
 
+class Finger:
+    """One finger on a touch screen: real touch input in Chromium; in the other engines, which take no touch
+    input from a test, the touch events a finger makes, dispatched on the element."""
+
+    def __init__(self, browser, context, page, selector):
+        self.target = page.locator(selector)
+        self.cdp = context.new_cdp_session(page) if browser.browser_type.name == "chromium" else None
+
+    def touch(self, phase, x, y):
+        if self.cdp is not None:
+            kind = {"start": "touchStart", "move": "touchMove", "end": "touchEnd"}[phase]
+            points = [] if phase == "end" else [{"x": x, "y": y, "id": 3}]
+            self.cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+        else:
+            point = [{"identifier": 3, "clientX": x, "clientY": y}]
+            down = [] if phase == "end" else point
+            self.target.dispatch_event(
+                f"touch{phase}", {"touches": down, "targetTouches": down, "changedTouches": point}
+            )
+
+
 def test_touch_start_move_and_end_carry_the_fingers(browser, url):
     SEEN.clear()
     context = browser.new_context(has_touch=True, viewport={"width": 900, "height": 900})
     page = context.new_page()
     page.goto(url)
     x, y = centre(page, "#touchpad")
-    cdp = context.new_cdp_session(page)
-    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y, "id": 3}]})
+    finger = Finger(browser, context, page, "#touchpad")
+    finger.touch("start", x, y)
     for step in range(1, 6):
-        cdp.send(
-            "Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x + step * 5, "y": y, "id": 3}]}
-        )
+        finger.touch("move", x + step * 5, y)
         page.wait_for_timeout(30)
-    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    finger.touch("end", x + 25, y)
     wait_until(page, lambda: len(of("touch")) >= 3 and of("touch")[-1].touches == [])
     first, *_, last = of("touch")
     assert [t.x for t in first.touches] == [pytest.approx(x, abs=1)]
@@ -366,15 +397,17 @@ def test_a_moving_pointer_never_trips_the_servers_rate_limit(page):
     page.mouse.move(box["x"] + 10, box["y"] + 10)
     started = time.time()
     i = 0
-    while time.time() - started < 3:
+    # At least three seconds and a hundred moves (WebKit's wheel is slow to drive): the browser sees far more
+    # events than the server should.
+    while time.time() - started < 3 or i <= 100:
         page.mouse.move(box["x"] + 10 + i % 150, box["y"] + 10 + i % 80)
         if i % 5 == 0:
             page.mouse.wheel(0, 3)
         i += 1
+    elapsed = time.time() - started
     page.wait_for_timeout(600)
-    assert i > 100  # the test really did move a lot: the browser saw far more events than the server
     sent = len(of("scroll")) + len(of("move"))
-    assert sent <= 3 * 20, f"{sent} events in 3 seconds"
+    assert sent <= elapsed * 20, f"{sent} events in {elapsed:.1f} seconds"
     assert [code for code in page.evaluate("window.__rw") if code in ("rate_limited", "offline")] == []
     assert page.errors == []
     # and the newest scroll position arrived
@@ -422,8 +455,33 @@ def test_a_dragged_item_is_dropped_with_its_identity(page):
     assert start.item == "a" and start.dropped is None
     assert end.item == "a" and end.dropped is True
     zone = page.locator("#zone-2").bounding_box()
-    assert 0 <= drop.offset_x <= zone["width"] and drop.width == zone["width"]
+    # Firefox's layout units round differently in the page and in Playwright's bounding box (93.11667 / 93.1167).
+    assert 0 <= drop.offset_x <= zone["width"] and drop.width == pytest.approx(zone["width"], abs=0.01)
     assert page.locator("[data-rw-drop-over]").count() == 0  # the highlight is gone
+    assert problems(page) == []
+
+
+def test_once_a_drag_ends_out_of_the_page_a_file_dropped_later_has_no_item(page):
+    """The element picked up is replaced while it is dragged, so its dragend never reaches the document."""
+    source = page.locator("#item-a").bounding_box()
+    pad = page.locator("#pad").bounding_box()
+    page.mouse.move(source["x"] + 5, source["y"] + 5)
+    page.mouse.down()
+    page.mouse.move(pad["x"] + 20, pad["y"] + 20, steps=8)
+    wait_until(page, lambda: of("drag"))
+    page.evaluate("const a = document.getElementById('item-a'); a.replaceWith(a.cloneNode(true))")
+    page.mouse.up()
+    page.evaluate(
+        """() => {
+            const zone = document.getElementById('zone-1'), files = new DataTransfer();
+            files.items.add(new File(['hello'], 'notes.txt', {type: 'text/plain'}));
+            for (const type of ['dragenter', 'dragover', 'drop']) {
+                zone.dispatchEvent(new DragEvent(type, {bubbles: true, cancelable: true, dataTransfer: files}));
+            }
+        }"""
+    )
+    wait_until(page, lambda: of("drop"))
+    assert of("drop")[0].item is None
     assert problems(page) == []
 
 
@@ -434,11 +492,12 @@ def test_dragging_over_a_drop_target_marks_it_for_css_and_reports_dragover(page)
     page.mouse.down()
     page.mouse.move(zone["x"] + 20, zone["y"] + 10, steps=8)
     playwright.expect(page.locator("#zone-1")).to_have_attribute("data-rw-drop-over", "")
+    playwright.expect(page.locator("#item-b")).to_have_attribute("data-rw-dragging", "")
     wait_until(page, lambda: of("over"))
     assert of("over")[0].item == "b"
     page.mouse.up()
     page.wait_for_timeout(200)
-    assert page.locator("[data-rw-drop-over]").count() == 0
+    assert page.locator("[data-rw-drop-over], [data-rw-dragging]").count() == 0
 
 
 def test_a_drop_outside_any_target_is_not_dropped(page):
@@ -457,6 +516,9 @@ def test_the_keyboard_can_pick_up_move_and_drop(page):
     page.keyboard.press("ArrowDown")
     playwright.expect(page.locator("#zone-2")).to_have_attribute("data-rw-drop-over", "")
     assert "Zone two" in page.locator("#rw-announcer").text_content()
+    # The theme shows where it would land and what is being moved, for those who see the page.
+    assert page.locator("#zone-2").evaluate("(el) => getComputedStyle(el).outlineStyle") == "dashed"
+    assert page.locator("#item-a").evaluate("(el) => getComputedStyle(el).opacity") == "0.6"
     page.keyboard.press("Enter")
     wait_until(page, lambda: of("drop") and len(of("drag")) == 2)
     drop = of("drop")[0]
@@ -485,6 +547,43 @@ def test_letting_go_before_choosing_a_place_asks_for_one(page):
     assert of("drop") == []
     page.keyboard.press("Tab")  # moving on cancels
     wait_until(page, lambda: len(of("drag")) == 2)
+
+
+def test_a_drop_target_without_a_name_is_announced_as_a_drop_target(page):
+    page.locator("#item-a").focus()
+    page.keyboard.press("Space")
+    for _ in range(3):
+        page.keyboard.press("ArrowDown")
+    playwright.expect(page.locator("#rw-announcer")).to_have_text("drop target, 3 of 3")
+    page.keyboard.press("Escape")
+
+
+def test_the_keyboard_drag_is_announced_in_the_visitors_language(browser, url):
+    context = browser.new_context(locale="pt-BR", viewport={"width": 900, "height": 900})
+    page = context.new_page()
+    errors = collect_errors(page)
+    page.goto(url)
+    said = page.locator("#rw-announcer")
+    page.locator("#item-a").focus()
+    page.keyboard.press("Space")
+    playwright.expect(said).to_have_text(
+        "Pegou Alpha. Use as setas para escolher onde soltar, Espaço ou Enter para soltar."
+    )
+    page.keyboard.press("Space")
+    playwright.expect(said).to_have_text("Escolha primeiro onde soltar.")
+    page.keyboard.press("ArrowDown")
+    playwright.expect(said).to_have_text("Zone one, 1 de 3")  # the names come from the page, as written
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    playwright.expect(said).to_have_text("área de soltar, 3 de 3")
+    page.keyboard.press("Escape")
+    playwright.expect(said).to_have_text("Cancelado")
+    page.keyboard.press("Space")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    playwright.expect(said).to_have_text("Soltou Alpha em Zone one")
+    assert errors == []
+    context.close()
 
 
 # -- without the script ------------------------------------------------------------------------------

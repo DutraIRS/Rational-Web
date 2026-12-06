@@ -21,8 +21,10 @@
   const timers = new Map();
 
   // The runtime's own notices: English here, the visitor's language when the page's manifest carries it
-  // (the app translated rw.browser.<name>).
+  // (the app translated rw.browser.<name>). fill() puts values into a text's {placeholders}; an unknown one stays.
   const say = (name, english) => (M.msg && M.msg[name]) || english;
+  const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const fill = (text, values) => text.replace(/\{(\w+)\}/g, (whole, key) => (hasOwn(values, key) ? String(values[key]) : whole));
 
   // ---- event delegation ------------------------------------------------------------
   // Events that bubble are caught once, on the document. Focus is caught as focusin/focusout, which bubble.
@@ -46,7 +48,7 @@
     document.addEventListener(domType, (e) => {
       if (domType === "dragstart" || domType === "dragover" || domType === "drop") dragPhase(domType, e);
       handle(e, name);
-      if (domType === "dragend") { dragging = null; markDrop(null); }  // after its handler has heard the item
+      if (domType === "dragend") { dragging = null; clearDragMarks(); }  // after its handler has heard the item
       if (domType === "keydown" && e.key === "Enter" && !e.isComposing) handle(e, "enter");
     }, { passive: domType.startsWith("touch") });
   }
@@ -186,10 +188,9 @@
 
   function dragData(el, e) {
     const ended = e.type === "dragend";
-    const dropped = e.rwDropped ?? (e.dataTransfer ? e.dataTransfer.dropEffect !== "none" : null);
     return {
       ...pointerData(el, e), item: dragging ? dragging.item : null, keyboard: Boolean(e.rwKeyboard),
-      dropped: ended ? dropped : null,
+      dropped: ended ? e.rwDropped ?? Boolean(dragging && dragging.dropped) : null,
     };
   }
 
@@ -216,9 +217,11 @@
   // The mouse uses the browser's own drag and drop. The keyboard path: Space or Enter on a draggable element
   // picks it up, the arrow keys move between drop targets, Space or Enter drops, Escape cancels. It fires
   // the same events (dragstart, dragover, drop, dragend), flagged keyboard, and announces each step.
+  // What is dragged and whether it was dropped are kept here, not read back from the browser's dataTransfer,
+  // which engines fill differently (WebKit can hide a custom type until the drop and report no dropEffect).
   const DROP = "[data-rw-on-drop],[data-rw-js-drop],[data-rw-x-drop]";
   const ITEM_TYPE = "application/x-rational-item";
-  let dragging = null;  // { item } while something from this page is dragged
+  let dragging = null;  // { item, dropped } from a dragstart on this page to its dragend (item null for text, a link...)
   let grab = null;  // { el, targets, at } during a keyboard drag
 
   function dragPhase(type, e) {
@@ -226,21 +229,32 @@
     if (!target) return;
     if (type === "dragstart") {
       const el = target.closest("[data-rw-drag]");
-      dragging = el ? { item: el.getAttribute("data-rw-drag") } : null;
+      const drag = dragging = { item: el ? el.getAttribute("data-rw-drag") : null, dropped: false };
+      // Marked once the browser has taken its picture of the element, which follows the pointer undimmed.
+      if (el) setTimeout(() => { if (dragging === drag) el.setAttribute("data-rw-dragging", ""); }, 0);
       if (el && e.dataTransfer) {
         e.dataTransfer.setData(ITEM_TYPE, dragging.item);  // Firefox does not start a drag without data
         e.dataTransfer.effectAllowed = "move";
       }
+      // dragend goes to the element picked up. One that left the page during the drag (a re-render replaced
+      // it) does not pass it on to the document, so it says here that the drag is over.
+      target.addEventListener("dragend", () => { if (!target.isConnected) { dragging = null; clearDragMarks(); } }, { once: true });
     } else {
-      // Something that did not start on this page (a file, text) has no item.
-      if (dragging && e.dataTransfer && !e.dataTransfer.types.includes(ITEM_TYPE)) dragging = null;
+      // A drag that began somewhere else (a file from the desktop) had no dragstart here, so it has no item.
       const zone = target.closest(DROP);
       if (zone) {
         e.preventDefault();  // tells the browser a drop is welcome here
         if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+        if (type === "drop" && dragging) dragging.dropped = true;
       }
       markDrop(type === "dragover" ? zone : null);
     }
+  }
+
+  // data-rw-dragging marks the element being dragged; once the drag is over, nothing is marked.
+  function clearDragMarks() {
+    markDrop(null);
+    for (const el of document.querySelectorAll("[data-rw-dragging]")) el.removeAttribute("data-rw-dragging");
   }
 
   // data-rw-drop-over marks the drop target the drag is over, so CSS can show it.
@@ -270,9 +284,11 @@
     region.textContent = text;
   }
 
-  function labelOf(el) {
-    return el.getAttribute("aria-label") || el.textContent.replace(/\s+/g, " ").trim().slice(0, 60) || el.getAttribute("data-rw-drag") || "item";
+  function labelOf(el, unnamed) {
+    return el.getAttribute("aria-label") || el.textContent.replace(/\s+/g, " ").trim().slice(0, 60) || el.getAttribute("data-rw-drag") || unnamed;
   }
+  const itemName = (el) => labelOf(el, say("drag_item", "item"));
+  const targetName = (el) => labelOf(el, say("drag_target", "drop target"));
 
   // An event of our own, shaped like the browser's, for a drag made with the keys.
   function dragEvent(type, el, key, dropped) {
@@ -289,10 +305,10 @@
     if (!targets.length) return;
     key.preventDefault();
     grab = { el, targets, at: -1 };
-    dragging = { item: el.getAttribute("data-rw-drag") };
+    dragging = { item: el.getAttribute("data-rw-drag"), dropped: false };
     el.setAttribute("data-rw-dragging", "");
     handle(dragEvent("dragstart", el, key), "dragstart");
-    announce(`Picked up ${labelOf(el)}. Use the arrow keys to choose where to drop it, Space or Enter to drop, Escape to cancel.`);
+    announce(fill(say("drag_picked_up", "Picked up {item}. Use the arrow keys to choose where to drop it, Space or Enter to drop, Escape to cancel."), { item: itemName(el) }));
   }
 
   function moveGrab(step, key) {
@@ -301,7 +317,7 @@
     markDrop(zone);
     zone.scrollIntoView({ block: "nearest" });
     handle(dragEvent("dragover", zone, key), "dragover");
-    announce(`${labelOf(zone)}, ${grab.at + 1} of ${grab.targets.length}`);
+    announce(fill(say("drag_over", "{target}, {position} of {total}"), { target: targetName(zone), position: grab.at + 1, total: grab.targets.length }));
   }
 
   function letGo(drop, key) {
@@ -313,7 +329,9 @@
     el.removeAttribute("data-rw-dragging");
     handle(dragEvent("dragend", el, key, Boolean(zone)), "dragend");
     dragging = null;
-    announce(zone ? `Dropped ${labelOf(el)} on ${labelOf(zone)}` : "Cancelled");
+    announce(zone
+      ? fill(say("drag_dropped", "Dropped {item} on {target}"), { item: itemName(el), target: targetName(zone) })
+      : say("drag_cancelled", "Cancelled"));
   }
 
   const GRAB_STEPS = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
@@ -327,7 +345,7 @@
       moveGrab(GRAB_STEPS[e.key], e);
     } else if (e.key === " " || e.key === "Enter") {
       e.preventDefault();
-      if (grab.at < 0) announce("Choose a place to drop it first."); else letGo(true, e);
+      if (grab.at < 0) announce(say("drag_choose_first", "Choose a place to drop it first.")); else letGo(true, e);
     } else if (e.key === "Escape" || e.key === "Tab") {
       if (e.key === "Escape") e.preventDefault();
       letGo(false, e);
@@ -496,12 +514,11 @@
     const most = M.upload_max || Infinity;
     const cap = rule.max > 0 ? Math.min(rule.max, most) : most;
     if (file.size > cap) {
-      const message = (list?.getAttribute("data-rw-too-large") || "").replace("{size}", sizeText(cap));
-      return { code: "too_large", message };
+      return { code: "too_large", message: fill(list?.getAttribute("data-rw-too-large") || "", { size: sizeText(cap) }) };
     }
     const type = TYPE_ALIASES[file.type.toLowerCase()] || file.type.toLowerCase();
     if (type && !typeAccepted(type, Array.isArray(rule.accept) ? rule.accept : [])) {
-      return { code: "unsupported_type", message: (list?.getAttribute("data-rw-wrong-type") || "").replace("{type}", type) };
+      return { code: "unsupported_type", message: fill(list?.getAttribute("data-rw-wrong-type") || "", { type }) };
     }
     return null;  // a file of no known type is the server's to judge, by its first bytes
   }

@@ -89,6 +89,17 @@ MESSAGES: dict[str, str] = {
     # The browser runtime (they travel in the page's manifest)
     "rw.browser.bad_response": "Unexpected response",
     "rw.browser.offline": "Could not reach the server",
+    # What a screen reader hears during a drag made with the keyboard. {item} and {target} are the names of
+    # the dragged element and of the drop target; {position} and {total} say which target of how many.
+    "rw.browser.drag_picked_up": (
+        "Picked up {item}. Use the arrow keys to choose where to drop it, Space or Enter to drop, Escape to cancel."
+    ),
+    "rw.browser.drag_over": "{target}, {position} of {total}",
+    "rw.browser.drag_choose_first": "Choose a place to drop it first.",
+    "rw.browser.drag_dropped": "Dropped {item} on {target}",
+    "rw.browser.drag_cancelled": "Cancelled",
+    "rw.browser.drag_item": "item",
+    "rw.browser.drag_target": "drop target",
 }
 
 # The browser runtime's strings: the manifest carries the ones an app translated.

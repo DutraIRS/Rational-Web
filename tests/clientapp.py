@@ -9,13 +9,17 @@ from rational import (
     Checkbox,
     Column,
     Component,
+    Drag,
     Input,
+    KeyPress,
     Page,
+    Pointer,
     RemoteError,
     Row,
     State,
     Text,
     computed,
+    h,
     watch,
 )
 from rational.backend import Service, remote
@@ -331,9 +335,44 @@ class ClientSwapper(ClientComponent):
         return Column(Button("Client swap", on_click=self.swap), Slow() if self.slow else Counter(label="Quick"))
 
 
+class Gestures(ClientComponent):
+    """The newer events, handled in the browser: a handler that asks for a Pointer, KeyPress or Drag gets a dict."""
+
+    note = State("nothing yet")
+    over = State(False)
+
+    def pressed(self, p: Pointer):
+        self.note = f"pressed with {p['pointer_type']} button {p['button']}"
+
+    def hovered(self, over: bool):
+        self.over = over
+
+    def released(self, key: KeyPress):
+        self.note = f"released {key['key']}"
+
+    def dropped(self, d: Drag):
+        self.note = f"dropped {d['item']} keyboard={d['keyboard']}"
+
+    def render(self):
+        box = "margin:8px;padding:12px;border:1px solid"
+        return Column(
+            h("div", "Press here", id="press-pad", on_pointerdown=self.pressed, on_hover=self.hovered, style_=box),
+            h("input", id="type-here", aria_label="Type here", on_keyup=self.released),
+            h("div", "Card", id="card", drag="card", style_=box),
+            h("div", "Bin", id="bin", on_drop=self.dropped, style_=box),
+            Text(f"over={self.over}", id="over"),
+            Text(self.note, id="note"),
+        )
+
+
 def make_app():
     app = App()
     app.service(Todos)
+
+    @app.page("/gestures")
+    class GesturesPage(Page):
+        def render(self):
+            return Gestures()
 
     @app.page("/signup")
     class SignupPage(Page):

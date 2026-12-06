@@ -119,8 +119,12 @@ All notable changes to this project are documented here. The format follows
   typed and bounded; `on_click`, `on_keydown` and `on_enter` can ask for one too. The browser sends the
   frequent ones (pointer moves, scrolling) at most every 0.1 s; `@throttle(seconds)` changes that.
   `drag="id"` makes an element draggable, with the mouse and with the keyboard (Space to pick up, arrows to
-  choose a drop target, Space to drop, Escape to cancel), announced to screen readers. Client components get
-  the new events too.
+  choose a drop target, Space to drop, Escape to cancel), announced to screen readers in the visitor's
+  language (the `rw.browser.drag_*` keys). `Drag.dropped` says whether it landed on one of the page's drop
+  targets. The theme marks a drag for the eye: a grabbing cursor, the dragged element dimmed, and a dashed
+  outline on the drop target it is over or that the keys chose (`[data-rw-drag]`, `[data-rw-dragging]`,
+  `[data-rw-drop-over]`). It works the same in Chromium, Firefox and WebKit. Client components get the new
+  events too, with their payload as a dictionary.
 - `RadioGroup`, `DatePicker` (the browser's date input, with typed `min`/`max`) and `Combobox` (a static list
   filtered in the browser, or options loaded as the visitor types with `on_search`), each labelled and
   following its WAI-ARIA pattern, with `bind=`, `help=` and `error=` like `Input`.
@@ -146,6 +150,8 @@ All notable changes to this project are documented here. The format follows
   Windows registry, where Excel claims `.csv`), and a CSV that a Windows browser calls an Excel file is taken
   as a CSV when its bytes are text.
 - Docs: a "File uploads" page.
+- Docs: an "Events" page: every event and its payload, streams and `@throttle`, hover and touch, drag and drop
+  with the keyboard, and testing them; with a task board you can run.
 - Docs: a "How it works" page with a diagram and a glossary; a troubleshooting page for HTTP 410, 409, 403 and
   429 and `ClientCompileError`; how-to guides for sign-in from start to end, routing, running behind nginx and
   Docker Compose (server-sent events and WebSockets included), and running several workers, with their code

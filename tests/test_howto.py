@@ -43,6 +43,11 @@ def uploads(monkeypatch, tmp_path):
     return module
 
 
+@pytest.fixture
+def events():
+    return load("events")
+
+
 def get(client: TestClient, path: str):
     return client.http.get(path, headers=HTML, follow_redirects=False)
 
@@ -289,3 +294,40 @@ def test_uploads_refuse_what_the_page_says_they_refuse(uploads):
         assert big["error"]["code"] == "too_large"
         folder = uploads.storage.directory
         assert not folder.exists() or not any(folder.iterdir())  # nothing refused is kept
+
+
+# -- events -----------------------------------------------------------------------------------------------
+
+
+def cards_in(view, column: str) -> list[str]:
+    [section] = view.dom.find_all("section", aria_label=column)
+    return [card.text for card in section.find_all("li")]
+
+
+def drop(view, item: str, column: str):
+    target = view.find(column, "drop")  # found again each time: the page renders after every drop
+    return view.fire(target.get("data-rw-on-drop"), {"data": {"x": 0, "y": 0, "item": item}})
+
+
+def test_events_a_card_dropped_on_a_column_moves_there(events):
+    with TestClient(events.app) as client:
+        board = client.open("/")
+        assert cards_in(board, "Done") == []
+        drop(board, "docs", "Done")
+        assert cards_in(board, "Done") == ["Write the docs"]
+        assert cards_in(board, "To do") == ["Fix the sign-in bug"]
+        drop(board, "no-such-card", "Done")  # what the browser says was dropped is checked
+        assert cards_in(board, "Done") == ["Write the docs"]
+        assert all(li.get("draggable") == "true" and li.get("tabindex") == "0" for li in board.dom.find_all("li"))
+
+
+def test_events_the_note_says_how_much_of_it_was_read(events):
+    with TestClient(events.app) as client:
+        page = client.open("/")
+        note = page.find("Note", "scroll")
+        assert note.get("data-rw-throttle-scroll") == "250"
+        sizes = {"left": 0, "content_width": 300, "view_width": 300, "content_height": 1200, "view_height": 200}
+        page.fire(note.get("data-rw-on-scroll"), {"data": {"top": 500, **sizes}})
+        assert "Read: 50%" in page.text
+        page.fire(note.get("data-rw-on-scroll"), {"data": {"top": 1000, **sizes}})
+        assert "Read: 100%" in page.text

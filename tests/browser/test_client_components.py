@@ -1,5 +1,7 @@
 """Client components in a real browser: compiled Python runs locally, with no round trips."""
 
+import time
+
 import pytest
 
 from tests.browser._support import collect_errors, playwright, serve
@@ -136,7 +138,9 @@ def test_a_loop_stops_once_its_component_leaves_the_page_even_if_it_catches_erro
     page.on("console", lambda m: output.append(m.text) if m.text in ("tick", "caught") else None)
     page.goto(live + "/ticker")
     page.wait_for_function("document.querySelector('rw-island').__rw")
-    page.wait_for_timeout(100)
+    deadline = time.time() + 5  # the first tick, however busy the machine is
+    while "tick" not in output and time.time() < deadline:
+        page.wait_for_timeout(25)
     assert "tick" in output
     page.get_by_role("button", name="Stop ticking").click()  # a server event removes the component
     page.get_by_text("Stopped").wait_for()
@@ -167,3 +171,33 @@ def test_a_client_component_swapped_for_another_kind_is_replaced(browser, live):
     page.get_by_role("button", name="Quick plus").click()
     page.get_by_text("Quick: 1").wait_for()
     assert page.evaluate("window.__rw_errors") == [] and errors == []
+
+
+def test_client_components_hear_pointer_hover_key_and_drag_events_with_their_data(browser, live):
+    page = browser.new_page()
+    errors = collect_errors(page)
+    sent = []
+    page.on("request", lambda r: sent.append(r.url) if "/_rational/event" in r.url else None)
+    page.goto(live + "/gestures")
+    page.wait_for_function("Array.from(document.querySelectorAll('rw-island')).every((el) => el.__rw)")
+    note, over = page.locator("#note"), page.locator("#over")
+
+    page.locator("#press-pad").hover()
+    playwright.expect(over).to_have_text("over=True")
+    page.mouse.down()
+    playwright.expect(note).to_have_text("pressed with mouse button 0")
+    page.mouse.up()
+    page.mouse.move(0, 0)
+    playwright.expect(over).to_have_text("over=False")
+
+    page.locator("#type-here").press("a")
+    playwright.expect(note).to_have_text("released a")
+
+    page.locator("#card").focus()
+    page.keyboard.press("Space")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    playwright.expect(note).to_have_text("dropped card keyboard=True")
+    assert sent == []  # every handler ran in the browser
+    assert errors == []
+    page.close()
