@@ -23,8 +23,8 @@ const recommended = [
 const browser = [
   "AbortController", "CSS", "atob", "btoa", "CustomEvent", "DOMParser", "Element", "Event", "EventSource", "FormData",
   "HTMLInputElement", "HTMLOptionElement", "HTMLSelectElement", "HTMLTextAreaElement", "URL", "URLSearchParams",
-  "WebSocket", "XMLHttpRequest", "clearTimeout", "console", "document", "fetch", "history", "location", "matchMedia", "navigator",
-  "queueMicrotask", "setTimeout", "window",
+  "WebSocket", "XMLHttpRequest", "clearInterval", "clearTimeout", "console", "document", "fetch", "history", "location", "matchMedia", "navigator",
+  "performance", "queueMicrotask", "setInterval", "setTimeout", "window",
 ];
 
 export default [

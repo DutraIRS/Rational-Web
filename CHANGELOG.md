@@ -65,6 +65,11 @@ All notable changes to this project are documented here. The format follows
   bounds the page size; `grid_view()` does the same for a sort or page taken from the URL.
 
 ### Added
+- Devtools in `--dev`: a **Rational** button on every page with events opens a panel with the page's
+  component tree as the server holds it (each component's class and file, props, state, handlers, and a
+  client component's state in the browser; hover to outline it) and the newest 100 updates (the event and
+  the method it ran, its payload, round-trip time, and each patch; pushed updates too). It reads
+  `/_rational/dev/inspect`, which exists in debug mode only.
 - Client components reach the browser. `canvas = Ref()` with `h("canvas", ref=self.canvas)` gives the
   element as `self.canvas.current` (`None` on the server); `browser` is the page's global scope
   (`browser.localStorage`, `browser.navigator.clipboard`...), and `new(browser.Date)` builds a JavaScript

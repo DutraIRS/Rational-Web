@@ -394,6 +394,7 @@
     if (!quiet) document.documentElement.setAttribute("data-rw-busy", "");
     if (el && item.name !== "input" && !quiet) el.setAttribute("aria-busy", "true");
     try {
+      const started = performance.now();
       const res = await send(item);
       if (mine !== epoch) return;  // we navigated away while this was in flight
       if (res.status === 410) { location.reload(); return; }
@@ -410,7 +411,7 @@
       const seq = typeof data.seq === "number" ? data.seq : Infinity;
       held.sort((a, b) => a.seq - b.seq);
       while (held.length && held[0].seq < seq) apply(held.shift());
-      apply(data);
+      apply(data, { handler: item.handler, event: item.name, payload: item.payload, ms: performance.now() - started });
       while (held.length) apply(held.shift());
       if (data.error) { rollback(item, data); showError(data.error, el); }
       else if (el && item.name === "submit") clearErrors(el);
@@ -695,7 +696,8 @@
     }
   }
 
-  function apply(data) {
+  // cause: the event whose response this is (for the devtools); none for a batch the server pushed.
+  function apply(data, cause) {
     if (typeof data.seq === "number" && data.seq > lastSeq) lastSeq = data.seq;
     load(data.load);
     if (typeof data.rev === "number") rev = data.rev;
@@ -735,6 +737,7 @@
       else if (a.op === "js") runOps(a.ops, document.body);
     }
     emit(document, "rw:updated", { rev });
+    if (window.rational._trace) window.rational._trace(data, cause || null);  // the devtools, in --dev
   }
 
   function dropCss() {
@@ -1282,6 +1285,8 @@
     _runOps: runOps,
     _go: (url) => { if (isSameOrigin(url)) go(url.startsWith("/") ? (M.base || "") + url : url); },
     get _debug() { return Boolean(M.debug); },
+    get _page() { return M.page; },
+    _trace: null,
     get _base() { return M.base || ""; },
     /** Call a @remote method: rational.call("todo", "add", {title: "x"}) -> POST /api/todo/add.
      *  Options: {verb: "GET"} for @remote(method="GET"), whose arguments travel as the query string;

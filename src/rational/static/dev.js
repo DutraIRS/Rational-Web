@@ -1,8 +1,10 @@
-/* Rational Web development helper: live reload + event error overlay. Served only in debug mode. */
+/* Rational Web development helper: live reload, the event error overlay and the devtools panel.
+ * Served only in debug mode. */
 (() => {
   "use strict";
   // Live reload: the server's boot id changes whenever uvicorn restarts after a code change.
   const BOOT_URL = new URL("dev/boot", document.currentScript.src).href;  // works under any root path
+  const INSPECT_URL = new URL("dev/inspect", document.currentScript.src).href;
   let boot = null;
   async function poll() {
     try {
@@ -50,4 +52,238 @@
     box.append(details);
     document.body.append(box);
   }
+
+  // ---- devtools: the page's components with their props and state, and what each update changed ----------
+  const MAX_LOG = 100;
+  const PANEL = "position:fixed;top:0;right:0;bottom:0;width:min(440px,100vw);z-index:2147483646;display:flex;" +
+    "flex-direction:column;background:#160e1a;color:#f2e9f0;border-left:1px solid #4a2d52;" +
+    "font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;box-shadow:-12px 0 40px rgb(0 0 0/.35)";
+  const BUTTON = "background:none;border:1px solid #6b4775;color:inherit;border-radius:6px;cursor:pointer;" +
+    "padding:2px 8px;font:inherit";
+  const tools = {
+    log: [], snap: null, open: false, tab: "components", closed: new Set(), fetching: null, timer: 0,
+    outlined: null, islands: "",
+  };
+
+  function json(value) {
+    if (value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 1 && "repr" in value) {
+      return value.repr;  // a value that is not JSON data, as Python's repr
+    }
+    return JSON.stringify(value, null, 1).replace(/\n\s*/g, " ");
+  }
+
+  function setupTools() {
+    const R = window.rational;
+    if (!R || !R._page || document.getElementById("rw-devtools-toggle")) return;  // no events: nothing runs on the server
+    R._trace = record;
+    const toggle = el("button", "position:fixed;left:12px;bottom:12px;z-index:2147483646;background:#160e1a;" +
+      "color:#f2e9f0;border:1px solid #6b4775;border-radius:8px;padding:4px 10px;cursor:pointer;" +
+      "font:12px ui-monospace,Menlo,Consolas,monospace;opacity:.85", "Rational");
+    toggle.id = "rw-devtools-toggle";
+    toggle.type = "button";
+    toggle.title = "Devtools: components, state and updates";
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.setAttribute("aria-controls", "rw-devtools");
+    toggle.onclick = () => (tools.open ? closeTools() : openTools());
+    document.body.append(toggle);
+    document.addEventListener("rw:navigated", () => { tools.snap = null; inspect(); });
+    inspect();
+  }
+
+  // The server's view of the page. Kept fresh, so an update can name the method it ran.
+  function inspect() {
+    const R = window.rational;
+    if (!R || !R._page) return Promise.resolve(null);
+    if (tools.fetching) return tools.fetching;
+    tools.fetching = fetch(`${INSPECT_URL}?page=${encodeURIComponent(R._page)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
+      .then((snap) => {
+        tools.fetching = null;
+        if (snap) tools.snap = snap;
+        if (tools.open) draw();
+        return snap;
+      });
+    return tools.fetching;
+  }
+
+  function record(data, cause) {
+    const snap = tools.snap;  // from before this update: the handler ids it names are the ones that ran
+    const names = (snap && snap.handlers) || {};
+    tools.log.unshift({
+      at: new Date(),
+      cause: cause && { ...cause, method: names[cause.handler] || cause.handler },
+      error: data.error || null,
+      patches: (data.patches || []).map((p) => ({
+        id: p.id,
+        op: p.op,
+        name: componentName(p.id),
+        text: p.op === "morph" ? p.html : JSON.stringify(p.edits || []),
+      })),
+    });
+    if (tools.log.length > MAX_LOG) tools.log.pop();
+    if (tools.open) for (const p of tools.log[0].patches) flash(p.id);
+    inspect();
+  }
+
+  function componentName(cid) {
+    const found = tools.snap && tools.snap.components.find((c) => c.id === cid);
+    return found ? found.name : cid;
+  }
+
+  function target(cid) {
+    return document.querySelector(`[data-rw-c="${CSS.escape(cid)}"], rw-island[data-rw-uid="${CSS.escape(cid)}"]`);
+  }
+
+  function flash(cid) {
+    const node = target(cid);
+    if (!node || !node.animate) return;
+    node.animate([{ outline: "2px solid #e0457b", outlineOffset: "1px" }, { outline: "2px solid transparent" }], 900);
+  }
+
+  function outline(cid, on) {
+    if (tools.outlined) tools.outlined.style.outline = "";
+    tools.outlined = on ? target(cid) : null;
+    if (tools.outlined) tools.outlined.style.outline = "2px dashed #e0457b";
+  }
+
+  // What client components hold in the browser: it changes without any request, so the panel looks.
+  function islandStates() {
+    return JSON.stringify(Array.from(document.querySelectorAll("rw-island"), (n) => (n.__rw ? n.__rw.s : null)));
+  }
+
+  function openTools() {
+    tools.open = true;
+    document.getElementById("rw-devtools-toggle")?.setAttribute("aria-expanded", "true");
+    draw();
+    inspect();
+    tools.timer = setInterval(() => { if (tools.tab === "components" && islandStates() !== tools.islands) draw(); }, 500);
+  }
+
+  function closeTools() {
+    tools.open = false;
+    outline(null, false);
+    clearInterval(tools.timer);
+    document.getElementById("rw-devtools")?.remove();
+    const toggle = document.getElementById("rw-devtools-toggle");
+    if (toggle) { toggle.setAttribute("aria-expanded", "false"); toggle.focus(); }
+  }
+
+  function draw() {
+    outline(null, false);  // the element under the pointer is redrawn: its mouseleave never comes
+    tools.islands = islandStates();
+    const old = document.getElementById("rw-devtools");
+    const scroll = old ? old.querySelector("[data-scroll]").scrollTop : 0;
+    const focusedTab = old && old.contains(document.activeElement) ? document.activeElement.dataset.tab : null;
+    const panel = el("aside", PANEL);
+    panel.id = "rw-devtools";
+    panel.setAttribute("aria-label", "Rational devtools");
+    panel.addEventListener("keydown", (e) => { if (e.key === "Escape") closeTools(); });
+    const head = el("div", "display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid #4a2d52");
+    head.append(el("strong", "color:#ff8fb3;margin-right:auto", "Rational"));
+    for (const [tab, label] of [["components", "Components"], ["updates", `Updates (${tools.log.length})`]]) {
+      const b = el("button", BUTTON + (tools.tab === tab ? ";background:#4a2d52" : ""), label);
+      b.type = "button";
+      b.dataset.tab = tab;
+      b.setAttribute("aria-pressed", String(tools.tab === tab));
+      b.onclick = () => { tools.tab = tab; draw(); };
+      head.append(b);
+    }
+    const close = el("button", BUTTON, "Close");
+    close.type = "button";
+    close.onclick = closeTools;
+    head.append(close);
+    const body = el("div", "flex:1;overflow:auto;padding:8px 10px");
+    body.dataset.scroll = "";
+    if (tools.tab === "components") drawComponents(body); else drawUpdates(body);
+    panel.append(head, body);
+    if (old) old.replaceWith(panel); else document.body.append(panel);
+    body.scrollTop = scroll;
+    if (focusedTab) panel.querySelector(`[data-tab="${focusedTab}"]`)?.focus();
+  }
+
+  function table(title, values) {
+    const keys = Object.keys(values || {});
+    const box = el("div", "margin:2px 0 4px 14px");
+    if (!keys.length) return box;
+    box.append(el("div", "color:#b98aa8", title));
+    for (const k of keys) {
+      const row = el("div", "padding-left:10px;white-space:pre-wrap;word-break:break-word");
+      row.append(el("span", "color:#ffd479", k), el("span", "", " = " + json(values[k])));
+      box.append(row);
+    }
+    return box;
+  }
+
+  function drawComponents(body) {
+    const snap = tools.snap;
+    if (!snap) { body.append(el("div", "opacity:.7", "Loading the page's components...")); return; }
+    body.append(el("div", "opacity:.7;margin-bottom:6px", `${snap.path || ""} · revision ${snap.revision}`));
+    const kids = new Map();
+    for (const c of snap.components) {
+      if (!kids.has(c.parent)) kids.set(c.parent, []);
+      kids.get(c.parent).push(c);
+    }
+    const add = (parent, c) => {
+      const node = el("details", "margin:2px 0 2px 8px;border-left:1px solid #3a2640;padding-left:6px");
+      node.open = !tools.closed.has(c.id);
+      node.addEventListener("toggle", () => { if (node.open) tools.closed.delete(c.id); else tools.closed.add(c.id); });
+      const summary = el("summary", "cursor:pointer");
+      summary.append(el("span", "color:#ff8fb3", c.name));
+      if (c.key !== null) summary.append(el("span", "color:#b98aa8", ` key=${c.key}`));
+      if (c.client) summary.append(el("span", "color:#7fd1b9", " client"));
+      summary.append(el("span", "opacity:.6", ` ${c.id}${c.where ? " · " + c.where : ""}`));
+      summary.addEventListener("mouseenter", () => outline(c.id, true));
+      summary.addEventListener("mouseleave", () => outline(c.id, false));
+      node.append(summary, table("props", c.props), table(c.client ? "state (first render)" : "state", c.state));
+      const island = c.client && document.querySelector(`rw-island[data-rw-uid="${CSS.escape(c.id)}"]`);
+      if (island && island.__rw) node.append(table("state (in the browser now)", { ...island.__rw.s }));
+      if (c.handlers.length) {
+        const box = el("div", "margin:2px 0 4px 14px");
+        box.append(el("div", "color:#b98aa8", "handlers"));
+        for (const h of c.handlers) box.append(el("div", "padding-left:10px", h));
+        node.append(box);
+      }
+      for (const child of kids.get(c.id) || []) add(node, child);
+      parent.append(node);
+    };
+    for (const c of kids.get(null) || []) add(body, c);
+  }
+
+  function drawUpdates(body) {
+    if (!tools.log.length) { body.append(el("div", "opacity:.7", "No updates yet: use the page.")); return; }
+    for (const entry of tools.log) {
+      const item = el("details", "margin:0 0 6px;border-bottom:1px solid #3a2640;padding-bottom:4px");
+      const summary = el("summary", "cursor:pointer");
+      const time = entry.at.toTimeString().slice(0, 8) + "." + String(entry.at.getMilliseconds()).padStart(3, "0");
+      summary.append(el("span", "opacity:.6", time + " "));
+      if (entry.cause) {
+        summary.append(el("span", "color:#ff8fb3", `${entry.cause.event} → ${entry.cause.method}`));
+        summary.append(el("span", "opacity:.7", ` ${Math.round(entry.cause.ms)} ms`));
+      } else {
+        summary.append(el("span", "color:#7fd1b9", "pushed by the server"));
+      }
+      const n = entry.patches.length;
+      summary.append(el("span", "opacity:.7", ` · ${n} patch${n === 1 ? "" : "es"}`));
+      if (entry.error) summary.append(el("span", "color:#ffd479", ` · ${entry.error.code}: ${entry.error.message}`));
+      item.append(summary);
+      if (entry.cause && entry.cause.payload !== undefined && entry.cause.payload !== null) {
+        item.append(table("payload", { value: entry.cause.payload }));
+      }
+      for (const p of entry.patches) {
+        const row = el("details", "margin:2px 0 0 14px");
+        const head = el("summary", "cursor:pointer", `${p.name} ${p.id} · ${p.op} · ${p.text.length} characters`);
+        head.addEventListener("mouseenter", () => outline(p.id, true));
+        head.addEventListener("mouseleave", () => outline(p.id, false));
+        const text = p.text.length > 4000 ? p.text.slice(0, 4000) + " ..." : p.text;
+        row.append(head, el("pre", "white-space:pre-wrap;word-break:break-all;opacity:.85;margin:2px 0", text));
+        item.append(row);
+      }
+      body.append(item);
+    }
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", setupTools);
+  else setupTools();
+  window.addEventListener("load", setupTools);  // a runtime that loaded later than this script
 })();

@@ -88,7 +88,7 @@ there**:
 | Accounts | Sessions safe across workers, scrypt passwords, JWT, signed and encrypted cookies, password reset, email verification, sign-in links, sign-in with Google, GitHub, Microsoft, Apple or any OpenID Connect provider |
 | Production | Background jobs and schedules, email written as components, SEO (sitemap, link previews, `hreflang`, JSON-LD), rate limits, form bot checks, CAPTCHA |
 | Projects | `Router` (pages and services in their own modules, with prefixes) and a composition root in `app.py` |
-| Developer experience | `--dev` hot reload on every OS, live browser reload, error pages that point at *your* line with hints |
+| Developer experience | `--dev` hot reload on every OS, live browser reload, error pages that point at *your* line with hints, devtools for the component tree, state and updates |
 | Deployment | `--prod`, `python -m rational`, any ASGI server, mountable under a sub-path, proxy-aware, static export with `--export` (keeps existing URLs, relative links) |
 | Testing | `rational.testing.TestClient` drives pages by accessible name: `page.click("Save")` |
 
@@ -274,7 +274,7 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [x] Error boundaries: a part of the page that fails shows a fallback, not an error page
 - [x] Client components: DOM refs, browser APIs and JavaScript modules from npm
 - [x] More components: radio group, date picker, combobox, data grid, virtual lists, sortable lists
-- [ ] Devtools: the component tree, state and patches of a page, in `--dev`
+- [x] Devtools: the component tree, state and patches of a page, in `--dev`
 - [ ] Hot reload that keeps the page's state
 - [x] A PostgreSQL bus (`LISTEN`/`NOTIFY`), so several workers need only the database
 - [ ] CI runs several workers against a real Redis, and builds and starts the Docker recipe

@@ -198,14 +198,17 @@ def _hint(exc: BaseException) -> str | None:
 
 DEV_SCRIPT_PATH = "/_rational/dev.js"
 BOOT_PATH = "/_rational/dev/boot"
+INSPECT_PATH = "/_rational/dev/inspect"  # the devtools (rational.devtools)
 
 
 class _HideReloadChecks(logging.Filter):
-    """Drop the server's log line for each live-reload check: a page asks every second or so."""
+    """Drop the server's log line for each live-reload check (a page asks every second or so) and each
+    devtools look at the page (one after every update)."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args  # uvicorn's access log: (client, method, path with query, HTTP version, status)
-        return not (isinstance(args, tuple) and len(args) > 2 and str(args[2]).partition("?")[0].endswith(BOOT_PATH))
+        path = str(args[2]).partition("?")[0] if isinstance(args, tuple) and len(args) > 2 else ""
+        return not path.endswith((BOOT_PATH, INSPECT_PATH))
 
 
 _hide_reload_checks = _HideReloadChecks()

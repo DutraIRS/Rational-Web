@@ -13,7 +13,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .apidocs import swagger_html
 from .context import Context
-from .dev import BOOT_PATH, DEV_SCRIPT_PATH
+from .dev import BOOT_PATH, DEV_SCRIPT_PATH, INSPECT_PATH
+from .devtools import snapshot
 from .http import base_path
 from .messages import Message
 from .pages import error_page
@@ -49,6 +50,7 @@ def install(app: App) -> None:
         *([] if app.api_only else page_routes),
         (DEV_SCRIPT_PATH, _dev_script(app), "GET"),
         (BOOT_PATH, _dev_boot(app), "GET"),
+        (INSPECT_PATH, _dev_inspect(app), "GET"),
     ]
     for path, endpoint, method in routes:
         app.fastapi.add_api_route(path, endpoint, methods=[method], include_in_schema=False)
@@ -157,6 +159,17 @@ def _dev_boot(app: App) -> Endpoint:
         return PlainTextResponse(app.boot_id, headers=NO_STORE)
 
     return dev_boot
+
+
+def _dev_inspect(app: App) -> Endpoint:
+    async def dev_inspect(request: Request) -> Response:
+        """The devtools panel's view of a page: its components, their state and handlers (debug only)."""
+        runtime = app.pages.get(request.query_params.get("page")) if app.debug else None
+        if runtime is None:
+            return Response(status_code=404, headers=NO_STORE)
+        return JSONResponse(snapshot(runtime), headers=NO_STORE)
+
+    return dev_inspect
 
 
 def _http_error(app: App) -> Callable[[Request, StarletteHTTPException], Awaitable[Response]]:

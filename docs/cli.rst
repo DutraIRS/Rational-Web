@@ -77,6 +77,26 @@ error, and reloads when you fix the file; ``--prod`` raises the error instead.
 A ``--dev`` server on an address other than ``127.0.0.1`` or ``localhost`` prints a warning: it shows
 tracebacks and source code to anyone who can reach it.
 
+Devtools
+^^^^^^^^
+
+In ``--dev``, every page with events has a **Rational** button in its bottom-left corner. It opens a panel
+with two tabs:
+
+* **Components**: the page's component tree as the server holds it. For each component: its class and
+  where it is defined (``app/views/cart.py:12``), its props, its state and its event handlers. Client
+  components also show the state they hold in the browser right now. Hover over a component to outline it
+  on the page. Values that are not JSON data are shown as their ``repr()``; looking reads state without
+  changing anything, so state no render has read yet shows as ``(not read yet)``.
+* **Updates**: the newest 100 updates, each with the event and the method it ran
+  (``click → Cart.add``), its payload, how long the round trip took, and every patch it sent (which
+  component, a fine-grained edit or a morph, and its content). Updates the server pushed (background
+  tasks, other tabs) are listed too. Changed components flash on the page while the panel is open.
+
+The panel reads ``/_rational/dev/inspect``, which exists only in debug mode and answers for a page view's
+id, which only the browser showing that page knows. Its requests are left out of the request log, like the
+live-reload checks.
+
 Production mode
 ~~~~~~~~~~~~~~~
 
