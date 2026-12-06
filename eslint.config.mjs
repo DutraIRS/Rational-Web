@@ -42,4 +42,9 @@ export default [
       "prefer-const": "error",
     },
   },
+  {
+    // The service worker (Pwa): it runs outside any page, with the worker's globals.
+    files: ["src/rational/static/sw.js"],
+    languageOptions: { globals: { caches: "readonly", self: "readonly" } },
+  },
 ];

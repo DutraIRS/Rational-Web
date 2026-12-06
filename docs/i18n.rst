@@ -272,6 +272,10 @@ These are the keys. A ``{name}`` in the text is a parameter your translation may
      - Select all rows on this page
    * - ``rw.boundary.failed``
      - This part of the page could not be shown.
+   * - ``rw.pwa.offline``
+     - You are offline
+   * - ``rw.pwa.retry``
+     - Try again
    * - ``rw.sortable.item``
      - item {position}
    * - ``rw.sortable.move_up``

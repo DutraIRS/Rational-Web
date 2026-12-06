@@ -65,6 +65,11 @@ All notable changes to this project are documented here. The format follows
   bounds the page size; `grid_view()` does the same for a sort or page taken from the URL.
 
 ### Added
+- Installable apps: `Pwa(app, name=..., icons=[...])` serves a web app manifest and a service worker, links
+  them from every page with the theme colour (following light and dark mode), and shows a translated
+  offline page when the network cannot be reached. The worker keeps only the offline page, its stylesheet and
+  the files listed in `precache`: pages, events and API calls always go to the server. It works under a root
+  path, with `csp=True` and in a static export.
 - Content collections: `Collection("content/blog", schema=Post)` reads a folder of Markdown files with YAML
   front matter into typed entries (slug from the path, front matter checked by a Pydantic model, drafts left
   out, heading anchors for a table of contents) to render in pages, and `paths()` exports them statically.

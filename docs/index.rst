@@ -94,6 +94,7 @@ Side doors, for when the path does not fit you:
    health-and-metrics
    caching
    content
+   pwa
    uploads
    serverless
    concurrency

@@ -219,6 +219,9 @@ Internationalization
 .. automodule:: rational.messages
    :members: Message, localize, pydantic_message
 
+.. automodule:: rational.pwa
+   :members: Pwa, Icon
+
 .. automodule:: rational.content
    :members: Collection, Entry, Heading, ContentError, slugify
 

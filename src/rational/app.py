@@ -63,6 +63,7 @@ if TYPE_CHECKING:
     from .bus import Bus
     from .client.compiler import ClientModule
     from .metrics import Metrics
+    from .pwa import Pwa
     from .seo import Seo
     from .stores import KeyValueStore
 
@@ -203,6 +204,7 @@ class App:
         self.seo: Seo | None = None  # set by rational.seo.Seo
         self.metrics: Metrics | None = None  # set by rational.metrics.Metrics
         self.captcha: Captcha | None = None  # set by rational.bots.Captcha
+        self.pwa: Pwa | None = None  # set by rational.pwa.Pwa
         self.limiter = Limiter()  # counts @limit calls; Limiter(RedisSessionDriver(...)) across workers
         self.min_form_seconds = 2.0  # @human: a person takes at least this long to fill in a form
         # Origins to add to the Content-Security-Policy, by directive: {"frame-src": ["https://..."]}.
@@ -614,8 +616,9 @@ class App:
         return self.client.all()
 
     def head_extra(self, nonce: str | None, base: str = "") -> str:
-        """Configured stylesheets and scripts, then the dev script (debug only)."""
-        return render_assets(self.stylesheets, self.scripts, base, nonce) + self.dev_head(nonce, base)
+        """Configured stylesheets and scripts, the web app manifest (with ``Pwa``), then the dev script (debug only)."""
+        pwa = self.pwa.head(nonce, base) if self.pwa is not None else ""
+        return render_assets(self.stylesheets, self.scripts, base, nonce) + pwa + self.dev_head(nonce, base)
 
     def apply_csp(self, response: Response, nonce: str | None, *, inline_styles: bool = False) -> None:
         """Set the page's ``Content-Security-Policy``, when ``App(csp=True)`` gave it a nonce."""

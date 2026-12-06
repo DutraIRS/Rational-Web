@@ -99,6 +99,9 @@ MESSAGES: dict[str, str] = {
     "rw.grid.select_row": "Select {row}",
     "rw.grid.select_all": "Select all rows on this page",
     "rw.boundary.failed": "This part of the page could not be shown.",
+    # The page an installed app (Pwa) shows when the network cannot be reached
+    "rw.pwa.offline": "You are offline",
+    "rw.pwa.retry": "Try again",
     # {item} names the row a Move button moves: its item_label, or else rw.sortable.item
     "rw.sortable.item": "item {position}",
     "rw.sortable.move_up": "Move {item} up",
