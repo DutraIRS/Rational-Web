@@ -322,6 +322,34 @@ These are the keys. A ``{name}`` in the text is a parameter your translation may
      - Move {item} up
    * - ``rw.sortable.move_down``
      - Move {item} down
+   * - ``rw.admin.title``
+     - Admin
+   * - ``rw.admin.rows``
+     - Rows: {count}
+   * - ``rw.admin.add``
+     - Add a row
+   * - ``rw.admin.new``
+     - New {name}
+   * - ``rw.admin.search``
+     - Search the rows
+   * - ``rw.admin.save``
+     - Save
+   * - ``rw.admin.saved``
+     - Saved.
+   * - ``rw.admin.not_saved``
+     - Not saved: the database refused the change.
+   * - ``rw.admin.delete``
+     - Delete
+   * - ``rw.admin.delete_selected``
+     - Delete the selected rows
+   * - ``rw.admin.confirm_delete``
+     - Delete for good? This cannot be undone.
+   * - ``rw.admin.deleted``
+     - Rows deleted: {count}
+   * - ``rw.admin.back``
+     - Back to the list
+   * - ``rw.admin.empty``
+     - No rows yet
    * - ``rw.browser.bad_response``
      - Unexpected response
    * - ``rw.browser.offline``

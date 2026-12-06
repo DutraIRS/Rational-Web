@@ -65,6 +65,11 @@ All notable changes to this project are documented here. The format follows
   bounds the page size; `grid_view()` does the same for a sort or page taken from the URL.
 
 ### Added
+- An admin panel generated from SQLAlchemy models (`rational.admin`). `Admin(app, auth=role("admin"))`
+  and `admin.register(Note)` give a list of each model's rows (sortable, paged, searchable, with selected
+  rows deleted together), a form to add a row and a page to edit or delete one, under `/admin`. `auth` is
+  required and checked on every page and event; deleting asks first; each change is logged with the user
+  who made it. Columns named like passwords, secrets, tokens or hashes stay out unless named.
 - Hot reload keeps the page's state in `--dev`. After a code change restarts the app, the browser reloads
   the page with the new code and the state it had: you stay signed in, each component's state is put back
   (a value the code no longer fits starts from its default), and client components keep their browser

@@ -186,6 +186,9 @@ Security, cookies and sockets
 .. autoclass:: rational.backend.database.Repository
    :members:
 
+.. automodule:: rational.admin
+   :members: Admin, ModelAdmin
+
 Jobs and email
 --------------
 

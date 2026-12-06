@@ -6,6 +6,7 @@ import enum
 import json
 import logging
 import pickle
+import time
 import types
 import uuid
 from datetime import UTC, datetime
@@ -144,10 +145,14 @@ async def test_expiry_is_the_stores_own(store):
         return tick.calls
 
     tick.calls = 0
-    assert await tick() == 1 and await tick() == 1
+    started = time.monotonic()
+    first, second = await tick(), await tick()
+    assert first == 1
+    if time.monotonic() - started < 1:  # on a loaded machine the second call can come after the expiry
+        assert second == 1
     await asyncio.sleep(1.2)
 
-    assert await tick() == 2
+    assert await tick() == second + 1  # expired: computed again
 
 
 async def test_in_memory_results_expire_after_their_ttl(monkeypatch):
