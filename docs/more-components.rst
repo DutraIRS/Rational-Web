@@ -55,3 +55,26 @@ a URL safe (only declared sortable columns, a bounded page size), and ``GridView
 The grid writes a few words itself: the summary of the rows shown ("Rows 1 to 10 of 47, page 1 of 5"), the
 Previous and Next buttons, the labels of the selection boxes, "Loading…", and "Nothing to show" for an
 empty table unless you pass ``empty=``.
+
+VirtualList
+-----------
+
+A list of thousands of rows that keeps only the rows in view in the page, and a screenful more on each side.
+Every row is ``row_height`` pixels tall, so the server knows where each one goes without measuring. The rows
+come from a list, or from a function that loads one window at a time, such as a query with an offset and a
+limit::
+
+   VirtualList(rows=self.lines, render_row=Text, row_height=24, label="Log")
+
+   async def people_between(self, start, stop):
+       return await people.find(order_by=Person.name, offset=start, limit=stop - start)
+
+   VirtualList(count=await people.count(), load=self.people_between, render_row=self.person, row_height=48, label="People")
+
+The list is a box ``height`` pixels tall (400 by default) that scrolls with the mouse, touch and the keyboard.
+As it scrolls, the browser reports where it is, at most every 0.1 s, and the server sends the rows now in view.
+The scrollbar has the whole list's length all along. Screen readers hear a list named ``label`` with ``count``
+items, each with its position.
+
+A list taller than about 16 million pixels (``count`` × ``row_height``) is refused, because browsers stop
+an element growing near there. Page through rows that many with a ``DataGrid``.

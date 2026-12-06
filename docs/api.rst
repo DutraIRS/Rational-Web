@@ -56,6 +56,9 @@ Primitives
 .. automodule:: rational.components.datagrid
    :members: DataGrid, GridColumn, GridView, grid_view
 
+.. automodule:: rational.components.lists
+   :members: VirtualList
+
 .. automodule:: rational.components.modelform
    :members: ModelForm
 

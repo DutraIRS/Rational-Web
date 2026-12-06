@@ -59,6 +59,7 @@ from .components import (
     Textarea,
     Toast,
     Toasts,
+    VirtualList,
     grid_view,
 )
 from .concurrency import HandlerTimeout, threaded, timeout
@@ -174,6 +175,7 @@ __all__ = [
     "TouchPoint",
     "Unauthorized",
     "UploadedFile",
+    "VirtualList",
     "bootstrap",
     "cached",
     "computed",

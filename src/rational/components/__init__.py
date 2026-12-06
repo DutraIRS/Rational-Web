@@ -20,6 +20,7 @@ from .layout import (
     Spacer,
     Stack,
 )
+from .lists import VirtualList
 from .modelform import ModelForm
 from .overlay import Menu, MenuItem, Modal, Table, Tabs, Toast, Toasts
 from .pickers import Combobox, DatePicker, RadioGroup
@@ -71,5 +72,6 @@ __all__ = [
     "Textarea",
     "Toast",
     "Toasts",
+    "VirtualList",
     "grid_view",
 ]

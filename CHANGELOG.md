@@ -130,6 +130,10 @@ All notable changes to this project are documented here. The format follows
   following its WAI-ARIA pattern, with `bind=`, `help=` and `error=` like `Input`. Their refusals (an option
   that is not listed, a text that is too long) are messages of the catalog (`rw.choice.not_listed`,
   `rw.text.too_long`), in the visitor's language.
+- `VirtualList`: thousands of rows of a fixed height in a scrolling box, with only the rows in view (and a
+  screenful more on each side) in the page. The rows come from a sequence or from `load(start, stop)`, plain or
+  `async`; scrolling, by mouse, touch or keyboard, brings in the rest. It works under a strict
+  Content-Security-Policy, and screen readers hear each row's position in the whole list.
 - `DataGrid`, with `GridColumn`, `GridView` and `grid_view()`: a table of one server-loaded page with sortable
   columns (`aria-sort`), paging, row selection and a loading state; `GridView.order_by()` feeds
   `Repository.page()`. A control outside a `<form>` shows server-side field errors in its own wrapper. The
