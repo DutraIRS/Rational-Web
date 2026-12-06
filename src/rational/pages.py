@@ -18,6 +18,7 @@ from pydantic import TypeAdapter, ValidationError
 from . import access, dev
 from .component import Page
 from .context import Context
+from .devstate import carry_over
 from .document import render_document
 from .errors import Forbidden, RationalError, Redirect
 from .http import base_path, cache_control, from_a_visitor, request_target
@@ -26,9 +27,12 @@ from .rendering.html import escape_attr, escape_text, to_html
 from .rendering.nodes import with_base
 from .resume import UNUSED_TTL
 from .runtime import PageRuntime
+from .state import StateMismatch
 from .styling.compiler import StyleSheet
 from .typehints import annotations_of
 from .wire import EVENT_PATH, PROTOCOL_VERSION, STREAM_PATH, UPLOAD_PATH, WS_PATH
+
+log = logging.getLogger("rational")
 
 if TYPE_CHECKING:
     from .access import Auth
@@ -127,19 +131,42 @@ class PageRoute:
         refusal = await self._refusal(request, ctx)
         if refusal is not None:
             return await self._finish(request, ctx, refusal)
-        runtime = PageRuntime(page, ctx, StyleSheet(app.compiler))
-        runtime.base = base_path(request)
-        runtime.origin = (self.path, {k: str(v) for k, v in request.path_params.items()})
-        runtime.auth = self.auth
+        runtime = self._runtime(page, request, ctx)
         try:
             try:
-                root = await self._render(runtime, request)
+                runtime, root = await self._render_first(runtime, request)
             except Exception as e:  # noqa: BLE001 - an error page, and the error hooks hear of it
                 return await self._finish(request, ctx, self._render_failure(request, e))
             return await self._respond(runtime, root, request, ctx)
         finally:
             if not runtime.served:
                 runtime.dispose()  # nothing can reach this page again: a static one, or a failed render
+
+    def _runtime(self, page: Page, request: Request, ctx: Context) -> PageRuntime:
+        runtime = PageRuntime(page, ctx, StyleSheet(self.app.compiler))
+        runtime.base = base_path(request)
+        runtime.origin = (self.path, {k: str(v) for k, v in request.path_params.items()})
+        runtime.auth = self.auth
+        return runtime
+
+    async def _render_first(self, runtime: PageRuntime, request: Request) -> tuple[PageRuntime, Any]:
+        """Render a new page view. After a hot reload in ``--dev``, with the state of the page view it replaces
+        (see :mod:`rational.devstate`); with fresh state if the new code no longer fits it."""
+        if not await carry_over(self.app, runtime, request):
+            return runtime, await self._render(runtime, request)
+        try:
+            root = await self._render(runtime, request)
+        except StateMismatch as e:
+            log.info("the page's state does not fit the changed code, so it starts afresh: %s", e)
+            runtime.dispose()
+            fresh = self._runtime(self.build(request.path_params), request, runtime.context)
+            try:
+                return fresh, await self._render(fresh, request)
+            except BaseException:
+                fresh.dispose()
+                raise
+        runtime.restore, runtime.resuming = {}, False
+        return runtime, root
 
     async def _finish(self, request: Request, ctx: Context, response: Response) -> Response:
         await self.app.finish(request, response, ctx)

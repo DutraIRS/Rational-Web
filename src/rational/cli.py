@@ -31,6 +31,7 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Iterator, Sequence
@@ -38,6 +39,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .dev import DEV_ENV, hide_reload_checks
+from .devstate import DEV_STATE_ENV
 
 if TYPE_CHECKING:
     from .app import App
@@ -383,7 +385,15 @@ def supervise(
                "--host", host, "--port", str(port), "--root-path", args.root_path]  # fmt: skip
     if args.log_level:
         command += ["--log-level", args.log_level]
-    env = {**os.environ, DEV_ENV: "1", SUPERVISED_ENV: "1", OPTIONS_ENV: json.dumps(options or {})}
+    # What the app's processes keep across restarts (sessions, page state): this run's, deleted when it ends.
+    state = os.path.join(tempfile.gettempdir(), f"rational-dev-{os.getpid()}.sqlite3")
+    env = {
+        **os.environ,
+        DEV_ENV: "1",
+        SUPERVISED_ENV: "1",
+        OPTIONS_ENV: json.dumps(options or {}),
+        DEV_STATE_ENV: state,
+    }
     received: list[int] = []
     with _interrupt_on_termination(received):
         child = _start(command, env)
@@ -396,6 +406,9 @@ def supervise(
             pass
         finally:
             _stop(child)
+            for leftover in (state, state + "-journal"):
+                with contextlib.suppress(OSError):
+                    os.remove(leftover)
     for signum in received[:1]:
         signal.raise_signal(signum)  # the child is gone: now end the way that signal ends a process
 

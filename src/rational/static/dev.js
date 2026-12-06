@@ -11,13 +11,67 @@
       const r = await fetch(BOOT_URL, { cache: "no-store" });
       if (r.ok) {
         const id = await r.text();
-        if (boot && id !== boot) { location.reload(); return; }
+        if (boot && id !== boot) { keepState(); location.reload(); return; }
         boot = id;
       }
     } catch { /* restarting */ }
     setTimeout(poll, 600);
   }
   poll();
+
+  // ---- hot reload that keeps the page's state --------------------------------------------------------
+  // The server keeps each page view's state across the restart (rational.devstate): the cookie says which
+  // one this tab showed, and the new process renders the page again with it. Client components keep
+  // their state in the browser, so it waits in sessionStorage (this tab's own) until they are back.
+  const CARRY_COOKIE = "rw_dev_page";
+  const ISLANDS_KEY = "rw-dev-islands";
+  const here = () => location.pathname + location.search;
+
+  function keepState() {
+    const R = window.rational;
+    if (!R) return;  // the error page: the state of the page before it is still waiting
+    if (R._page) document.cookie = `${CARRY_COOKIE}=${encodeURIComponent(R._page)}; path=/; max-age=600; samesite=strict`;
+    const islands = {};
+    for (const n of document.querySelectorAll("rw-island")) {
+      if (!n.__rw) continue;
+      islands[n.getAttribute("data-rw-uid")] = { key: n.getAttribute("data-rw-island"), state: { ...n.__rw.s } };
+    }
+    try { sessionStorage.setItem(ISLANDS_KEY, JSON.stringify({ path: here(), islands })); } catch { /* storage off */ }
+  }
+
+  function sameShape(a, b) {
+    return typeof a === typeof b && Array.isArray(a) === Array.isArray(b) && (a === null) === (b === null);
+  }
+
+  // Put the kept state back into the client components that are still there, with the same names and shapes.
+  function restoreIslands() {
+    let kept = null;
+    try { kept = JSON.parse(sessionStorage.getItem(ISLANDS_KEY) || "null"); sessionStorage.removeItem(ISLANDS_KEY); } catch { /* none */ }
+    if (!kept || kept.path !== here()) return;
+    const pending = new Map(Object.entries(kept.islands || {}));
+    const started = Date.now();
+    const tick = () => {
+      for (const [uid, saved] of pending) {
+        const n = document.querySelector(`rw-island[data-rw-uid="${CSS.escape(uid)}"]`);
+        if (!n || n.getAttribute("data-rw-island") !== saved.key) { pending.delete(uid); continue; }
+        if (!n.__rw) continue;  // its module is still loading
+        for (const [name, value] of Object.entries(saved.state)) {
+          if (name in n.__rw.s && sameShape(n.__rw.s[name], value)) n.__rw.s[name] = value;
+        }
+        pending.delete(uid);
+      }
+      if (pending.size && Date.now() - started < 5000) setTimeout(tick, 50);
+    };
+    tick();
+  }
+
+  let carried = false;
+  function carriedOver() {
+    if (carried || !window.rational) return;  // not yet loaded, or the error page: keep the cookie for later
+    carried = true;
+    document.cookie = `${CARRY_COOKIE}=; path=/; max-age=0; samesite=strict`;
+    restoreIslands();
+  }
 
   // Event-handler errors: show what happened and where, without leaving the page.
   document.addEventListener("rw:error", (e) => { if (e.detail && e.detail.debug) show(e.detail.debug); });
@@ -283,7 +337,8 @@
     }
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", setupTools);
-  else setupTools();
-  window.addEventListener("load", setupTools);  // a runtime that loaded later than this script
+  const ready = () => { carriedOver(); setupTools(); };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready);
+  else ready();
+  window.addEventListener("load", ready);  // a runtime that loaded later than this script
 })();

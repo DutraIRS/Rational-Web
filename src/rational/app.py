@@ -28,6 +28,7 @@ from .concurrency import BackgroundTasks, SyncHandlers, cancel_and_wait, invoke,
 from .context import Context
 from .dev import BOOT_PATH, DEV_SCRIPT_PATH, is_dev_environment
 from .dev import error_page as dev_error_page
+from .devstate import outlive_reloads
 from .errors import ErrorInfo
 from .health import Health
 from .http import (
@@ -188,6 +189,10 @@ class App:
         self.secure_cookies = secure_cookies
         self.csp = csp
         self.session_ttl = session_ttl
+        if self.debug:  # under the dev supervisor, what outlives a hot reload: see rational.devstate
+            self._secret_key, session_store, page_snapshots = outlive_reloads(
+                self._secret_key, session_store, page_snapshots, session_ttl
+            )
         self.logging = Logging()
         self.health = Health(self)  # /_rational/live and /_rational/ready; @app.health.check adds to them
 

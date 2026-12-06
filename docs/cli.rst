@@ -74,6 +74,19 @@ run (``app = App()``), or when you start it with ``python -m rational``. In any 
 ``--no-reload``, the banner says ``hot reload off`` and why. If the app cannot be imported at all, ``python -m rational`` keeps a server up that shows the
 error, and reloads when you fix the file; ``--prod`` raises the error instead.
 
+**The page keeps its state.** After a restart the browser reloads the page by itself, and it comes back as
+you left it, with the new code: you are still signed in, the page's state is put back (the counter you
+clicked, the filter you set, what a form holds in ``State``), and client components keep the state they
+had in the browser. A value the new code no longer fits (a renamed state, or one that now holds another
+type) starts from its default instead. What is put back is what a page snapshot holds: JSON data, without
+``State(..., snapshot=False)`` and components with ``resumable = False``.
+
+For that, while the supervisor runs, the app keeps its sessions, its page snapshots and its made-up secret
+key in a small SQLite file in the system's temporary folder, deleted when the supervisor stops. What the
+app configures itself (``session_store=``, ``page_snapshots=``, ``secret_key=``) is used instead; with an
+in-memory session store of its own, a restart signs you out as before. Nothing is kept with
+``--no-reload``, where nothing restarts.
+
 A ``--dev`` server on an address other than ``127.0.0.1`` or ``localhost`` prints a warning: it shows
 tracebacks and source code to anyone who can reach it.
 

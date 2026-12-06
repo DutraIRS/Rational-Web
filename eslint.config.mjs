@@ -24,7 +24,7 @@ const browser = [
   "AbortController", "CSS", "atob", "btoa", "CustomEvent", "DOMParser", "Element", "Event", "EventSource", "FormData",
   "HTMLInputElement", "HTMLOptionElement", "HTMLSelectElement", "HTMLTextAreaElement", "URL", "URLSearchParams",
   "WebSocket", "XMLHttpRequest", "clearInterval", "clearTimeout", "console", "document", "fetch", "history", "location", "matchMedia", "navigator",
-  "performance", "queueMicrotask", "setInterval", "setTimeout", "window",
+  "performance", "queueMicrotask", "sessionStorage", "setInterval", "setTimeout", "window",
 ];
 
 export default [

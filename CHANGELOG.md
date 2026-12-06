@@ -65,6 +65,11 @@ All notable changes to this project are documented here. The format follows
   bounds the page size; `grid_view()` does the same for a sort or page taken from the URL.
 
 ### Added
+- Hot reload keeps the page's state in `--dev`. After a code change restarts the app, the browser reloads
+  the page with the new code and the state it had: you stay signed in, each component's state is put back
+  (a value the code no longer fits starts from its default), and client components keep their browser
+  state. While the supervisor runs, sessions, page snapshots and the made-up secret key live in a SQLite
+  file in the temporary folder, deleted when it stops; a store or key the app configures is used instead.
 - Devtools in `--dev`: a **Rational** button on every page with events opens a panel with the page's
   component tree as the server holds it (each component's class and file, props, state, handlers, and a
   client component's state in the browser; hover to outline it) and the newest 100 updates (the event and
