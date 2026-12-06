@@ -85,6 +85,17 @@ SWEEP_SECONDS = 60  # how often expired pages and sessions are let go of
 SHUTDOWN_TASK_SECONDS = 5  # how long background work (an email on its way, say) may finish at shutdown
 
 
+def _theme_css(theme: Theme | None, mode: ThemeMode, adapter: Adapter | None, *, view_transitions: bool) -> str:
+    """The app's own stylesheet: the theme, an adapter's rules that match its framework to the theme, and the
+    view-transition opt-in."""
+    css = theme.css(mode) if theme is not None else ""
+    if css and adapter is not None:
+        css += adapter.theme_css
+    if view_transitions:  # animated page changes: full loads (supporting browsers) and client navigation
+        css += "@view-transition{navigation:auto}"
+    return css
+
+
 class App:
     """A Rational Web application, and an ASGI app (``uvicorn module:app``).
 
@@ -217,9 +228,7 @@ class App:
             database = Database(database)
         self.db: Database | None = database
 
-        self.theme_css = self.theme.css(theme_mode) if self.theme is not None else ""
-        if view_transitions:  # animated page changes: full loads (supporting browsers) and client navigation
-            self.theme_css += "@view-transition{navigation:auto}"
+        self.theme_css = _theme_css(self.theme, theme_mode, adapter, view_transitions=view_transitions)
         self.theme_href: str | None = f"/_rational/theme.css?v={_digest(self.theme_css)}" if self.theme_css else None
         static = resources.files("rational").joinpath("static")
         self.runtime_js = static.joinpath("runtime.js").read_text("utf-8")

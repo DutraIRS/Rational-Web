@@ -228,6 +228,11 @@ All notable changes to this project are documented here. The format follows
 - `on_hover` is an event (it was refused as unknown).
 
 ### Fixed
+- With `bootstrap()` and a dark theme (or system mode on a dark screen), Bootstrap's white page was
+  drawn under the theme's light text, leaving most text unreadable. The adapter now points Bootstrap's page
+  colours at the theme's.
+- The `DataGrid` sort arrow was below WCAG AA contrast on the header in the light `modern` and `soft`
+  themes; it now takes the header's colour.
 - `touch()` on the in-memory stores (`MemorySessionDriver`, `LRUMemoryStore`) no longer brings back an
   entry that has expired but was not swept yet, so a session that timed out stays signed out, as with the
   SQL and Redis drivers.

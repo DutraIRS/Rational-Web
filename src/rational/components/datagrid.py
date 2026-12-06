@@ -41,7 +41,8 @@ SORT_BUTTON = Style(
     cursor="pointer",
     hover=Style(color="primary"),
 )
-SORT_MARK = Style(font_size="xs", color="muted", width="1em", text_align="center")
+# The header's own colour: muted is too faint on the header's surface_alt in some light themes.
+SORT_MARK = Style(font_size="xs", width="1em", text_align="center")
 ROW = Style(hover=Style(background="surface_alt"))
 ROW_SELECTED = Style(background="color-mix(in srgb, var(--rw-color-primary) 10%, transparent)")
 SELECT_CELL = Style(width=1, padding_right=0)
