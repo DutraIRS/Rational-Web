@@ -12,10 +12,16 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True, slots=True)
 class Breakpoint:
+    """A range of widths in pixels: from ``min`` and below ``max``. Either one may be left out."""
+
     min: int | None = None
     max: int | None = None
 
     def condition(self) -> str:
+        """The CSS condition for the range, for a media or container query.
+
+        Raises ``ValueError`` if neither ``min`` nor ``max`` is set.
+        """
         parts = []
         if self.min is not None:
             parts.append(f"(min-width: {self.min}px)")
@@ -26,6 +32,7 @@ class Breakpoint:
         return " and ".join(parts)
 
     def sort_key(self) -> tuple[int, int]:
+        """The order for emitting rules, so that the most specific condition comes last and wins."""
         # Later rules win, so the most specific condition is emitted last:
         # max-only queries widest first, then bounded ranges, then min-only ascending.
         if self.min is None:

@@ -104,6 +104,10 @@ class Component:
     # -- lifecycle hooks -------------------------------------------------------------
 
     def render(self) -> Any:
+        """What the component shows: override it to return the nodes to display.
+
+        The base class raises ``NotImplementedError``.
+        """
         raise NotImplementedError(f"{type(self).__name__}.render() is not implemented")
 
     def mount(self) -> Awaitable[None] | None:
@@ -117,10 +121,18 @@ class Component:
 
     @property
     def context(self) -> Context:
+        """The context of the current request.
+
+        Raises ``RuntimeError`` if the component is not mounted.
+        """
         return self._require_runtime().context
 
     @property
     def app(self) -> App | None:
+        """The app this component runs in, or ``None`` when there is none.
+
+        Raises ``RuntimeError`` if the component is not mounted.
+        """
         return self.context.app
 
     def t(self, key: str, **params: Any) -> str:
@@ -237,4 +249,5 @@ class Page(Component):
 
     @property
     def request(self) -> Any:
+        """The current request."""
         return self.context.request

@@ -94,4 +94,5 @@ class PushChannel:
         return queue
 
     def unsubscribe(self, queue: Queue) -> None:
+        """Stop sending batches to ``queue``."""
         self.subscribers.discard(queue)

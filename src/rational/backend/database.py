@@ -26,6 +26,8 @@ class Model(DeclarativeBase):
 
 
 class Database:
+    """An async SQLAlchemy engine and session factory for one database URL."""
+
     def __init__(
         self,
         url: str,
@@ -57,6 +59,7 @@ class Database:
             yield session
 
     async def create_all(self, base: type[DeclarativeBase] | None = None) -> None:
+        """Create the tables of ``base``'s metadata (the database's own metadata by default) that do not exist."""
         metadata = base.metadata if base is not None else self.metadata
         async with self.engine.begin() as conn:
             await conn.run_sync(metadata.create_all)
@@ -70,6 +73,7 @@ class Database:
         await asyncio.to_thread(migrations.upgrade, self, directory, revision)
 
     async def dispose(self) -> None:
+        """Close the engine's connection pool."""
         await self.engine.dispose()
 
 
@@ -87,6 +91,7 @@ class Paged(Generic[M]):
 
     @property
     def pages(self) -> int:
+        """How many pages the whole result has: at least 1."""
         return max(1, -(-self.total // self.size))
 
 
@@ -106,10 +111,12 @@ class Repository(Generic[M]):
         self.model = model
 
     async def get(self, key: Any) -> M | None:
+        """The row with this primary key, or ``None``."""
         async with self.db.session() as session:
             return await session.get(self.model, key)
 
     async def find(self, *where: Any, order_by: Any = None, limit: int | None = None, offset: int = 0) -> list[M]:
+        """The rows matching every ``where`` condition, ordered by ``order_by``, cut by ``limit`` and ``offset``."""
         query = select(self.model).where(*where).offset(offset)
         if order_by is not None:
             query = query.order_by(*order_by) if isinstance(order_by, tuple) else query.order_by(order_by)
@@ -119,6 +126,7 @@ class Repository(Generic[M]):
             return list((await session.scalars(query)).all())
 
     async def count(self, *where: Any) -> int:
+        """How many rows match every ``where`` condition."""
         async with self.db.session() as session:
             return int(await session.scalar(select(func.count()).select_from(self.model).where(*where)) or 0)
 
@@ -134,12 +142,17 @@ class Repository(Generic[M]):
         return Paged(items, await self.count(*where), page, size)
 
     async def add(self, **values: Any) -> M:
+        """Insert a row built from ``values`` and return it."""
         async with self.db.transaction() as session:
             row = self.model(**values)
             session.add(row)
         return row
 
     async def update(self, key: Any, **values: Any) -> M | None:
+        """Set columns on the row with this primary key and return it, or ``None`` if there is no such row.
+
+        Raises ``AttributeError`` for a name that is not a column of the model.
+        """
         async with self.db.transaction() as session:
             row = await session.get(self.model, key)
             if row is None:
@@ -151,6 +164,7 @@ class Repository(Generic[M]):
         return row
 
     async def delete(self, key: Any) -> bool:
+        """Delete the row with this primary key; ``False`` if there was no such row."""
         async with self.db.transaction() as session:
             row = await session.get(self.model, key)
             if row is None:

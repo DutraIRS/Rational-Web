@@ -77,14 +77,19 @@ def throttle_ms(handler: Callable[..., Any], event: str) -> int | None:
 
 @dataclass(frozen=True, slots=True)
 class ClientOp:
+    """One browser-side operation made by ``js``: its name and its arguments."""
+
     op: str
     args: tuple[str | None, ...]
 
     def to_json(self) -> list[str | None]:
+        """The operation as the list the browser runtime reads: its name, then its arguments."""
         return [self.op, *self.args]
 
 
 class js:  # noqa: N801 - used as a namespace: js.toggle_class(...)
+    """Operations that run in the browser, without a server round trip, for event handlers: ``on_click=js.hide()``."""
+
     @staticmethod
     def optimistic(*ops: ClientOp) -> ClientOp:
         """Apply ``ops`` at once and keep them until the server's patches arrive.
@@ -101,14 +106,17 @@ class js:  # noqa: N801 - used as a namespace: js.toggle_class(...)
 
     @staticmethod
     def toggle_class(cls: str, target: str | None = None) -> ClientOp:  # noqa: PLW0211 - a CSS class
+        """Add the CSS class ``cls`` to the target if it lacks it, remove it otherwise."""
         return ClientOp("toggle_class", (target, cls))
 
     @staticmethod
     def add_class(cls: str, target: str | None = None) -> ClientOp:  # noqa: PLW0211 - a CSS class
+        """Add the CSS class ``cls`` to the target."""
         return ClientOp("add_class", (target, cls))
 
     @staticmethod
     def remove_class(cls: str, target: str | None = None) -> ClientOp:  # noqa: PLW0211 - a CSS class
+        """Remove the CSS class ``cls`` from the target."""
         return ClientOp("remove_class", (target, cls))
 
     @staticmethod
@@ -131,10 +139,15 @@ class js:  # noqa: N801 - used as a namespace: js.toggle_class(...)
 
     @staticmethod
     def focus(target: str) -> ClientOp:
+        """Move keyboard focus to the target."""
         return ClientOp("focus", (target,))
 
     @staticmethod
     def set_theme(mode: ThemeMode) -> ClientOp:
+        """Switch the theme to ``"light"``, ``"dark"`` or ``"system"``.
+
+        Raises ``ValueError`` for any other mode.
+        """
         if mode not in ("light", "dark", "system"):
             raise ValueError(f"unknown theme mode {mode!r}; use 'light', 'dark' or 'system'")
         return ClientOp("set_theme", (None, mode))
@@ -146,6 +159,7 @@ class js:  # noqa: N801 - used as a namespace: js.toggle_class(...)
 
     @staticmethod
     def toggle_theme() -> ClientOp:
+        """Switch between the light and the dark theme."""
         return ClientOp("toggle_theme", (None,))
 
     @staticmethod
@@ -155,6 +169,7 @@ class js:  # noqa: N801 - used as a namespace: js.toggle_class(...)
 
     @staticmethod
     def hide(target: str | None = None) -> ClientOp:
+        """Hide the target (sets the ``hidden`` attribute)."""
         return ClientOp("hide", (target,))
 
     @staticmethod
@@ -169,6 +184,7 @@ class js:  # noqa: N801 - used as a namespace: js.toggle_class(...)
 
     @staticmethod
     def set_text(text: str, target: str | None = None) -> ClientOp:
+        """Replace the target's text with ``text``."""
         return ClientOp("set_text", (target, text))
 
     @staticmethod
@@ -183,6 +199,7 @@ class js:  # noqa: N801 - used as a namespace: js.toggle_class(...)
 
     @staticmethod
     def scroll_to(target: str) -> ClientOp:
+        """Scroll the target into view."""
         return ClientOp("scroll_to", (target,))
 
     @staticmethod
@@ -192,6 +209,7 @@ class js:  # noqa: N801 - used as a namespace: js.toggle_class(...)
 
     @staticmethod
     def close_dialog(target: str | None = "closest:dialog") -> ClientOp:
+        """Close a ``<dialog>``; by default the one around the element."""
         return ClientOp("close_dialog", (target,))
 
 

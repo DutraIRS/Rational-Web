@@ -138,6 +138,7 @@ class HandlerTimeout(RationalError):  # noqa: N818 - public name mirrors NotFoun
     code = "timeout"
 
     def default_message(self) -> str:
+        """The message shown to the user when none was given."""
         return Message("rw.error.timeout")
 
 

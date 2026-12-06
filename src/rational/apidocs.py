@@ -19,6 +19,7 @@ _JS_HASH = "sha384-wmyclcVGX/WhUkdkATwhaK1X1JtiNrr2EoYJ+diV3vj4v6OC5yCeSu+yW13SY
 
 
 def swagger_html(*, title: str, openapi_url: str, csrf: str | None) -> str:
+    """The Swagger UI page for the OpenAPI document at ``openapi_url``; its requests carry the ``csrf`` token."""
     config = json_for_script({"url": openapi_url, "csrf": csrf or ""})
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">

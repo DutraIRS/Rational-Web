@@ -11,20 +11,29 @@ from .tables import EXCEPTIONS
 
 
 class Statements(FunctionCore):
+    """Compiles Python statements to lines of JavaScript."""
+
     def statement(self, node: ast.stmt) -> None:
+        """Compile one statement, by the kind of its node.
+
+        Raises ``ClientCompileError`` for a kind client code does not support.
+        """
         kind = STATEMENT_KINDS.get(type(node))
         if kind is None:
             raise self.error(node, f"{type(node).__name__} statements are not supported in client code")
         getattr(self, kind)(node)
 
     def expression_statement(self, node: ast.Expr) -> None:
+        """An expression used as a statement; a bare string (a comment or docstring) emits nothing."""
         if not isinstance(node.value, ast.Constant):  # a bare string is a comment
             self.emit(f"{self.expr(node.value)};")
 
     def return_(self, node: ast.Return) -> None:
+        """``return``, which gives ``null`` when it has no value."""
         self.emit("return null;" if node.value is None else f"return {self.expr(node.value)};")
 
     def assignment(self, node: ast.Assign) -> None:
+        """``a = b = value``: the value is computed once and assigned to every target."""
         value = self.expr(node.value)
         if len(node.targets) > 1:
             tmp = self.temp("v")
@@ -34,10 +43,12 @@ class Statements(FunctionCore):
             self.assign(target, value)
 
     def annotated(self, node: ast.AnnAssign) -> None:
+        """An annotated assignment; one without a value emits nothing."""
         if node.value is not None:
             self.assign(node.target, self.expr(node.value))
 
     def if_(self, node: ast.If) -> None:
+        """``if``, ``elif`` and ``else``."""
         self.emit(f"if ({self.condition(node.test)}) {{")
         self.indented(node.body)
         orelse = node.orelse
@@ -51,6 +62,10 @@ class Statements(FunctionCore):
         self.emit("}")
 
     def for_(self, node: ast.For) -> None:
+        """A ``for`` loop over any iterable the runtime can iterate.
+
+        Raises ``ClientCompileError`` for ``for ... else``.
+        """
         if node.orelse:
             raise self.error(node, "for ... else is not supported in client code")
         names = {t.id for t in ast.walk(node.target) if isinstance(t, ast.Name)}
@@ -61,6 +76,10 @@ class Statements(FunctionCore):
         self.emit("}")
 
     def while_(self, node: ast.While) -> None:
+        """A ``while`` loop.
+
+        Raises ``ClientCompileError`` for ``while ... else``.
+        """
         if node.orelse:
             raise self.error(node, "while ... else is not supported in client code")
         self.emit(f"while ({self.condition(node.test)}) {{")
@@ -68,25 +87,36 @@ class Statements(FunctionCore):
         self.emit("}")
 
     def break_(self, node: ast.Break) -> None:
+        """``break``."""
         self.emit("break;")
 
     def continue_(self, node: ast.Continue) -> None:
+        """``continue``."""
         self.emit("continue;")
 
     def pass_(self, node: ast.Pass) -> None:
         """Nothing to emit."""
 
     def assert_(self, node: ast.Assert) -> None:
+        """``assert``, which throws an ``AssertionError`` with the message when the test fails."""
         message = "null" if node.msg is None else self.expr(node.msg)
         self.emit(f'if (!{self.condition(node.test)}) throw $rt.error("AssertionError", {message});')
 
     def delete(self, node: ast.Delete) -> None:
+        """``del d[key]`` and ``del items[i]``.
+
+        Raises ``ClientCompileError`` for any other kind of ``del``.
+        """
         for target in node.targets:
             if not isinstance(target, ast.Subscript) or isinstance(target.slice, ast.Slice):
                 raise self.error(node, "del works on items (del d[key], del items[i]) in client code")
             self.emit(f"$rt.del({self.expr(target.value)}, {self.expr(target.slice)});")
 
     def assign(self, target: ast.expr, value: str) -> None:
+        """Assign a JavaScript value to a target: a name, a state of ``self``, an item, or a tuple or list of targets.
+
+        Raises ``ClientCompileError`` for a loop variable, a slice, or any other target.
+        """
         if isinstance(target, ast.Name):
             if target.id in self.loop_names:
                 raise self.error(target, f"{target.id} is a for-loop variable; assign to another name")
@@ -106,6 +136,10 @@ class Statements(FunctionCore):
             raise self.error(target, "this assignment target is not supported in client code")
 
     def state_ref(self, target: ast.Attribute) -> str:
+        """The JavaScript reference to the state ``self.name`` that is being assigned.
+
+        Raises ``ClientCompileError`` for a prop and for anything that is not a state.
+        """
         name = target.attr
         if name in self.module.states:
             return f"$c.s.{name}"
@@ -114,6 +148,7 @@ class Statements(FunctionCore):
         raise self.error(target, f"{self.module.cls.__name__}.{name} is not a State attribute")
 
     def augmented(self, node: ast.AugAssign) -> None:
+        """An augmented assignment such as ``x += 1``, for a name, a state of ``self`` or an item."""
         op = self.operator(node.op, node)
         value = self.expr(node.value)
         target = node.target
@@ -131,6 +166,10 @@ class Statements(FunctionCore):
             raise self.error(node, "this augmented assignment is not supported in client code")
 
     def raise_(self, node: ast.Raise) -> None:
+        """``raise`` of one of the supported exceptions, or a bare ``raise`` inside an ``except`` block.
+
+        Raises ``ClientCompileError`` for any other kind of ``raise``.
+        """
         if node.exc is None:
             self.emit(
                 "throw $e;"
@@ -150,6 +189,10 @@ class Statements(FunctionCore):
             raise self.error(node, f"client code can raise {', '.join(sorted(EXCEPTIONS))} (with a message)")
 
     def try_(self, node: ast.Try) -> None:
+        """``try`` with ``except`` and ``finally`` blocks.
+
+        Raises ``ClientCompileError`` for ``try ... else``.
+        """
         if node.orelse:
             raise self.error(node, "try ... else is not supported in client code")
         self.emit("try {")
@@ -178,6 +221,10 @@ class Statements(FunctionCore):
         self.emit("}")
 
     def exception_types(self, handler: ast.ExceptHandler) -> list[str] | None:
+        """The exception names an ``except`` clause catches, or ``None`` for any exception.
+
+        Raises ``ClientCompileError`` for an exception that client code cannot catch.
+        """
         if handler.type is None:
             return None
         names = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]

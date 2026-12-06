@@ -251,6 +251,7 @@ class Tokens:
         self.leeway = leeway
 
     def issue(self, subject: str, *, ttl: float | None = None, **claims: Any) -> str:
+        """A signed token for ``subject`` with ``claims``, valid for ``ttl`` seconds (default: ``self.ttl``)."""
         now = int(time.time())
         lifetime = self.ttl if ttl is None else ttl
         body: dict[str, Any] = {**claims, "sub": subject, "iat": now, "exp": now + int(lifetime)}

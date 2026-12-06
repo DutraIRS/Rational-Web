@@ -51,6 +51,8 @@ _RATE = re.compile(r"^\s*(\d+)\s*/\s*(\d*)\s*(second|minute|hour|day)s?\s*$")
 
 
 class TooManyRequests(RationalError):  # noqa: N818 - reads like the HTTP status it answers with
+    """A rate limit was exceeded (HTTP 429); ``retry_after`` is the number of whole seconds to wait."""
+
     status = 429
     code = "rate_limited"
 
@@ -73,6 +75,8 @@ class NotHuman(InvalidInput):
 
 @dataclass(frozen=True)
 class Limit:
+    """A rate limit: at most ``count`` calls per ``window`` seconds, counted per ``per``."""
+
     count: int
     window: float
     per: Literal["ip", "user", "session"]
@@ -166,12 +170,14 @@ class HumanCheck(Component):
     started = State("")
 
     def mount(self) -> None:
+        """Record, as a signed value, when the form was first shown."""
         if not self.started:  # resuming a page keeps the time its form was first shown
             # Bound to this page view. Not to the session: signed values can be read, and its id stays in the cookie.
             signer = _signer(self.context.require_app("HumanCheck"))
             self.started = signer.sign([self._require_runtime().id, time.time()])
 
     def render(self) -> Node:
+        """The hidden honeypot field and the time the form was shown, plus the CAPTCHA widget if the app has one."""
         app = self.context.app
         captcha = app.captcha if app is not None else None
         if captcha is not None:
@@ -275,6 +281,7 @@ class Captcha:
 
     def widget(self) -> Node:
         # data-rw-ignore: the provider's script fills this in, and a re-render must not wipe it.
+        """The element that the provider's script turns into the CAPTCHA widget."""
         return h("div", class_=self.css_class, data_sitekey=self.site_key, data_rw_ignore=True)
 
     async def verify(self, token: str, ip: str | None = None) -> None:

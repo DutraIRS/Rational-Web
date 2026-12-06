@@ -55,9 +55,13 @@ R = TypeVar("R")
 class JobStore(Protocol):
     """Where queued jobs wait. ``claim`` hands a due job to one worker for ``lease`` seconds."""
 
-    async def push(self, record: bytes, due: float) -> None: ...
+    async def push(self, record: bytes, due: float) -> None:
+        """Queue ``record`` to become due at time ``due``."""
+        ...
 
-    async def claim(self, now: float, lease: float) -> bytes | None: ...
+    async def claim(self, now: float, lease: float) -> bytes | None:
+        """A due record, leased to the caller for ``lease`` seconds, or ``None`` if none is due."""
+        ...
 
     async def release(self, record: bytes, retry: bytes | None = None, due: float = 0.0) -> None:
         """Finish a claimed job; with ``retry``, queue that record for ``due`` in the same step."""
@@ -82,9 +86,11 @@ class MemoryJobStore:
         self._order = itertools.count()
 
     async def push(self, record: bytes, due: float) -> None:
+        """Queue ``record`` to become due at time ``due``."""
         heapq.heappush(self.queued, (due, next(self._order), record))
 
     async def claim(self, now: float, lease: float) -> bytes | None:
+        """Lease the job due first for ``lease`` seconds; ``None`` if none is due. Expired leases are queued again."""
         for record, until in list(self.leased.items()):  # leases that ran out: queue again
             if until <= now:
                 del self.leased[record]
@@ -96,15 +102,17 @@ class MemoryJobStore:
         return record
 
     async def release(self, record: bytes, retry: bytes | None = None, due: float = 0.0) -> None:
+        """Finish a leased job. With ``retry``, queue that record to become due at ``due``."""
         self.leased.pop(record, None)
         if retry is not None:
             await self.push(retry, due)
 
     async def once(self, key: str, ttl: float) -> bool:
+        """True for the first caller of ``key`` within ``ttl`` seconds."""
         return await claim_once(self._claims, key, ttl)
 
     async def close(self) -> None:
-        pass
+        """Nothing to release: the jobs live in this process."""
 
 
 _CLAIM = """
@@ -139,16 +147,20 @@ class RedisJobStore(RedisBacked):
         self._claims = RedisSessionDriver(self.client)
 
     async def push(self, record: bytes, due: float) -> None:
+        """Queue ``record`` in Redis to become due at time ``due``."""
         await self.client.zadd(self.keys[0], {record: due})
 
     async def claim(self, now: float, lease: float) -> bytes | None:
+        """Lease the job due first for ``lease`` seconds; ``None`` if none is due. Expired leases are queued again."""
         record = await self.client.eval(_CLAIM, 2, *self.keys, now, lease)
         return bytes(record) if record else None
 
     async def release(self, record: bytes, retry: bytes | None = None, due: float = 0.0) -> None:
+        """Finish a leased job. With ``retry``, queue that record to become due at ``due``."""
         await self.client.eval(_RELEASE, 2, *self.keys, record, retry or b"", due)
 
     async def once(self, key: str, ttl: float) -> bool:
+        """True for the first caller of ``key`` within ``ttl`` seconds, across every worker."""
         return await claim_once(self._claims, f"{self.prefix}:once:{key}", ttl)
 
 
@@ -169,6 +181,7 @@ class Job(Generic[P, R]):
         functools.update_wrapper(self, self.fn)
 
     def __call__(self, *args: P.args, **kwargs: P.kwargs) -> R:
+        """Run the function now, in this process, without queueing it."""
         return self.fn(*args, **kwargs)
 
     async def enqueue(self, *args: P.args, **kwargs: P.kwargs) -> str:

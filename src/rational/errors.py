@@ -50,9 +50,11 @@ class RationalError(Exception):
         self.details = details
 
     def default_message(self) -> str:
+        """The message used when none was given."""
         return Message("rw.error.request_failed")
 
     def to_json(self) -> dict[str, Any]:
+        """The error as the JSON object sent to the browser: ``code``, ``message`` and ``details`` if set."""
         out: dict[str, Any] = {"code": self.code, "message": self.message}
         if self.details is not None:
             out["details"] = self.details
@@ -71,6 +73,7 @@ class InvalidInput(RationalError):
     code = "validation_error"
 
     def default_message(self) -> str:
+        """The general message used when none was given."""
         return Message("rw.validation.summary")
 
 
@@ -89,26 +92,35 @@ class FieldError(InvalidInput):
 
 
 class Unauthorized(RationalError):
+    """Nobody is signed in (HTTP 401)."""
+
     status = 401
     code = "unauthorized"
 
     def default_message(self) -> str:
+        """The message used when none was given."""
         return Message("rw.error.unauthorized")
 
 
 class Forbidden(RationalError):
+    """The user may not do this (HTTP 403)."""
+
     status = 403
     code = "forbidden"
 
     def default_message(self) -> str:
+        """The message used when none was given."""
         return Message("rw.error.forbidden")
 
 
 class NotFound(RationalError):
+    """What was asked for does not exist (HTTP 404)."""
+
     status = 404
     code = "not_found"
 
     def default_message(self) -> str:
+        """The message used when none was given."""
         return Message("rw.error.not_found")
 
 

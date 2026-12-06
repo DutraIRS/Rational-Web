@@ -70,6 +70,7 @@ class LRUMemoryStore:
         self._items: OrderedDict[str, tuple[float, bytes]] = OrderedDict()
 
     async def get(self, key: str) -> bytes | None:
+        """The value for ``key``, or ``None`` if it is absent or expired. A hit counts as use."""
         entry = self._items.get(key)
         if entry is None:
             return None
@@ -80,30 +81,35 @@ class LRUMemoryStore:
         return entry[1]
 
     async def set(self, key: str, value: bytes, ttl: int) -> None:
+        """Keep ``value`` for ``ttl`` seconds, dropping the least recently used entries beyond ``max_items``."""
         self._items[key] = (time.monotonic() + ttl, value)
         self._items.move_to_end(key)
         while len(self._items) > self.max_items:
             self._items.popitem(last=False)
 
     async def cas(self, key: str, expected: bytes | None, value: bytes, ttl: int) -> bool:
+        """Set ``key`` only if it currently holds ``expected`` (``None``: if it is absent or expired)."""
         if await self.get(key) != expected:
             return False
         await self.set(key, value, ttl)
         return True
 
     async def touch(self, key: str, ttl: int) -> None:
+        """Give ``key`` a new expiry ``ttl`` seconds from now, if it exists."""
         entry = self._items.get(key)
         if entry is not None:
             self._items[key] = (time.monotonic() + ttl, entry[1])
             self._items.move_to_end(key)
 
     async def delete(self, key: str) -> None:
+        """Remove ``key`` if it exists."""
         self._items.pop(key, None)
 
     async def close(self) -> None:
-        pass
+        """Nothing to release: the entries live in this process."""
 
     def clear(self) -> None:
+        """Remove every entry."""
         self._items.clear()
 
     def __len__(self) -> int:

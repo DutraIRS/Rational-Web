@@ -42,6 +42,7 @@ class PageStore:
         self.on_dropped: Callable[[PageRuntime], None] | None = None
 
     def get(self, page_id: str | None) -> PageRuntime | None:
+        """The page view with this id, or ``None``. Looking it up counts as using it."""
         runtime = self._main.get(page_id)
         if runtime is None:
             runtime = self._new.get(page_id)
@@ -130,6 +131,7 @@ class PageStore:
         return runtime
 
     def sweep(self) -> int:
+        """Drop the page views that sat idle too long; returns how many went."""
         return self._main.sweep() + self._new.sweep()
 
     def clear(self) -> None:
@@ -138,6 +140,7 @@ class PageStore:
         self._new.clear()
 
     def values(self) -> list[PageRuntime]:
+        """Every page view held, in both pools."""
         return self._main.values() + self._new.values()
 
     def sizes(self) -> dict[str, int]:

@@ -50,10 +50,12 @@ def Stack(
 
 
 def Row(*children: Any, align: str | None = "center", **kwargs: Any) -> Node:
+    """Items side by side: a horizontal ``Stack``, centred across by default."""
     return Stack(*children, direction="horizontal", align=align, **kwargs)
 
 
 def Column(*children: Any, **kwargs: Any) -> Node:
+    """Items one below another: a vertical ``Stack``."""
     return Stack(*children, direction="vertical", **kwargs)
 
 
@@ -85,6 +87,7 @@ def Card(
     key: str | int | None = None,
     **attrs: Any,
 ) -> Node:
+    """A bordered box. With a ``title`` it is a section labelled by a heading."""
     if title is None:
         return h("div", *children, key=key, style=merge(CARD, style), **attrs)
     heading_id = dom_id("card-title")
@@ -107,6 +110,7 @@ def Container(
     key: str | int | None = None,
     **attrs: Any,
 ) -> Node:
+    """A box up to ``max_width`` wide, centred, for the content of a page."""
     own = Style(width="100%", max_width=max_width, margin_x="auto", padding_x="md")
     return h(tag, *children, key=key, style=merge(own, style), **attrs)
 
@@ -117,6 +121,7 @@ def Spacer(*, style: Style | None = None) -> Node:
 
 
 def Divider(*, style: Style | None = None) -> Node:
+    """A horizontal rule."""
     return h("hr", style=merge(Style(border=False, border_top=True, margin_y="md", width="100%"), style))
 
 

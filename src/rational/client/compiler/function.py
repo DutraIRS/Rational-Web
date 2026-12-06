@@ -16,6 +16,11 @@ class FunctionCompiler(Statements, Expressions, Calls, Markup):
     """Compiles one method or helper function to a JavaScript function declaration."""
 
     def compile(self) -> str:
+        """Compile the function to JavaScript source.
+
+        Raises ``ClientCompileError`` for parameters other than plain positional ones, for a method without ``self``,
+        and for a ``for`` variable that is also assigned elsewhere or reuses a parameter's name.
+        """
         args = self.node.args
         if args.vararg or args.kwarg or args.posonlyargs or args.kwonlyargs:
             raise self.error(self.node, "client code supports plain positional parameters only (no *, ** or /)")

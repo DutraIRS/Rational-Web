@@ -64,6 +64,7 @@ _IGNORED_DIRS = {".git", ".venv", "venv", "__pycache__", "node_modules", ".mypy_
 
 
 def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
+    """The command line parser of ``python app.py`` and ``python -m rational``; ``prog`` names it in ``--help``."""
     parser = argparse.ArgumentParser(prog=prog, description="Run a Rational Web app.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
@@ -119,6 +120,7 @@ def export(app: App, directory: str, root_path: str = "", *, relative: bool = Fa
 
 
 def resolve_mode(requested: str | None) -> str:
+    """``requested`` if given, else ``prod`` when ``RATIONAL_ENV`` says production, else ``dev``."""
     if requested:
         return requested
     return "prod" if os.environ.get("RATIONAL_ENV", "").lower() in ("prod", "production") else "dev"
@@ -336,6 +338,11 @@ def _serve_broken(argv: Sequence[str], args: argparse.Namespace) -> None:
 
 
 def load_target(spec: str, app_dir: str | None = None) -> tuple[App, Target]:
+    """Import the app named by ``spec`` (``file.py``, ``module`` or ``module:attribute``).
+
+    Returns the app and what a child process needs to import it again. Without an attribute, the first ``App``
+    in the module is used. Raises ``TargetError`` if there is none or the attribute is not an ``App``.
+    """
     from .app import App
 
     if spec.endswith(".py"):

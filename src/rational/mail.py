@@ -94,7 +94,11 @@ class Email(BaseModel):
 
 
 class MailBackend(Protocol):
-    async def send(self, email: Email) -> None: ...
+    """Something that can send an ``Email``."""
+
+    async def send(self, email: Email) -> None:
+        """Send the email."""
+        ...
 
 
 _LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
@@ -131,6 +135,7 @@ class SMTP:
         self.timeout = timeout
 
     async def send(self, email: Email) -> None:
+        """Send the email over SMTP, in a worker thread."""
         await anyio.to_thread.run_sync(self._send, email)
 
     def _send(self, email: Email) -> None:
@@ -157,6 +162,7 @@ class Resend:
         self.api_key = api_key
 
     async def send(self, email: Email) -> None:
+        """Send the email through the Resend API."""
         body: dict[str, Any] = {"from": email.sender, "to": email.to, "subject": email.subject}
         body |= {"html": email.html, "text": email.text}
         if email.cc:
@@ -177,6 +183,7 @@ class Postmark:
         self.stream = stream
 
     async def send(self, email: Email) -> None:
+        """Send the email through the Postmark API."""
         body: dict[str, Any] = {"From": email.sender, "To": ", ".join(email.to), "Subject": email.subject}
         body |= {"HtmlBody": email.html, "TextBody": email.text, "MessageStream": self.stream}
         if email.cc:
@@ -195,6 +202,7 @@ class Console:
     instant = True  # nothing to wait for
 
     async def send(self, email: Email) -> None:
+        """Log the email instead of sending it."""
         log.warning("email to %s: %s\n\n%s", ", ".join(email.to), email.subject, email.text)
 
 
@@ -207,6 +215,7 @@ class Memory:
         self.outbox: list[Email] = []
 
     async def send(self, email: Email) -> None:
+        """Add the email to ``outbox``."""
         self.outbox.append(email)
 
 

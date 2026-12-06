@@ -26,18 +26,22 @@ class ClientModule:
 
     @property
     def path(self) -> str:
+        """The URL the module's script is served at."""
         return f"/_rational/c/{self.digest}.js"
 
 
 def module_key(cls: type) -> str:
+    """The key that identifies a component class: its module and qualified name."""
     return f"{cls.__module__}.{cls.__qualname__}"
 
 
 def js_name(name: str) -> str:
+    """A Python name as a JavaScript name: a reserved JavaScript word gets a ``$`` suffix."""
     return name + "$" if name in RESERVED else name
 
 
 def number(value: float) -> str:
+    """A float as a JavaScript number: ``NaN`` and ``Infinity`` are spelled the JavaScript way."""
     if math.isnan(value):
         return "NaN"
     if math.isinf(value):

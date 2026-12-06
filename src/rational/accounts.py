@@ -118,17 +118,21 @@ class Accounts(ABC):
         raise NotImplementedError(f"{type(self).__name__}.mark_verified is needed to verify addresses")
 
     def user_id(self, user: Any) -> str:
+        """The id of ``user`` as text: ``user.id`` by default."""
         return str(user.id)
 
     def email_of(self, user: Any) -> str:
+        """The email address of ``user``: ``user.email`` by default."""
         return str(user.email)
 
     def password_of(self, user: Any) -> str:
+        """The stored password hash of ``user``: ``user.password`` by default."""
         return str(user.password)
 
     # -- the messages: override to change the wording or translate ----------------------------------
 
     def reset_message(self, user: Any, link: str) -> tuple[str, Node]:
+        """The subject and body of the password reset email; ``link`` is the one-time reset URL."""
         return "Reset your password", Column(
             Heading("Reset your password", level=2),
             Text("Someone asked to reset the password of this account. If it was you, choose a new one:"),
@@ -138,6 +142,7 @@ class Accounts(ABC):
         )
 
     def verify_message(self, user: Any, link: str) -> tuple[str, Node]:
+        """The subject and body of the address confirmation email; ``link`` confirms the address."""
         return "Confirm your email address", Column(
             Heading("Confirm your email address", level=2),
             ButtonLink("Confirm my address", href=link),
@@ -146,6 +151,7 @@ class Accounts(ABC):
         )
 
     def sign_in_message(self, user: Any, link: str) -> tuple[str, Node]:
+        """The subject and body of the sign-in link email; ``link`` signs the user in once."""
         return "Your sign-in link", Column(
             Heading("Sign in", level=2),
             ButtonLink("Sign in", href=link),

@@ -111,6 +111,7 @@ class State(Generic[T]):
                 instance._rw_runtime.add_action({"op": "query", "name": self.query, "value": text})
 
     def notify(self, instance: Component, cell: Cell | None = None, old: Any = MISSING) -> None:
+        """Tell the page that this state of ``instance`` changed from ``old``. A session state bumps the session."""
         if cell is None:
             cell = self._locate(instance)[2]
         if self.scope == "session":
@@ -159,6 +160,7 @@ class StateMismatch(Exception):  # noqa: N818 - a condition, not a failure of th
 
 
 def class_name(cls: type) -> str:
+    """The name that identifies a class: its module and qualified name."""
     return f"{cls.__module__}.{cls.__qualname__}"
 
 
@@ -361,9 +363,11 @@ class Binding:
 
     @property
     def value(self) -> Any:
+        """The current value of the bound attribute."""
         return getattr(self.component, self.name)
 
     def set(self, value: Any) -> None:
+        """Store ``value``, converted to the type of the current value. Input that cannot be converted is ignored."""
         try:
             setattr(self.component, self.name, convert_like(value, self.value))
         except (TypeError, ValueError):

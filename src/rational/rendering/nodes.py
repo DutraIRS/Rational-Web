@@ -46,6 +46,8 @@ class UnsafeMarkupError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class TextNode:
+    """A piece of text in a tree. It is escaped when rendered."""
+
     text: str
 
 
@@ -58,6 +60,8 @@ class RawHTML:
 
 @dataclass(frozen=True, slots=True)
 class Node:
+    """An HTML element in a tree: tag, attributes, children and key, plus the style and events the renderer resolves."""
+
     tag: str
     attrs: tuple[tuple[str, AttrValue], ...] = ()
     children: tuple[Any, ...] = ()
@@ -72,6 +76,7 @@ class Node:
             validate_attr(name, value)
 
     def attr(self, name: str) -> AttrValue:
+        """The value of the attribute ``name``, or ``None`` if it is not set."""
         for n, v in self.attrs:
             if n == name:
                 return v
@@ -85,6 +90,7 @@ def unsafe_html(html: str) -> RawHTML:
 
 @functools.lru_cache(maxsize=512)
 def validate_tag(tag: str) -> None:
+    """Raises ``UnsafeMarkupError`` for a tag name that is invalid or forbidden (``script`` and ``style``)."""
     # Cached: an app uses a small set of tag names, and only valid ones get cached (errors raise).
     if not _TAG_RE.match(tag):
         raise UnsafeMarkupError(f"invalid tag name {tag!r}")
@@ -128,6 +134,10 @@ def with_base(url: str, base: str) -> str:
 
 
 def check_url(value: str) -> None:
+    """Raises ``UnsafeMarkupError`` for a URL with an unsafe scheme such as ``javascript:``.
+
+    ``data:`` URLs of images other than SVG are allowed.
+    """
     normalized = _CONTROL_RE.sub("", value).lower()
     if normalized.startswith("data:image/") and not normalized.startswith("data:image/svg"):
         return

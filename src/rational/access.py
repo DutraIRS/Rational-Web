@@ -195,6 +195,7 @@ class Access:
         self.grants: dict[str, frozenset[str]] = {}
 
     def grant(self, permissions: Mapping[str, Iterable[str]]) -> None:
+        """Set what each role may do: ``permissions`` maps a role name to its permissions. Replaces earlier grants."""
         grants: dict[str, frozenset[str]] = {}
         for name, granted in permissions.items():
             if isinstance(granted, str):  # its letters would each become a permission
@@ -203,9 +204,14 @@ class Access:
         self.grants = grants
 
     async def roles_of(self, user: Any) -> frozenset[str]:
+        """The role names of ``user``, from the ``@app.roles`` hook.
+
+        Raises ``RuntimeError`` if the app has no such hook.
+        """
         if self.source is None:
             raise RuntimeError("roles are needed but the app does not know where they come from; use @app.roles")
         return _role_names(await maybe_await(self.source(user)))
 
     def permissions_of(self, roles: frozenset[str]) -> frozenset[str]:
+        """The permissions granted to any of these roles."""
         return frozenset().union(*(self.grants.get(name, frozenset()) for name in roles))

@@ -127,6 +127,7 @@ class LocalStorage:
     # -- writing ---------------------------------------------------------------------------------------
 
     async def put(self, key: str, chunks: AsyncIterable[bytes], *, content_type: str, name: str) -> int:
+        """Write ``chunks`` to a file for ``key`` and return its size. A failed upload leaves no file behind."""
         check_key(key)
         await anyio.to_thread.run_sync(lambda: self.directory.mkdir(parents=True, exist_ok=True))
         partial = self.directory / f"{key}.part"
@@ -158,6 +159,7 @@ class LocalStorage:
         os.replace(partial, self._path(key))
 
     async def delete(self, key: str) -> None:
+        """Remove the file and its metadata, if they exist."""
         check_key(key)
 
         def remove() -> None:
@@ -203,6 +205,7 @@ class LocalStorage:
         return path, meta
 
     async def open(self, key: str) -> AsyncIterator[bytes]:
+        """Stream the bytes of the file. Raises ``FileNotFoundError`` for a key that holds nothing."""
         path, _ = self.locate(key)
         with path.open("rb") as source:
             while chunk := await anyio.to_thread.run_sync(source.read, READ_CHUNK):
@@ -211,6 +214,10 @@ class LocalStorage:
     # -- links -----------------------------------------------------------------------------------------
 
     def url(self, key: str, *, expires: int = 3600) -> str:
+        """A signed link that downloads the file for ``expires`` seconds.
+
+        Raises ``RuntimeError`` if the storage was not given to an app.
+        """
         if self._app is None:
             raise RuntimeError("LocalStorage links need an app: pass the storage to App(storage=...)")
         token = self._app.signer(URL_SALT).sign([check_key(key), int(time.time()) + expires])
@@ -238,4 +245,4 @@ class LocalStorage:
         }
 
     async def close(self) -> None:
-        return None
+        """Nothing to release."""

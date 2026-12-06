@@ -100,6 +100,10 @@ def Heading(
     key: str | int | None = None,
     **attrs: Any,
 ) -> Node:
+    """A heading element: ``level`` 1 to 6, 2 by default.
+
+    Raises ``ValueError`` for any other level.
+    """
     if level not in HEADING_STYLES:
         raise ValueError("heading level must be 1-6")
     return h(f"h{level}", *content, key=key, style=merge(HEADING_STYLES[level], style), **attrs)
@@ -117,6 +121,7 @@ def Button(
     key: str | int | None = None,
     **attrs: Any,
 ) -> Node:
+    """A button. ``on_click`` handles the click; ``variant`` and ``size`` set how it looks."""
     return h(
         "button",
         *content,
@@ -137,6 +142,7 @@ def Link(
     key: str | int | None = None,
     **attrs: Any,
 ) -> Node:
+    """A link to ``href``. ``external=True`` opens it in a new tab and sets ``rel="noopener noreferrer"``."""
     if external:
         attrs.setdefault("target", "_blank")
         attrs.setdefault("rel", "noopener noreferrer")

@@ -118,6 +118,7 @@ src = ["src", "tests"]
 select = [
     "E", "F", "I", "B", "UP", "SIM", "N", "C90",
     "RUF", "PIE", "PERF", "FURB", "RET", "RSE", "PYI", "PLW", "TRY400", "ASYNC", "BLE001",
+    "D101", "D102", "D103",  # every public class, method and function of the package says what it is for
 ]
 ignore = [
     "N802",  # primitives are capitalized functions on purpose (Text, Button, ...)
@@ -137,12 +138,15 @@ known-local-folder = ["models", "services", "views", "settings", "content"]
 [tool.ruff.lint.per-file-ignores]
 "src/rational/errors.py" = ["N818"]  # HTTP-status names (NotFound, Forbidden) like Werkzeug/Starlette
 "tests/*" = [
+    "D1",  # test names say what they check
     "N806",
     "BLE001",  # test helpers try each browser and swallow what fails
     "ASYNC110",  # tests poll for a condition with a deadline
     "RUF012",  # test components declare props with defaults
 ]
-"examples/*" = ["N806"]
+"examples/*" = ["N806", "D1"]
+# Example code in the docs, and tools that are not part of the package.
+"{docs,benchmarks,scripts}/*" = ["D1"]
 # Holds code the client compiler must accept or refuse exactly as written.
 "tests/test_client_compiler.py" = ["FURB105", "PIE800", "PIE804", "PLW0120"]
 

@@ -50,6 +50,7 @@ def _hmac(key: bytes, text: str) -> bytes:
 
 
 def sha256_hex(data: bytes) -> str:
+    """The SHA-256 digest of ``data``, as hex text."""
     return hashlib.sha256(data).hexdigest()
 
 
@@ -78,9 +79,11 @@ class SigV4:
         self.service = service
 
     def scope(self, when: datetime) -> str:
+        """The credential scope for ``when``: its date, the region, the service and ``aws4_request``."""
         return f"{when:%Y%m%d}/{self.region}/{self.service}/aws4_request"
 
     def signing_key(self, when: datetime) -> bytes:
+        """The signing key for the date of ``when``, derived from the secret key."""
         key = _hmac(("AWS4" + self.secret_key).encode(), f"{when:%Y%m%d}")
         for part in (self.region, self.service, "aws4_request"):
             key = _hmac(key, part)
@@ -103,6 +106,7 @@ class SigV4:
         return "\n".join(lines), signed
 
     def signature(self, when: datetime, canonical: str) -> str:
+        """The hex signature of the ``canonical`` request, made at ``when``."""
         text = "\n".join(
             ["AWS4-HMAC-SHA256", f"{when:%Y%m%dT%H%M%SZ}", self.scope(when), sha256_hex(canonical.encode())]
         )
@@ -272,6 +276,10 @@ class S3Storage:
     # -- Storage ---------------------------------------------------------------------------------------
 
     async def put(self, key: str, chunks: AsyncIterable[bytes], *, content_type: str, name: str) -> int:
+        """Upload ``chunks`` as the object ``key`` and return its size in bytes.
+
+        Big files go up in parts, and a failed or cancelled upload is aborted.
+        """
         headers = {
             "content-type": content_type,
             "content-disposition": content_disposition(name, content_type),
@@ -321,6 +329,10 @@ class S3Storage:
             raise StorageError(f"could not complete the upload: {response.text[:200]}")
 
     async def open(self, key: str) -> AsyncIterator[bytes]:
+        """Stream the bytes of the object ``key``.
+
+        Raises ``FileNotFoundError`` if there is no such object and ``StorageError`` if the service fails.
+        """
         url, signed = self._prepare("GET", key, {}, {}, b"")
         try:
             async with self._http().stream("GET", url, headers=signed) as response:
@@ -336,6 +348,7 @@ class S3Storage:
             raise StorageError(f"GET {self.bucket}: {type(e).__name__}: {e}") from e
 
     async def delete(self, key: str) -> None:
+        """Delete the object ``key``. A missing object is not an error."""
         await self._send("DELETE", key, ok=(200, 204, 404))
 
     def url(self, key: str, *, expires: int = 3600) -> str:
@@ -350,6 +363,7 @@ class S3Storage:
         return f"{scheme}://{host}{uri_encode(path, keep_slash=True)}?{query}"
 
     async def close(self) -> None:
+        """Close the HTTP client, if this storage created it."""
         if self._owns_client and self._client is not None:
             await self._client.aclose()
             self._client = None

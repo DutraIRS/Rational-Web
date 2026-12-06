@@ -163,6 +163,7 @@ class Counter(_Metric[list[float]]):
         return cell[0] if cell is not None else 0.0
 
     def render(self) -> list[str]:
+        """The counter in the Prometheus text format: its header, then one line per series."""
         with self._lock:
             rows = sorted((key, cell[0]) for key, cell in self._series.items())
         return [*self._header(), *(_sample(self.name, self.labels, key, value) for key, value in rows)]
@@ -178,18 +179,21 @@ class Gauge(_Metric[list[float]]):
         self._function: Callable[[], Any] | None = None
 
     def set(self, value: float, /, **labels: Any) -> None:
+        """Set the series for ``labels`` to ``value``."""
         with self._lock:
             cell = self._slot(labels, lambda: [0.0])
             if cell is not None:
                 cell[0] = value
 
     def inc(self, amount: float = 1.0, /, **labels: Any) -> None:
+        """Add ``amount`` to the series for ``labels``."""
         with self._lock:
             cell = self._slot(labels, lambda: [0.0])
             if cell is not None:
                 cell[0] += amount
 
     def dec(self, amount: float = 1.0, /, **labels: Any) -> None:
+        """Subtract ``amount`` from the series for ``labels``."""
         self.inc(-amount, **labels)
 
     def value(self, **labels: Any) -> float:
@@ -217,6 +221,10 @@ class Gauge(_Metric[list[float]]):
         return rows
 
     def render(self) -> list[str]:
+        """The gauge in the Prometheus text format: its header, then one line per series.
+
+        A gauge read from a function that fails is logged and left out, so it does not hide the other metrics.
+        """
         if self._function is not None:
             try:
                 rows = self._collected()
@@ -277,6 +285,7 @@ class Histogram(_Metric[_Observations]):
             series.count += 1
 
     def render(self) -> list[str]:
+        """The histogram in the Prometheus text format: buckets, ``_sum`` and ``_count`` per series."""
         with self._lock:
             rows = sorted((key, list(o.counts), o.total, o.count) for key, o in self._series.items())
         lines = self._header()

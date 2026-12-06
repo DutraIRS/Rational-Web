@@ -50,6 +50,7 @@ class Asset:
 
 
 def as_asset(value: str | Asset) -> Asset:
+    """Turn a URL into an ``Asset``; an ``Asset`` is returned unchanged."""
     return value if isinstance(value, Asset) else Asset(value)
 
 
@@ -117,6 +118,8 @@ def cx(*parts: Any) -> str:
 
 
 def render_assets(styles: Sequence[Asset], scripts: Sequence[Asset], base: str = "", nonce: str | None = None) -> str:
+    """The ``<link>`` and ``<script>`` tags for these assets, with ``base`` put before root-relative URLs."""
+
     def href(asset: Asset) -> str:
         return escape_attr(base + asset.href if asset.href.startswith("/") else asset.href)
 

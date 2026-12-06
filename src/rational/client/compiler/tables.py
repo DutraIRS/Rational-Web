@@ -211,6 +211,7 @@ PURE: frozenset[Any] = frozenset(
 
 
 def is_template_function(fn: Any) -> bool:
+    """True for ``h`` and the functions of ``rational.components``, which are compiled by tracing them."""
     if fn is h:
         return True
     module = getattr(fn, "__module__", "") or ""
@@ -218,17 +219,21 @@ def is_template_function(fn: Any) -> bool:
 
 
 def is_user_function(fn: Any) -> bool:
+    """True for a function of the developer's own code, which is compiled to JavaScript as a helper."""
     module = getattr(fn, "__module__", "") or ""
     return isinstance(fn, FunctionType) and not module.startswith("rational") and not stdlib(module)
 
 
 def stdlib(module: str) -> bool:
+    """True if ``module`` is one of the standard modules whose functions are never compiled as helpers."""
     return module.split(".")[0] in {"asyncio", "math", "random", "time", "builtins", "json", "typing", "enum"}
 
 
 def callable_name(fn: Any) -> str:
+    """The name of ``fn``, or its ``repr`` if it has none."""
     return getattr(fn, "__name__", repr(fn))
 
 
 def is_op(fn: Any) -> bool:
+    """True for a ``js.*`` operation."""
     return getattr(fn, "__qualname__", "").startswith("js.")

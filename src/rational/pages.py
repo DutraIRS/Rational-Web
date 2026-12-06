@@ -109,6 +109,7 @@ class PageRoute:
         return page
 
     async def __call__(self, request: Request) -> Response:
+        """Serve the page for this request, holding the session's lock while it is built."""
         app = self.app
         ctx = await app.context_for(request)
         try:
@@ -305,6 +306,7 @@ def _icon(favicon: str | Literal[False] | None, base: str) -> str | Literal[Fals
 def error_page(
     app: App, request: Request, status: int, message: str, headers: Mapping[str, str] | None = None
 ) -> HTMLResponse:
+    """A small HTML page that answers with ``status`` and ``message``, in the visitor's language."""
     ctx = Context(app, request)  # only for the visitor's language
     message = str(ctx.localize(message))
     home = escape_text(ctx.localize(Message("rw.page.home_link")))

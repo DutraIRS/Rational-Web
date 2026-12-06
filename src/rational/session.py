@@ -26,7 +26,9 @@ V = TypeVar("V")
 class SessionListener(Protocol):
     """A page or socket that shows a session's data, and wants to hear when it changes."""
 
-    def on_session_changed(self) -> None: ...
+    def on_session_changed(self) -> None:
+        """Called when the session's data has changed."""
+        ...
 
 
 def hashed_id(sid: str) -> str:
@@ -77,12 +79,14 @@ class Session(MutableMapping[str, Any]):
         return len(self.data)
 
     def bump(self) -> None:
+        """Count a new revision of the session's data and tell the listeners."""
         self.revision += 1
         for listener in list(self.listeners):
             listener.on_session_changed()
 
     @property
     def user(self) -> Any:
+        """The user stored by ``login()``, or ``None``."""
         return self.get(USER_KEY)
 
     def login(self, user: Any) -> None:
@@ -91,6 +95,7 @@ class Session(MutableMapping[str, Any]):
         self.rotated = True
 
     def logout(self) -> None:
+        """Clear the session's data and state, and have its id replaced."""
         self.data.clear()
         self.state.clear()
         self.bump()
@@ -111,6 +116,7 @@ class TTLStore(Generic[V]):
         self._items: OrderedDict[str, tuple[float, V]] = OrderedDict()
 
     def get(self, key: str | None) -> V | None:
+        """The value for ``key``, or ``None`` if there is none or it sat idle too long. A hit counts as use."""
         if not key:
             return None
         entry = self._items.get(key)
@@ -126,6 +132,7 @@ class TTLStore(Generic[V]):
         return value
 
     def put(self, key: str, value: V) -> None:
+        """Hold ``value`` under ``key``; the least recently used entries beyond ``max_items`` are evicted."""
         self._items[key] = (time.monotonic(), value)
         self._items.move_to_end(key)
         while len(self._items) > self.max_items:
@@ -141,6 +148,7 @@ class TTLStore(Generic[V]):
         self._evict(key)
 
     def sweep(self) -> int:
+        """Evict the entries that sat idle longer than ``ttl``; returns how many went."""
         now = time.monotonic()
         expired = []
         for key, (stamp, _) in self._items.items():
@@ -157,6 +165,7 @@ class TTLStore(Generic[V]):
             self._evict(key)
 
     def values(self) -> list[V]:
+        """Every value held."""
         return [value for _, value in self._items.values()]
 
     def __len__(self) -> int:
@@ -182,14 +191,37 @@ class SessionBackend(Protocol):
 
     on_saved: Callable[[Session], Awaitable[None]] | None
 
-    def get(self, sid: str | None) -> Session | None: ...
-    def create(self) -> Session: ...
-    def discard(self, session: Session) -> None: ...
-    def sweep(self) -> int: ...
-    async def load(self, sid: str | None) -> Session | None: ...
-    async def rotate(self, session: Session) -> None: ...
-    async def save(self, session: Session) -> None: ...
-    async def close(self) -> None: ...
+    def get(self, sid: str | None) -> Session | None:
+        """The session with this id if this process holds it, else ``None``."""
+        ...
+
+    def create(self) -> Session:
+        """A new session."""
+        ...
+
+    def discard(self, session: Session) -> None:
+        """Forget a session whose browser never got the cookie."""
+        ...
+
+    def sweep(self) -> int:
+        """Drop the sessions that expired from memory; returns how many went."""
+        ...
+
+    async def load(self, sid: str | None) -> Session | None:
+        """The session with this id, read from the store if it is not held here, or ``None``."""
+        ...
+
+    async def rotate(self, session: Session) -> None:
+        """Give the session a new id and CSRF token."""
+        ...
+
+    async def save(self, session: Session) -> None:
+        """Write the session, once the request is done with it."""
+        ...
+
+    async def close(self) -> None:
+        """Let go of connections: the app is stopping."""
+        ...
 
 
 class SessionStore:
@@ -205,28 +237,32 @@ class SessionStore:
         self._new: TTLStore[Session] = TTLStore(min(ttl, NEW_VISITOR_TTL), max_new)
 
     def get(self, sid: str | None) -> Session | None:
+        """The session with this id from either pool, or ``None``."""
         session = self._store.get(sid)
         return session if session is not None else self._new.get(sid)  # an empty session is falsy
 
     async def load(self, sid: str | None) -> Session | None:
+        """The session with this id, or ``None``. One whose browser came back with its cookie moves to the main pool."""
         session = self.get(sid)
         if session is not None:
             self._promote(session)
         return session
 
     async def save(self, session: Session) -> None:
-        return None
+        """Nothing to write: sessions live in this process."""
 
     async def close(self) -> None:
-        return None
+        """Nothing to release: sessions live in this process."""
 
     def create(self) -> Session:
+        """A new session, held in the pool for new visitors until the browser comes back with its cookie."""
         session = Session(secrets.token_urlsafe(32))
         session.fresh = True
         self._new.put(session.id, session)
         return session
 
     async def rotate(self, session: Session) -> None:
+        """Give the session a new id and CSRF token, and keep it in the main pool."""
         self._drop(session.id)
         session.id = secrets.token_urlsafe(32)
         session.csrf = secrets.token_urlsafe(24)
@@ -234,6 +270,7 @@ class SessionStore:
         self._store.put(session.id, session)
 
     def sweep(self) -> int:
+        """Drop the sessions that expired from both pools; returns how many went."""
         return self._store.sweep() + self._new.sweep()
 
     def discard(self, session: Session) -> None:

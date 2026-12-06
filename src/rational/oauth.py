@@ -128,6 +128,7 @@ class GitHub(Provider):
     """GitHub is OAuth 2 without OpenID Connect: the profile and verified emails come from its API."""
 
     async def user(self, access_token: str) -> OAuthUser:
+        """The GitHub user for ``access_token``. Its email is the primary verified one, or ``None``."""
         headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/vnd.github+json"}
         info = await _http.request("GET", "https://api.github.com/user", headers=headers)
         emails = await _http.request("GET", "https://api.github.com/user/emails", headers=headers)
@@ -149,6 +150,7 @@ def oidc(name: str, issuer: str, *, client_id: str, client_secret: str, scopes: 
 
 
 def google(*, client_id: str, client_secret: str, scopes: tuple[str, ...] = ()) -> Provider:
+    """Sign in with Google (OpenID Connect)."""
     return oidc(
         "google", "https://accounts.google.com", client_id=client_id, client_secret=client_secret, scopes=scopes
     )
@@ -169,6 +171,7 @@ def microsoft(*, client_id: str, client_secret: str, tenant: str = "common", sco
 
 
 def github(*, client_id: str, client_secret: str, scopes: tuple[str, ...] = ()) -> Provider:
+    """Sign in with GitHub. ``scopes`` are asked for in addition to ``read:user`` and ``user:email``."""
     return GitHub(
         "github",
         client_id,
@@ -206,6 +209,10 @@ class Apple(Provider):
         self.secret_lifetime = 300  # seconds: each token request gets a fresh one
 
     def secret(self) -> str:
+        """A client secret for one token request: a short-lived JWT signed with the Services ID's key.
+
+        Raises ``ImportError`` without the ``cryptography`` package, and ``TypeError`` if the key is not an EC key.
+        """
         try:
             from cryptography.hazmat.primitives import hashes, serialization
             from cryptography.hazmat.primitives.asymmetric import ec
@@ -317,6 +324,7 @@ class OAuth:
         )
 
     def add(self, provider: Provider) -> Provider:
+        """Register ``provider`` under its name and return it."""
         self.providers[provider.name] = provider
         return provider
 
@@ -326,6 +334,7 @@ class OAuth:
         return f"{self.path}/{provider}/login{query}"
 
     def redirect_uri(self, provider: str) -> str:
+        """The callback URL of ``provider``, built from ``base_url``: the one to register with the provider."""
         return f"{self.base_url}{self.path}/{provider}/callback"
 
     async def _login(self, request: Request, provider: str) -> Response:

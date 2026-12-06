@@ -28,6 +28,8 @@ def asks_for_event_data(annotation: Any) -> bool:
 
 
 class Markup(FunctionCore):
+    """Compiles calls of element primitives (``h`` and ``rational.components``) to JavaScript trees."""
+
     def template(self, node: ast.Call, fn: Callable[..., Any]) -> str:
         """A call to a primitive, traced now and emitted as code that rebuilds its tree in the browser."""
         frame = TraceFrame(self.temp)
@@ -109,6 +111,10 @@ class Markup(FunctionCore):
         return HandlerRef(self.handler(node))
 
     def handler(self, node: ast.expr) -> str:
+        """An event handler: a method of ``self``, a lambda, or any callable.
+
+        The event's value goes to the first parameter without a default, converted by its annotation.
+        """
         if isinstance(node, ast.Attribute) and self.is_self(node.value) and node.attr in self.module.methods:
             fn = self.module.methods[node.attr]
             # Like the server's binding: the payload goes to the first parameter without a default, if any.
@@ -137,6 +143,11 @@ class Markup(FunctionCore):
         choices: dict[int, tuple[str, list[Any]]],
         budget: list[int],
     ) -> str:
+        """Call the primitive ``fn`` now and compile the tree it returns.
+
+        If it needs a value only known in the browser, it is called again for each of two constant choices, at most
+        ``budget`` times in all. Raises ``ClientCompileError`` if it fails or the value has no constant choices.
+        """
         budget[0] -= 1
         if budget[0] < 0:
             raise self.error(node, f"{callable_name(fn)}() varies in too many ways; split it with if statements")
@@ -188,6 +199,7 @@ class Markup(FunctionCore):
         raise self.error(node, f"cannot render {type(value).__name__} in client code")
 
     def node_js(self, element: Node, frame: TraceFrame | None, node: ast.AST) -> str:
+        """An element as a JavaScript object with its tag (``t``), attributes (``a``) and children (``c``)."""
         classes = self.classes_js(element, frame, node)
         attrs: list[tuple[str, str]] = [("class", classes)] if classes is not None else []
         for name, value in element.attrs:
@@ -232,6 +244,10 @@ class Markup(FunctionCore):
         return attrs
 
     def attr_js(self, name: str, value: Any, frame: TraceFrame | None, node: ast.AST) -> str:
+        """An attribute value as JavaScript; URL attributes go through ``$rt.url``.
+
+        Raises ``ClientCompileError`` for a value that cannot be an attribute.
+        """
         url = is_url_attribute(name)
         if value is True:
             return "true"

@@ -25,7 +25,11 @@ Unsubscribe = Callable[[], Any]
 
 
 class Bus(Protocol):
-    async def publish(self, channel: str, message: str) -> None: ...
+    """A publish/subscribe channel that carries messages between the app's workers."""
+
+    async def publish(self, channel: str, message: str) -> None:
+        """Send ``message`` to the subscribers of ``channel``."""
+        ...
 
     async def subscribe(self, channel: str, callback: Callback) -> Unsubscribe:
         """Call ``callback(message)`` on the event loop for each message. Returns an async unsubscribe."""
@@ -43,6 +47,7 @@ class MemoryBus:
         self._subscribers: dict[str, list[Callback]] = {}
 
     async def publish(self, channel: str, message: str) -> None:
+        """Call each subscriber of ``channel`` with ``message``; one that raises is logged and skipped."""
         for callback in list(self._subscribers.get(channel, ())):
             try:
                 callback(message)
@@ -50,6 +55,7 @@ class MemoryBus:
                 log.exception("bus subscriber failed")
 
     async def subscribe(self, channel: str, callback: Callback) -> Unsubscribe:
+        """Call ``callback(message)`` for each message on ``channel``. The returned coroutine function removes it."""
         self._subscribers.setdefault(channel, []).append(callback)
 
         async def unsubscribe() -> None:
@@ -62,6 +68,7 @@ class MemoryBus:
         return unsubscribe
 
     async def close(self) -> None:
+        """Forget every subscriber."""
         self._subscribers.clear()
 
 
@@ -79,9 +86,11 @@ class RedisBus(RedisBacked):
         self._pending: dict[str, asyncio.Event] = {}  # channels whose SUBSCRIBE Redis has not confirmed yet
 
     async def publish(self, channel: str, message: str) -> None:
+        """Publish ``message`` on the Redis channel."""
         await self.client.publish(channel, message)
 
     async def subscribe(self, channel: str, callback: Callback) -> Unsubscribe:
+        """Subscribe ``callback`` to ``channel``, waiting up to ``subscribe_timeout`` seconds for Redis to confirm."""
         if self._pubsub is None:
             self._pubsub = self.client.pubsub()
         first = channel not in self._callbacks
@@ -167,6 +176,7 @@ class RedisBus(RedisBacked):
                 log.exception("bus subscriber failed")
 
     async def close(self) -> None:
+        """Stop reading messages, close the subscription, and close the client if this bus created it."""
         reader, self._reader = self._reader, None
         if reader is not None:
             await cancel_and_wait([reader])

@@ -85,6 +85,7 @@ class Socket:
 
     @property
     def user(self) -> Any:
+        """The signed-in user of the connection, or ``None``."""
         return self.context.user
 
     async def connect(self) -> None:
@@ -101,10 +102,12 @@ class Socket:
         self._offer(_dumps(data))
 
     async def join(self, room: str) -> None:
+        """Add this connection to ``room``, to receive what is published to it."""
         self.rooms.add(room)
         await self.app.rooms.join(room, self)
 
     async def leave(self, room: str) -> None:
+        """Remove this connection from ``room``."""
         self.rooms.discard(room)
         await self.app.rooms.leave(room, self)
 
@@ -181,6 +184,7 @@ class Rooms:
         return f"rational:room:{room}"
 
     async def join(self, room: str, socket: Socket) -> None:
+        """Add ``socket`` to ``room``. With a bus, the first member makes this worker listen to the room's channel."""
         self._members.setdefault(room, set()).add(socket)
         bus = self.app.bus
         if bus is None or room in self._unsubscribe:
@@ -199,6 +203,7 @@ class Rooms:
             await unsubscribe()  # everyone left meanwhile
 
     async def leave(self, room: str, socket: Socket) -> None:
+        """Remove ``socket`` from ``room``. When the last member leaves, stop listening to the room's channel."""
         members = self._members.get(room)
         if members is None:
             return
@@ -210,6 +215,7 @@ class Rooms:
                 await unsubscribe()
 
     async def publish(self, room: str, data: Any) -> None:
+        """Send ``data`` as JSON to every member of ``room``, here and, with a bus, on the other workers."""
         text = _dumps(data)
         self._deliver(room, text)
         if self.app.bus is not None:
@@ -313,6 +319,7 @@ async def _end(app: App, socket: Socket, workers: list[asyncio.Task[None]]) -> N
 
 
 def socket_endpoint(app: App, cls: type[Socket]) -> Any:
+    """The WebSocket endpoint of a ``Socket`` class: it checks origin and auth, then serves the connection."""
     adapter = _message_adapter(cls)
     access.needs(cls.auth)  # a mistake such as auth = "admin" fails when the socket is registered
 

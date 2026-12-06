@@ -15,10 +15,12 @@ _ATTR_ESCAPES = str.maketrans({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&qu
 
 
 def escape_text(text: str) -> str:
+    """``text`` with ``&``, ``<`` and ``>`` escaped, for use as HTML text."""
     return text.translate(_TEXT_ESCAPES)
 
 
 def escape_attr(value: str) -> str:
+    """``value`` with ``&``, ``<``, ``>`` and both kinds of quote escaped, for use in an HTML attribute."""
     return value.translate(_ATTR_ESCAPES)
 
 

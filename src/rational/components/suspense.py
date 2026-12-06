@@ -48,6 +48,7 @@ class Suspense(Component):
     content = State(None)
 
     def mount(self) -> None:
+        """Start loading the content in the background."""
         self.run_task(self._fetch)
 
     async def _fetch(self) -> None:
@@ -61,6 +62,7 @@ class Suspense(Component):
         self.phase = "ready"
 
     def render(self) -> Any:
+        """The fallback while loading, the content when it is ready, the error if loading failed."""
         if self.phase == "ready":
             return h("div", self.content, data_rw_suspense="ready")
         if self.phase == "failed":

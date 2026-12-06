@@ -74,7 +74,11 @@ S = TypeVar("S", bound=type)
 
 
 class Closeable(Protocol):
-    async def close(self) -> None: ...
+    """Something with an async ``close()``, such as a store, which the app closes when it stops."""
+
+    async def close(self) -> None:
+        """Release the resources held."""
+        ...
 
 
 SWEEP_SECONDS = 60  # how often expired pages and sessions are let go of
@@ -329,6 +333,11 @@ class App:
             self.on_shutdown(hook)
 
     def url_for(self, page: type[Page], **params: Any) -> str:
+        """The URL of a registered page class, with its path parameters filled in from ``params``.
+
+        Raises ``KeyError`` if the page is not registered, and ``ValueError`` if it has several paths and
+        ``_path`` does not choose one.
+        """
         routes = self._routes_by_class.get(page)
         if not routes:
             raise KeyError(f"no page registered for {page.__name__}")
@@ -342,6 +351,7 @@ class App:
         return route.url(**params)
 
     def on_startup(self, fn: Callable[[], Any]) -> Callable[[], Any]:
+        """Register a startup hook (sync or async), run when the app starts. Works as a decorator."""
         self._startup.append(fn)
         return fn
 
@@ -432,6 +442,7 @@ class App:
         serve(self, argv, **overrides)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """ASGI entry point: hands the request to the FastAPI app, or shows the startup error page if startup failed."""
         if (
             self._startup_error is not None
             and scope["type"] == "http"
@@ -558,6 +569,7 @@ class App:
             await self.sessions.save(session)
 
     def data_theme(self, request: Request) -> str | None:
+        """The ``light`` or ``dark`` theme to set on this request's page, or ``None`` to follow the system."""
         if self.theme is None:
             return None
         chosen = request.cookies.get(THEME_COOKIE)

@@ -140,6 +140,7 @@ class Logging:
                 self.logger.exception("an observer of %s failed", event)
 
     def finish_span(self, span: Any, **attributes: Any) -> None:
+        """Set the attributes that are not ``None`` on ``span``. Does nothing if ``span`` is ``None``."""
         if span is not None:
             for name, value in attributes.items():
                 if value is not None:
@@ -166,6 +167,7 @@ class TelemetryMiddleware:
         self.telemetry = telemetry
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """For an HTTP request: use or make a request ID, add it to the response, and record its span and log entry."""
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return

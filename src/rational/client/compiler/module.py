@@ -129,6 +129,10 @@ class ModuleCompiler:
         return js
 
     def style_class(self, style: Style) -> str:
+        """The CSS class name of a constant ``Style``, kept so that its rules are shipped with the module.
+
+        Raises ``ClientCompileError`` if the style depends on a value only known in the browser.
+        """
         compiled = self.style_compiler.compile(style)
         if any(has_placeholder(rule) for rule in compiled.rules) or has_placeholder(compiled.class_name):
             raise ClientCompileError("a style depends on a value only known in the browser; styles must be constant")
@@ -136,6 +140,11 @@ class ModuleCompiler:
         return compiled.class_name
 
     def build(self) -> ClientModule:
+        """Compile the whole class into a ``ClientModule``.
+
+        Raises ``ClientCompileError`` if the class has no ``render()``. A ``mount()`` that cannot run in the browser
+        does not fail the build: the reason is kept in ``mount_error``.
+        """
         if "render" not in self.methods:
             raise ClientCompileError(f"{self.cls.__name__} has no render() method")
         render = self.method("render")

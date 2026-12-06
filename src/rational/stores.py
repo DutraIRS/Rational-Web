@@ -47,6 +47,10 @@ return 1
 
 
 def json_serialize(payload: dict[str, Any]) -> bytes:
+    """Session data as JSON bytes.
+
+    Raises ``TypeError`` if it is not JSON-serializable.
+    """
     try:
         return json.dumps(payload, separators=(",", ":")).encode()
     except TypeError as e:
@@ -57,6 +61,10 @@ def json_serialize(payload: dict[str, Any]) -> bytes:
 
 
 def json_deserialize(raw: bytes) -> dict[str, Any]:
+    """Session data from JSON bytes.
+
+    Raises ``ValueError`` if they do not hold a JSON object.
+    """
     value = json.loads(raw)
     if not isinstance(value, dict):
         raise ValueError("session payload is not an object")
@@ -71,14 +79,26 @@ class KeyValueStore(Protocol):
     app runs on several.
     """
 
-    async def get(self, key: str) -> bytes | None: ...
-    async def set(self, key: str, value: bytes, ttl: int) -> None: ...
+    async def get(self, key: str) -> bytes | None:
+        """The value for ``key``, or ``None`` if there is none or it expired."""
+        ...
+
+    async def set(self, key: str, value: bytes, ttl: int) -> None:
+        """Keep ``value`` under ``key`` for ``ttl`` seconds."""
+        ...
+
     async def cas(self, key: str, expected: bytes | None, value: bytes, ttl: int) -> bool:
         """Atomically set ``key`` only if it currently holds ``expected`` (``None``: if it is absent)."""
         ...
 
-    async def touch(self, key: str, ttl: int) -> None: ...
-    async def delete(self, key: str) -> None: ...
+    async def touch(self, key: str, ttl: int) -> None:
+        """Give ``key`` a new expiry ``ttl`` seconds from now, if it exists."""
+        ...
+
+    async def delete(self, key: str) -> None:
+        """Remove ``key`` if it exists."""
+        ...
+
     async def close(self) -> None:
         """Let go of connections: the app is stopping. It may be called more than once."""
         ...
@@ -107,6 +127,7 @@ class MemorySessionDriver:
             self._items = {k: v for k, v in self._items.items() if v[0] >= now}
 
     async def get(self, key: str) -> bytes | None:
+        """The value for ``key``, or ``None`` if there is none or it expired."""
         entry = self._items.get(key)
         if entry is None:
             return None
@@ -116,10 +137,12 @@ class MemorySessionDriver:
         return entry[1]
 
     async def set(self, key: str, value: bytes, ttl: int) -> None:
+        """Keep ``value`` under ``key`` for ``ttl`` seconds."""
         self._sweep()
         self._items[key] = (time.monotonic() + ttl, value)
 
     async def cas(self, key: str, expected: bytes | None, value: bytes, ttl: int) -> bool:
+        """Set ``key`` only if it currently holds ``expected`` (``None``: if it is absent or expired)."""
         if await self.get(key) != expected:
             return False
         self._sweep()
@@ -127,15 +150,17 @@ class MemorySessionDriver:
         return True
 
     async def touch(self, key: str, ttl: int) -> None:
+        """Give ``key`` a new expiry ``ttl`` seconds from now, if it exists."""
         entry = self._items.get(key)
         if entry is not None:
             self._items[key] = (time.monotonic() + ttl, entry[1])
 
     async def delete(self, key: str) -> None:
+        """Remove ``key`` if it exists."""
         self._items.pop(key, None)
 
     async def close(self) -> None:
-        pass
+        """Nothing to release: the items live in this process."""
 
     def __len__(self) -> int:
         return len(self._items)
@@ -149,21 +174,26 @@ class RedisSessionDriver(RedisBacked):
     """
 
     async def get(self, key: str) -> bytes | None:
+        """The value for ``key``, or ``None`` if there is none."""
         value = await self.client.get(key)
         return None if value is None else bytes(value)
 
     async def set(self, key: str, value: bytes, ttl: int) -> None:
+        """Keep ``value`` under ``key`` for ``ttl`` seconds."""
         await self.client.set(key, value, ex=ttl)
 
     async def cas(self, key: str, expected: bytes | None, value: bytes, ttl: int) -> bool:
+        """Set ``key`` only if it currently holds ``expected`` (``None``: if it is absent), in one Redis step."""
         absent = expected is None
         flag, compare = ("0", b"") if absent else ("1", expected)
         return bool(await self.client.eval(_CAS_SCRIPT, 1, key, flag, compare, ttl, value))
 
     async def touch(self, key: str, ttl: int) -> None:
+        """Give ``key`` a new expiry ``ttl`` seconds from now, if it exists."""
         await self.client.expire(key, ttl)
 
     async def delete(self, key: str) -> None:
+        """Remove ``key`` if it exists."""
         await self.client.delete(key)
 
 
@@ -215,6 +245,7 @@ class SQLSessionDriver:
             self._ready = True
 
     async def get(self, key: str) -> bytes | None:
+        """The value for ``key``, or ``None`` if there is none or its row expired."""
         from sqlalchemy import select
 
         await self._setup()
@@ -224,6 +255,7 @@ class SQLSessionDriver:
         return None if row is None else bytes(row[0])
 
     async def set(self, key: str, value: bytes, ttl: int) -> None:
+        """Keep ``value`` under ``key`` for ``ttl`` seconds: update its row, or insert one."""
         from sqlalchemy import insert, update
         from sqlalchemy.exc import IntegrityError
 
@@ -242,6 +274,7 @@ class SQLSessionDriver:
         await self._swept()
 
     async def cas(self, key: str, expected: bytes | None, value: bytes, ttl: int) -> bool:
+        """Set ``key`` only if it holds ``expected`` (``None``: if absent or expired), in one transaction."""
         from sqlalchemy import insert, update
         from sqlalchemy.exc import IntegrityError
 
@@ -267,6 +300,7 @@ class SQLSessionDriver:
         return True
 
     async def touch(self, key: str, ttl: int) -> None:
+        """Give ``key`` a new expiry ``ttl`` seconds from now, if its row exists and has not expired."""
         from sqlalchemy import update
 
         await self._setup()
@@ -275,6 +309,7 @@ class SQLSessionDriver:
             await conn.execute(update(t).where(t.c.key == key, t.c.expires > now).values(expires=now + ttl))
 
     async def delete(self, key: str) -> None:
+        """Remove the row of ``key`` if it exists."""
         from sqlalchemy import delete
 
         await self._setup()
@@ -345,12 +380,14 @@ class PersistentSessionStore(SessionStore):
         self.deserialize = deserialize
 
     async def close(self) -> None:
+        """Close the driver."""
         await self.driver.close()
 
     def _key(self, sid: str) -> str:
         return self.prefix + hashed_id(sid)  # a copy of the store (a backup, say) holds no usable session ids
 
     async def load(self, sid: str | None) -> Session | None:
+        """The session with this id, or ``None`` if it ended or expired. Changes made by other workers are merged in."""
         if not sid:
             return None
         raw = await self.driver.get(self._key(sid))
@@ -391,6 +428,7 @@ class PersistentSessionStore(SessionStore):
         await super().rotate(session)
 
     async def save(self, session: Session) -> None:
+        """Write the session if it changed, merging in other workers' changes; else renew its expiry now and then."""
         if session.saved_revision == session.revision:
             if session.touched_at is None or time.monotonic() - session.touched_at > self.ttl / 4:
                 await self.driver.touch(self._key(session.id), self._ttl(session))  # reads keep a session alive too

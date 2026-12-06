@@ -71,6 +71,10 @@ def drag_attrs(item: AttrValue, has_tabindex: bool) -> list[tuple[str, AttrValue
 
 
 def split_event_value(value: EventValue) -> tuple[list[Callable[..., Any]], list[ClientOp]]:
+    """An event value as its server handler and its ``js.*`` operations.
+
+    Raises ``TypeError`` for an item that is neither, and ``ValueError`` for more than one server handler.
+    """
     items = value if isinstance(value, list) else [value]
     handlers: list[Callable[..., Any]] = []
     ops: list[ClientOp] = []
@@ -89,6 +93,7 @@ def split_event_value(value: EventValue) -> tuple[list[Callable[..., Any]], list
 
 
 def normalize_children(children: Any) -> list[Any]:
+    """``children`` flattened into a list: text becomes ``TextNode``, and plain callables are called."""
     out = []
     for child in flatten(children):
         if isinstance(child, str):

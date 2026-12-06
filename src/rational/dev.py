@@ -77,6 +77,7 @@ HINTS: list[tuple[str, str, str]] = [
 
 
 def is_dev_environment() -> bool:
+    """True when the app runs in development mode (``RATIONAL_DEV`` is ``1``)."""
     return os.environ.get(DEV_ENV) == "1"
 
 

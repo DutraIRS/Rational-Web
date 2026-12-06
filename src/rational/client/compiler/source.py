@@ -32,6 +32,7 @@ def definition(fn: FunctionType) -> ast.FunctionDef | ast.AsyncFunctionDef:
 
 
 def namespace_of(fn: FunctionType) -> dict[str, Any]:
+    """The names a function's code can see: its module's globals and its closure variables."""
     names = dict(fn.__globals__)
     for name, cell in zip(fn.__code__.co_freevars, fn.__closure__ or (), strict=True):
         with contextlib.suppress(ValueError):  # an empty cell: defined later in the enclosing function
@@ -64,6 +65,7 @@ def bound_names(node: ast.AST) -> set[str]:
 
 
 def loop_targets(node: ast.AST) -> set[str]:
+    """The names bound by ``for`` loops anywhere in ``node``."""
     out: set[str] = set()
     for n in ast.walk(node):
         if isinstance(n, ast.For):

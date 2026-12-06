@@ -150,6 +150,7 @@ class Stripe:
         return dict(await self._call("POST", "/v1/billing_portal/sessions", form=form))
 
     async def customer(self, customer_id: str) -> dict[str, Any]:
+        """The Stripe customer with this id, as returned by the API."""
         return dict(await self._call("GET", f"/v1/customers/{quote(customer_id, safe='')}"))
 
     def _absolute(self, params: dict[str, Any], origin: str = "") -> dict[str, Any]:

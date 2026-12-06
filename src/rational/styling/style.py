@@ -30,6 +30,8 @@ MAPPING_FIELDS = ("viewport", "container", "raw")
 
 @dataclass(frozen=True, eq=True, repr=False)
 class Style:
+    """An immutable bundle of CSS declarations. ``None`` leaves a property unspecified; in ``a | b``, ``b`` wins."""
+
     # layout
     display: str | None = None
     layout: Literal["vertical", "horizontal"] | None = None
@@ -223,6 +225,7 @@ def _key_of(value: Any) -> Any:
 
 
 def merge(*styles: Style | None) -> Style | None:
+    """Merge styles from left to right, later ones winning. ``None`` items are skipped; ``None`` if nothing is left."""
     out: Style | None = None
     for s in styles:
         if s is not None:

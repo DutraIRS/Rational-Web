@@ -25,6 +25,8 @@ if TYPE_CHECKING:
 
 
 class El:
+    """An element of the lightweight DOM of a test page: its ``tag``, ``attrs``, ``parent`` and ``children``."""
+
     def __init__(self, tag: str, attrs: dict[str, str], parent: El | None = None) -> None:
         self.tag = tag
         self.attrs = attrs
@@ -33,6 +35,7 @@ class El:
 
     @property
     def text(self) -> str:
+        """The element's text with whitespace collapsed, leaving out ``script``, ``style`` and ``title``."""
         parts = [
             c if isinstance(c, str) else c.text
             for c in self.children
@@ -41,12 +44,14 @@ class El:
         return " ".join(" ".join(parts).split())
 
     def iter(self) -> Iterator[El]:
+        """Every element below this one, in document order."""
         for child in self.children:
             if isinstance(child, El):
                 yield child
                 yield from child.iter()
 
     def find_all(self, tag: str | None = None, **attrs: str) -> list[El]:
+        """The elements below this one with this tag (any if ``None``) and attributes; ``_`` in a name is ``-``."""
         out = []
         for el in self.iter():
             if tag is not None and el.tag != tag:
@@ -56,6 +61,7 @@ class El:
         return out
 
     def get(self, name: str) -> str | None:
+        """The value of the attribute ``name``, or ``None`` if it is not set."""
         return self.attrs.get(name)
 
     def __repr__(self) -> str:
@@ -86,6 +92,7 @@ class _Parser(HTMLParser):
 
 
 def parse(html: str) -> El:
+    """Parse HTML into a tree of ``El`` and return its root."""
     parser = _Parser()
     parser.feed(html)
     parser.close()
@@ -93,10 +100,12 @@ def parse(html: str) -> El:
 
 
 class EventFailedError(AssertionError):
-    pass
+    """The server refused an event or an upload, or the page cannot take events."""
 
 
 class PageView:
+    """A page opened by ``TestClient.open``: its DOM, and the events a visitor can send to it."""
+
     def __init__(self, client: TestClient, path: str, response: Any) -> None:
         self.client = client
         self.path = path
@@ -110,11 +119,13 @@ class PageView:
 
     @property
     def text(self) -> str:
+        """The visible text of the page's body."""
         body = self.dom.find_all("body")
         return (body[0] if body else self.dom).text
 
     @property
     def html(self) -> str:
+        """The page's HTML as it is now, with the patches applied."""
         return _serialize(self.dom)
 
     # -- finding -----------------------------------------------------------------------------
@@ -131,6 +142,10 @@ class PageView:
         return best
 
     def field(self, label: str) -> El:
+        """The form control labelled ``label``.
+
+        Raises ``LookupError`` if there is none.
+        """
         for lab in self.dom.find_all("label"):
             if label in lab.text and lab.get("for"):
                 found = self.dom.find_all(id=lab.get("for") or "")
@@ -141,9 +156,17 @@ class PageView:
     # -- interacting ---------------------------------------------------------------------------
 
     def click(self, text: str, *, check: bool = True) -> dict[str, Any]:
+        """Click the element named ``text`` and return the server's reply.
+
+        A refused event raises ``EventFailedError`` unless ``check=False``.
+        """
         return self.fire(self.find(text, "click").attrs["data-rw-on-click"], {}, check=check)
 
     def input(self, label: str, value: Any, event: str = "input") -> dict[str, Any]:
+        """Send ``event`` (``input`` by default) for the control labelled ``label``, with ``value``.
+
+        Raises ``LookupError`` if the control has no handler for it.
+        """
         el = self.field(label)
         handler = el.get(f"data-rw-on-{event}")
         if handler is None:
@@ -151,6 +174,10 @@ class PageView:
         return self.fire(handler, {"value": value})
 
     def submit(self, data: dict[str, Any], *, button: str | None = None, check: bool = True) -> dict[str, Any]:
+        """Submit the form that has an ``on_submit`` handler, with ``data`` over its hidden fields.
+
+        ``button`` picks the form by its text. Raises ``LookupError`` if there is no such form.
+        """
         forms = [f for f in self.dom.find_all("form") if "data-rw-on-submit" in f.attrs]
         if button is not None:
             forms = [f for f in forms if button in f.text]
@@ -165,6 +192,10 @@ class PageView:
         return self.fire(forms[0].attrs["data-rw-on-submit"], {"form": {**hidden, **data}}, check=check)
 
     def fire(self, handler: str, payload: dict[str, Any], *, check: bool = True) -> dict[str, Any]:
+        """Send an event for ``handler`` with ``payload`` through the real endpoint, and apply the reply's patches.
+
+        Returns the reply. A refused event raises ``EventFailedError`` unless ``check=False``.
+        """
         if self.manifest is None:
             raise EventFailedError("page is not interactive")
         response = self.client.http.post(
@@ -261,6 +292,8 @@ class PageView:
 
 
 class TestClient:
+    """Opens the pages of an app in this process, without a browser. Works as a context manager."""
+
     __test__ = False  # not a pytest test class
 
     def __init__(self, app: App, *, address: str | None = None) -> None:
@@ -276,6 +309,7 @@ class TestClient:
         self.http.__exit__(*exc)
 
     def open(self, path: str) -> PageView:
+        """Request ``path`` as a browser would, and return it as a ``PageView``."""
         return PageView(self, path, self.http.get(path, headers={"accept": "text/html"}))
 
 

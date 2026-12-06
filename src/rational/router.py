@@ -33,6 +33,8 @@ T = TypeVar("T", bound=type)
 
 @dataclass(frozen=True, slots=True)
 class PageEntry:
+    """A page recorded by a ``Router``: its path, page class, title, auth rule and ``paths``."""
+
     path: str
     page: type[Page]
     title: str | None = None
@@ -42,6 +44,8 @@ class PageEntry:
 
 @dataclass
 class Router:
+    """Records pages, sockets, services and hooks under a ``prefix``, to add to an app with ``App.include``."""
+
     prefix: str = ""
     pages: list[PageEntry] = field(default_factory=list)
     services: list[type] = field(default_factory=list)
@@ -83,10 +87,12 @@ class Router:
         return cls
 
     def on_startup(self, fn: Callable[[], Any]) -> Callable[[], Any]:
+        """Record a startup hook (sync or async). Works as a decorator."""
         self.startup.append(fn)
         return fn
 
     def on_shutdown(self, fn: Callable[[], Any]) -> Callable[[], Any]:
+        """Record a shutdown hook (sync or async). Works as a decorator."""
         self.shutdown.append(fn)
         return fn
 

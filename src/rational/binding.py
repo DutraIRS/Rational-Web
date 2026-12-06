@@ -23,6 +23,8 @@ from .typehints import annotations_of
 
 
 class EventValidationError(InvalidInput):
+    """An event's data failed validation; ``details`` lists each failing field and its message."""
+
     def __init__(self, exc: ValidationError) -> None:
         details = [
             {"field": ".".join(str(p) for p in err["loc"]), "message": _message(err)}

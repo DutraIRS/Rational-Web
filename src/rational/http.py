@@ -87,6 +87,7 @@ def declared_length(request: Request) -> int:
 
 
 def csrf_ok(request: Request, session: Session) -> bool:
+    """True if the request's CSRF header matches the session's token."""
     return same_text(request.headers.get(CSRF_HEADER, ""), session.csrf)
 
 
@@ -176,6 +177,7 @@ class ScopedCORS:
         )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Apply CORS handling to requests under ``prefix``; every other request goes straight to the app."""
         path = str(scope.get("path", ""))
         covered = scope["type"] == "http" and (path == self.prefix or path.startswith(self.prefix + "/"))
         await (self.cors if covered else self.app)(scope, receive, send)
@@ -188,6 +190,7 @@ class SecurityHeadersMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Pass the request on, adding the security headers that the response does not set itself."""
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
@@ -216,6 +219,7 @@ class BodyLimitMiddleware:
         self.exempt = tuple(exempt)  # paths whose handler counts the bytes itself (uploads)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Answer 413 for a request body over ``limit`` bytes, by its declared length or as it is read."""
         if scope["type"] != "http" or str(scope["path"]).endswith(self.exempt):
             await self.app(scope, receive, send)
             return
@@ -248,6 +252,7 @@ class StaticDirectory(StaticFiles):
         self._warned: set[str] = set()
 
     def lookup_path(self, path: str) -> tuple[str, os.stat_result | None]:
+        """Find the file as the base class does; in debug mode, warn once per path spelled with other capitals."""
         full_path, stat = super().lookup_path(path)
         if stat is not None and self.debug() and path not in self._warned:
             spelled = actual_spelling(str(self.directory), path)

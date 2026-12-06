@@ -60,6 +60,8 @@ SHADOWS = {
 
 @dataclass(frozen=True)
 class Theme:
+    """A named set of colors (``light`` and ``dark``) and scales for space, radius, font size, fonts and shadows."""
+
     name: str
     light: Mapping[str, str]
     dark: Mapping[str, str]
@@ -83,9 +85,15 @@ class Theme:
 
     @property
     def color_names(self) -> frozenset[str]:
+        """The names of the theme's color tokens."""
         return frozenset(self.light) | frozenset(self.dark)
 
     def css(self, mode: ThemeMode = "system") -> str:
+        """The theme as CSS custom properties, followed by the base styles.
+
+        With ``mode="system"`` the dark colors also apply when the visitor's system prefers them.
+        """
+
         def colors(values: Mapping[str, str]) -> str:
             return "".join(f"--rw-color-{_dash(k)}:{v};" for k, v in values.items())
 
@@ -378,6 +386,10 @@ PRESETS: dict[str, Theme] = {t.name: t for t in (MODERN, MINIMAL, SOFT, PROFESSI
 
 
 def get_theme(theme: str | Theme) -> Theme:
+    """The ``Theme`` for a preset name; a ``Theme`` is returned as it is.
+
+    Raises ``ValueError`` for an unknown name.
+    """
     if isinstance(theme, Theme):
         return theme
     try:

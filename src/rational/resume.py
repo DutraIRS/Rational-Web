@@ -61,6 +61,8 @@ def _revision(raw: bytes) -> int | None:
 
 
 class PageResumer:
+    """Saves snapshots of page views to a store, and rebuilds a page view that the server no longer holds."""
+
     def __init__(self, app: App, driver: KeyValueStore, ttl: int = 60 * 60 * 24) -> None:
         self.app = app
         self.driver = driver
@@ -79,6 +81,7 @@ class PageResumer:
         return lock
 
     def snapshot(self, runtime: PageRuntime) -> dict[str, Any] | None:
+        """The JSON-safe state to save for a page view, or ``None`` if it has no route or session."""
         if runtime.origin is None or runtime.session is None:
             return None
         components = {}

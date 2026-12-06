@@ -41,17 +41,21 @@ class Service:
 
     @property
     def session(self) -> Session:
+        """The session of the current request."""
         return self.context.session
 
     @property
     def user(self) -> Any:
+        """The signed-in user, or ``None``."""
         return self.context.user
 
     @property
     def db(self) -> Database:
+        """The app's database. Raises ``RuntimeError`` if the app has none."""
         return self.context.db
 
     def require_user(self) -> Any:
+        """The signed-in user; raises ``Unauthorized`` if there is none."""
         return self.context.require_user()
 
     async def require_role(self, *names: str) -> Any:
@@ -65,6 +69,8 @@ class Service:
 
 @dataclass(frozen=True, slots=True)
 class RemoteSpec:
+    """How a ``@remote`` method is exposed: its HTTP method, auth rule, path and ``Cache-Control`` header."""
+
     method: str
     auth: Auth | None
     path: str | None
@@ -116,6 +122,10 @@ def service_slug(cls: type) -> str:
 
 
 def register_service(app: App, cls: type) -> None:
+    """Add the routes of the ``@remote`` methods of a ``Service`` subclass to the app.
+
+    Raises ``TypeError`` if ``cls`` is not a ``Service`` subclass.
+    """
     if not (isinstance(cls, type) and issubclass(cls, Service)):
         raise TypeError("@app.service decorates Service subclasses")
     tag = service_slug(cls)

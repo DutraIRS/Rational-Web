@@ -192,6 +192,7 @@ def Textarea(
     key: str | int | None = None,
     **attrs: Any,
 ) -> Node:
+    """A labelled multi-line text field, with optional help and error text. ``bind`` ties it to a ``State``."""
     if bind is not None:
         value, on_input = _bound(bind, on_input, "on_input")
     name = name or _name_from(label)

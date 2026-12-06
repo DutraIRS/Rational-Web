@@ -38,6 +38,8 @@ if TYPE_CHECKING:
 
 
 class EventRequest(BaseModel):
+    """The JSON body of a browser event: ``v`` (protocol version), ``page``, ``rev``, ``handler``, ``payload``."""
+
     v: int
     page: str
     rev: int = 0
@@ -55,6 +57,7 @@ class Refusal:
     close_code: int = POLICY_VIOLATION
 
     def response(self, context: Context) -> JSONResponse:
+        """The JSON error response for this refusal."""
         return _error(self.status, self.code, self.message, context)
 
 
@@ -122,6 +125,7 @@ async def _failure(
 
 
 async def handle_event(app: App, request: Request) -> Response:
+    """Serve a browser event: check it, run its handler and answer with the page's changes, or a JSON error."""
     event = await _read_event(app, request)
     if isinstance(event, Response):
         return event

@@ -113,9 +113,11 @@ class Health:
             )
 
     async def live(self) -> Response:
+        """The liveness answer: 200 with ``{"status": "ok"}`` whenever the app can respond."""
         return JSONResponse({"status": "ok"}, headers=NO_STORE)
 
     async def ready(self) -> Response:
+        """The readiness answer: 200 if every check passes, 503 if one fails or the app is stopping."""
         if self.app.stopping:  # the orchestrator should send new requests elsewhere
             return JSONResponse({"status": "stopping", "checks": {}}, status_code=503, headers=NO_STORE)
         results = await self.run()

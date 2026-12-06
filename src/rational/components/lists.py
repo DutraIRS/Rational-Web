@@ -83,9 +83,11 @@ class VirtualList(Component):
         return max(len(self.rows) if self.rows is not None else self.count or 0, 0)
 
     def scrolled(self, scroll: Scroll) -> None:
+        """Remember the first row in view when the browser reports a scroll."""
         self.first = int(scroll.top // self.row_height)
 
     async def render(self) -> Any:
+        """The rows now in view, plus ``overscan`` on each side, in a scrolling box; from ``rows`` or ``load``."""
         total, rh = self.total, self.row_height
         per_screen = max(1, math.ceil(self.height / rh))
         extra = per_screen if self.overscan is None else self.overscan

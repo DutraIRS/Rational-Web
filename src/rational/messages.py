@@ -157,6 +157,7 @@ class Message(str):
     params: dict[str, Any]
 
     def __new__(cls, key: str, /, **params: Any) -> Self:
+        """The message for ``key`` with ``params`` filled in. Raises ``KeyError`` if ``key`` is unknown."""
         return cls.custom(key, MESSAGES[key], params)
 
     @classmethod

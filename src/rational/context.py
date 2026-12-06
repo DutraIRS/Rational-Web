@@ -70,11 +70,13 @@ class Context:
             self.request = StarletteRequest(self.request.scope)
 
     def apply_cookies(self, response: Any, *, secure: bool) -> None:
+        """Set or delete on ``response`` the cookies queued through ``Cookies``; ``secure`` marks them Secure."""
         if self._cookies is not None:
             self._cookies.apply(response, secure=secure)
 
     @property
     def session(self) -> Session:
+        """The session of this request, created on first use."""
         if self._session is None:
             if self.app is None:
                 from .session import Session
@@ -92,6 +94,7 @@ class Context:
         return self.app
 
     def peek_session(self) -> Session | None:
+        """The session if there is one already, without creating it."""
         return self._session
 
     def discard_session(self) -> None:
@@ -191,11 +194,13 @@ class Context:
 
     @property
     def db(self) -> Database:
+        """The app's database. Raises ``RuntimeError`` if the app has none."""
         if self.app is None or self.app.db is None:
             raise RuntimeError("no database configured; pass App(database=...)")
         return self.app.db
 
     def require_user(self) -> Any:
+        """The signed-in user. Raises ``Unauthorized`` if nobody is signed in."""
         from .errors import Unauthorized
 
         user = self.user

@@ -64,6 +64,7 @@ class I18n:
 
     @property
     def locales(self) -> list[str]:
+        """The locale tags that have a catalog."""
         return list(self.catalogs)
 
     def resolve(self, tag: str | None) -> str | None:
@@ -79,6 +80,7 @@ class I18n:
         return next((known for known in self.catalogs if known.split("-")[0] == base), None)
 
     def negotiate(self, cookie: str | None, accept_language: str | None) -> str:
+        """The locale for a request: the cookie's, else the best match in ``Accept-Language``, else the default."""
         chosen = self.resolve(cookie)
         if chosen:
             return chosen
