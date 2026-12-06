@@ -4,7 +4,364 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/) (pre-1.0: minor versions may break the API).
 
-## [Unreleased]
+## [0.6.0a1] - 2026-12-06
+
+### Security
+- Constraints written with `Annotated` are enforced: `limit: Annotated[int, Field(ge=1, le=100)]` on a
+  `@remote` parameter, a page path parameter, an event handler's payload or `Socket.receive`'s message.
+  The framework read these annotations without their metadata, so `?limit=100000`, an empty name or
+  `/items/0` reached the code as if valid.
+- A page path parameter keeps its type when another annotation of the page exists only for type checkers
+  (imported under `if TYPE_CHECKING:`). It arrived as an unvalidated `str`: `/items/abc` rendered the page
+  for `item_id: int`. A path parameter whose own type cannot be resolved is now an error when the page is
+  registered.
+- `@limit` on a `@remote` method also counts the calls a client component makes while the server renders it
+  (`await self.remote(...)` in `mount()`), in the same budget as the HTTP endpoint. Reloading the page ran a
+  rate-limited method without any limit.
+- Requests refused by the new-visitor limit (`Limits.new_visitor_pages`) no longer create a session. Past
+  the limit, one address could still push out the sessions of first-time visitors who had not clicked yet,
+  and with a persistent session store each refused request wrote a record that was kept for an hour.
+- A page view whose update stream opens over a WebSocket leaves the first-time visitors' pool, as it does
+  over SSE. Until its first event, a flood of anonymous requests could push it out.
+- An event handler validates its payload when another of its annotations exists only for type checkers (a
+  return type imported under `if TYPE_CHECKING:`, say). The handler got the raw, unvalidated input, and only
+  a warning reached the log. A handler whose payload type itself cannot be resolved is now an error when the
+  page renders it, like a path parameter's; so is a `Socket.receive` message type, and a `@remote` method's
+  parameter or return type, when the class is registered (with a message that names it).
+- A sign-in link works once across all the app's workers, as documented. `Accounts` kept used links in
+  each process's memory unless given `store=`, so on four workers one link signed in four times. It now
+  uses the app's persistent session store by default.
+- One IP address holds at most `Limits.pages_per_ip` page views (500); past that, the one it used least
+  recently goes. Only visitors without a cookie were limited, and a session is cheap to open: six addresses
+  filled the pool of 5,000 page views in eight seconds, and the next click of everyone else was answered
+  with 410. An office behind one address shares the quota (raise it for an intranet), and `None` turns it
+  off. A warning is logged when an address reaches it, since that address may be a reverse proxy the server
+  was not told about.
+- Limits per address count an IPv6 `/64` network as one address: the page-view quota, `new_visitor_pages`
+  and `@limit(per="ip")`. One customer has `2**64` addresses there, so counted one by one they limited
+  nothing.
+- Page snapshots (`App(page_snapshots=...)`) no longer pile up in the store. One was written for every
+  interactive page load and kept for a day, none was ever deleted, and they outlived sign-out with
+  everything typed on the page in them. Now:
+  - a page nobody has used yet keeps its snapshot for one hour; its first event or open stream extends that
+    to the full time (a stream did not for first-time visitors, so a page that only receives pushes could
+    not resume after an hour);
+  - a page view dropped because its session or address is over its quota loses its snapshot too;
+  - signing in or out deletes the snapshots of the session's page views, which nothing could resume anyway.
+- A page view no longer grows in memory while it is open:
+  - it kept the request of its last event, body included (up to `Limits.max_request_bytes`, 64 KiB), until
+    the next one. The request is let go when its response is built;
+  - a style built from a changing value (`Style(width=f"{n}px")`) added a class on every change, on the
+    server and in the browser, and none was ever dropped: 5,000 clicks left 5,002 classes. Past 2,000
+    classes (or twice what the page really uses) the browser is told to drop its rules (`css_reset` in the
+    reply) and gets the page again with the rules it uses now.
+- Roles are checked on every request that acts for a visitor: page loads, events, push streams (also while
+  they are open, at each keepalive), `@remote` calls (client components' included), socket messages, and page
+  views rebuilt from a snapshot. A role removed while a page is open takes effect at once. A signed-in visitor
+  without the role gets 403 ("Not allowed"), never a hint of what the page holds.
+- `auth=` refuses text other than `"required"` where it is declared. `auth="admin"` used to protect nothing.
+- A radio group, combobox or date picker refuses on the server a value it did not offer, or a date outside its
+  `min`/`max`, before your handler runs. A data grid ignores a sort that is not a declared sortable column and
+  bounds the page size; `grid_view()` does the same for a sort or page taken from the URL.
+
+### Added
+- An admin panel generated from SQLAlchemy models (`rational.admin`). `Admin(app, auth=role("admin"))`
+  and `admin.register(Note)` give a list of each model's rows (sortable, paged, searchable, with selected
+  rows deleted together), a form to add a row and a page to edit or delete one, under `/admin`. `auth` is
+  required and checked on every page and event; deleting asks first; each change is logged with the user
+  who made it. Columns named like passwords, secrets, tokens or hashes stay out unless named.
+- Hot reload keeps the page's state in `--dev`. After a code change restarts the app, the browser reloads
+  the page with the new code and the state it had: you stay signed in, each component's state is put back
+  (a value the code no longer fits starts from its default), and client components keep their browser
+  state. While the supervisor runs, sessions, page snapshots and the made-up secret key live in a SQLite
+  file in the temporary folder, deleted when it stops; a store or key the app configures is used instead.
+- Devtools in `--dev`: a **Rational** button on every page with events opens a panel with the page's
+  component tree as the server holds it (each component's class and file, props, state, handlers, and a
+  client component's state in the browser; hover to outline it) and the newest 100 updates (the event and
+  the method it ran, its payload, round-trip time, and each patch; pushed updates too). It reads
+  `/_rational/dev/inspect`, which exists in debug mode only.
+- Client components reach the browser. `canvas = Ref()` with `h("canvas", ref=self.canvas)` gives the
+  element as `self.canvas.current` (`None` on the server); `browser` is the page's global scope
+  (`browser.localStorage`, `browser.navigator.clipboard`...), and `new(browser.Date)` builds a JavaScript
+  object. `npm("canvas-confetti@1.9.3")` (exact versions only, from esm.sh or `cdn=`) and
+  `js_module("/static/x.js")` declare modules that `await mod.load()` imports in the browser; the CDN's
+  origin is added to the page's Content-Security-Policy. Code on these JavaScript values is compiled as
+  written, keywords becoming an options object; a parameter annotated `JSValue` takes one from a callback.
+  An element with a ref keeps what code adds to it when the component re-renders: its added attributes,
+  and its children when `render()` gives it none. On the server, `browser`, `load()` and `new()` raise
+  `BrowserOnlyError`.
+- Notifications: `Notifier(app).send(user_id, title, body, url=..., email=...)` keeps a notification for the
+  in-app list (`recent`, `unread`, `mark_read`; in memory or `SQLNotificationStore`), updates the user's open
+  pages at once, on every worker with a bus (`NotificationBell` shows the live unread count), emails it, and
+  pushes it to each of the user's devices with web push (`rational.webpush`: RFC 8291 encryption, VAPID
+  signatures, only to known push services; expired subscriptions are forgotten). `subscribe_button` asks for
+  permission and subscribes a device; the `Pwa` service worker shows the notifications and opens their link.
+  Passkey and push errors are framework messages now (`rw.passkey.*`, `rw.push.*`), shown to visitors in
+  their language.
+- Passkeys: `Passkeys(app, origin=...)` renders buttons that make a passkey and sign in with one (WebAuthn),
+  and checks the answers: a signed challenge that works once, the site's origin and RP ID, the user's
+  verification, and the signature (ES256, Ed25519, RS256) and counter. The browser's dialog opens within the
+  click, as Safari requires; its answer reaches the button's new `on_passkey` event. Tested with a software
+  authenticator and with Chromium's virtual one.
+- Two-factor sign-in: `TwoFactor(app)` checks codes from authenticator apps (TOTP, RFC 6238) and runs the
+  second step of signing in (`begin` after the password, `complete` with the code, which then signs the user
+  in), with recovery codes. A code works once, on every worker; after 5 wrong codes or 5 minutes the password
+  is needed again. `qr_code()` draws the setup QR code with the new `twofactor` extra (segno).
+- Installable apps: `Pwa(app, name=..., icons=[...])` serves a web app manifest and a service worker, links
+  them from every page with the theme colour (following light and dark mode), and shows a translated
+  offline page when the network cannot be reached. The worker keeps only the offline page, its stylesheet and
+  the files listed in `precache`: pages, events and API calls always go to the server. It works under a root
+  path, with `csp=True` and in a static export.
+- Content collections: `Collection("content/blog", schema=Post)` reads a folder of Markdown files with YAML
+  front matter into typed entries (slug from the path, front matter checked by a Pydantic model, drafts left
+  out, heading anchors for a table of contents) to render in pages, and `paths()` exports them statically.
+  HTML in the files is shown as text unless `allow_html=True`. The `content` extra installs markdown-it-py
+  and PyYAML.
+- `ErrorBoundary`: a part of the page whose components fail to render shows a fallback (or a translated
+  message, with the exception in debug mode) while the rest of the page renders and keeps working, on the
+  first render and on later ones. `fallback(error, retry)` can offer a "Try again"; `on_error` reports the
+  error. `Redirect`, `NotFound`, `Forbidden` and `Unauthorized` pass through.
+- Numbers, percentages, dates and times in the visitor's language: `ctx.format_number`, `format_percent`,
+  `format_date`, `format_time` and `format_datetime`, the same functions in `rational.formatting`, and
+  `{n:number}`, `{n:percent}` and `{d:short}` to `{d:full}` in catalog messages. The data (separators,
+  grouping, native digits, month and day names, the four date and time styles, flexible day periods) comes
+  from Unicode CLDR 47 for its 413 modern locales, generated into the package (about 28 KB compressed); no
+  new dependency.
+- Ordinals: `t("place", ordinal=22)` picks `place.two` ("22nd") by the language's CLDR ordinal rules, for
+  the 104 languages CLDR 47 lists; `ordinal_category(locale, n)` gives the category.
+- `State(..., snapshot=False)` keeps a value out of page snapshots (a card number, a one-time code). It
+  starts again from its default when another worker takes the page over, so prefer reading such values from
+  the submitted form.
+- `TestClient(app, address="203.0.113.9")` sends its requests from that IP address, to test what is limited
+  per address. `Context.client_address` is the address a request came from.
+- Health checks: every app answers `/_rational/live` (the process is up) and `/_rational/ready` (it can
+  serve: the database, the session store, the bus, the page snapshot store and the rate limiter's store,
+  plus checks you register with `@app.health.check`). Readiness answers 503 when a check fails and while the
+  server stops. Its body only names each check as `ok` or `failed`; the reason goes to the log. Each check has
+  a timeout, the answer is kept for a second, and the routes create no session.
+- Prometheus metrics, with no extra dependency: `Metrics(app, token=...)` serves `/metrics`. It counts HTTP
+  requests and their duration by route template, events by outcome, page views held, open push streams, jobs
+  and rate-limit refusals, and `metrics.counter()`, `gauge()` and `histogram()` add your own. It is off until
+  you create it; protect it with the token, which is compared in constant time. Nothing a visitor sends becomes
+  a label, and each metric stops adding series at `max_series`.
+- `@cached(ttl=...)` keeps the result of an async function or service method, in memory (bounded, least
+  recently used first) or in any key-value store such as Redis, shared by every worker. Results are stored as
+  JSON and read back strictly through the return annotation, never pickled; a stored value that does not fit
+  is ignored. Callers asking for the same missing key wait for one computation, exceptions are not cached, and
+  a store that is down only costs speed. A method must say what its result depends on (`vary=`, `key=` or
+  `shared=True`), so one person's result is not served to another. `invalidate()` and `invalidate_all()` are
+  in `rational.cache`.
+- The `http.request.completed` log record has a `route` field, the route template. `app.logging.observers`
+  is called with every structured record, and the Redis bus, session driver and job store have `ping()`.
+- `PostgresBus`: a bus over PostgreSQL `LISTEN`/`NOTIFY`, so several workers need only the database
+  (`pip install "rational[postgres]"`). It takes a DSN or an `asyncpg` pool. A message of any size up to
+  16 MiB arrives whole (one notification holds less than 8,000 bytes, so larger ones travel in pieces), and
+  after losing its connection the bus reconnects with a growing delay and listens again. Messages sent while it
+  is away are missed, as with `RedisBus`. No SQL is built from a channel name or a message, and a name longer
+  than PostgreSQL keeps (63 bytes) is hashed, so two long room names never share a channel.
+- CI runs three worker processes of one app against real Redis and PostgreSQL, once with each bus, and checks
+  that a push, a session, a rate limit and a job work across them. It also builds the Docker recipe from the docs
+  on a project made by `rational new`, starts it, and checks that it answers and stops on `SIGTERM`.
+- Roles and permissions: `auth=role("admin")` or `auth=permission("users.delete")` on pages, sockets and
+  `@remote` methods, and `@requires(...)` on event handlers and other async methods (holding any one of the
+  names is enough; a tuple needs all). `@app.roles` says where a user's roles come from and may map roles to
+  permissions. `await ctx.require_role(...)`, `has_role()`, `require_permission()` and `has_permission()`
+  check inside your code. Unlike `auth="required"`, a role on a method also applies when your own code calls
+  it in process. See the new "Roles and permissions" page.
+- Translatable framework messages: every sentence the framework shows a visitor (the validation summary,
+  the expired page, 404 and other error pages, rate limits, bot checks and CAPTCHA, sign-in and checkout
+  errors, socket errors, component labels) has a key starting with `rw.`. Define the key in an `I18n` catalog
+  to translate it; English is built in, and an app without `I18n` is unchanged. Pydantic field errors are
+  translated by error type (`rw.pydantic.<type>`), with the constraint values as parameters. The i18n page
+  lists every key. `Context.localize()`, `I18n.lookup()`, and `rw:offline` events now carry a `message`.
+- Plurals follow each language's rules from CLDR 47 (`zero`, `one`, `two`, `few`, `many`, `other`), for 219
+  languages, with no extra dependency: `rational.plurals.plural_category(locale, count)`.
+- More events: `on_pointerdown`, `on_pointerup`, `on_pointermove`, `on_pointercancel`, `on_pointerenter`,
+  `on_pointerleave`, `on_hover`, `on_focus`, `on_keyup`, `on_scroll`, `on_touchstart`, `on_touchmove`,
+  `on_touchend`, `on_touchcancel`, `on_dragstart`, `on_dragover`, `on_drop` and `on_dragend`. A handler
+  receives a typed payload by annotation (`Pointer`, `KeyPress`, `Scroll`, `Touch`, `Drag`), every field
+  typed and bounded; `on_click`, `on_keydown` and `on_enter` can ask for one too. The browser sends the
+  frequent ones (pointer moves, scrolling) at most every 0.1 s; `@throttle(seconds)` changes that.
+  `drag="id"` makes an element draggable, with the mouse and with the keyboard (Space to pick up, arrows to
+  choose a drop target, Space to drop, Escape to cancel), announced to screen readers in the visitor's
+  language (the `rw.browser.drag_*` keys). `Drag.dropped` says whether it landed on one of the page's drop
+  targets. The theme marks a drag for the eye: a grabbing cursor, the dragged element dimmed, and a dashed
+  outline on the drop target it is over or that the keys chose (`[data-rw-drag]`, `[data-rw-dragging]`,
+  `[data-rw-drop-over]`). It works the same in Chromium, Firefox and WebKit. Client components get the new
+  events too, with their payload as a dictionary.
+- `RadioGroup`, `DatePicker` (the browser's date input, with typed `min`/`max`) and `Combobox` (a static list
+  filtered in the browser, or options loaded as the visitor types with `on_search`), each labelled and
+  following its WAI-ARIA pattern, with `bind=`, `help=` and `error=` like `Input`. Their refusals (an option
+  that is not listed, a text that is too long) are messages of the catalog (`rw.choice.not_listed`,
+  `rw.text.too_long`), in the visitor's language.
+- `VirtualList`: thousands of rows of a fixed height in a scrolling box, with only the rows in view (and a
+  screenful more on each side) in the page. The rows come from a sequence or from `load(start, stop)`, plain or
+  `async`; scrolling, by mouse, touch or keyboard, brings in the rest. It works under a strict
+  Content-Security-Policy, and screen readers hear each row's position in the whole list.
+- `SortableList`: a list the visitor puts in order by dropping a row on another, with the keyboard (Space,
+  the arrow keys, Space), or with each row's Move up and Move down buttons. `on_reorder(keys)` hears the new
+  order; a drop of a key that is not in the list changes nothing. Its words are in the message catalog.
+- `DataGrid`, with `GridColumn`, `GridView` and `grid_view()`: a table of one server-loaded page with sortable
+  columns (`aria-sort`), paging, row selection and a loading state; `GridView.order_by()` feeds
+  `Repository.page()`. A control outside a `<form>` shows server-side field errors in its own wrapper. The
+  words the grid writes itself (the summary of the rows shown, Previous and Next, the selection labels,
+  "Loading…" and "Nothing to show") are messages of the catalog (`rw.grid.*`), in the visitor's language.
+- File uploads: `FileInput(label, on_upload=..., accept=..., max_size=..., multiple=...)` uploads each file as
+  soon as it is chosen, and the handler receives an `UploadedFile` (name, checked type, size, storage key and a
+  download link). Each file gets a line under the input with a progress bar, which ends with a check mark or
+  with the reason it was refused, and `rw:upload` events report the same steps. Files go through the page's
+  event queue, one at a time, so a click during an upload waits for it. The browser refuses a file that is too
+  large or of a type the input does not take before sending it, in the visitor's language. The server checks
+  again: the CSRF token, the page view's own file input, the rate limits before the body is read, the size as
+  the body arrives, and the declared type against the file's first bytes (HTML and SVG are refused unless the
+  input names them). A refused file, or one whose handler raises, is deleted again.
+- Storage for uploads: `App(storage=LocalStorage("folder"))` serves files at `/_rational/files/` through signed
+  links that expire, with `nosniff`, and as downloads except for a short list of image, audio, video and text
+  types. `S3Storage` stores them in AWS S3, MinIO, Cloudflare R2 or Backblaze B2, with Signature Version 4 over
+  `httpx` and no AWS SDK (`pip install "rational[s3]"`); large files go up in parts. `Limits` gains
+  `max_upload_bytes` (10 MiB), `upload_rate` (30 files a minute per IP address) and `upload_quota` (500 MiB an
+  hour per IP address). `PageView.upload()` sends a file in tests. CI runs the S3 tests against MinIO.
+- An extension in `accept` means the same type on every server and Python version (`mimetypes` reads the
+  Windows registry, where Excel claims `.csv`), and a CSV that a Windows browser calls an Excel file is taken
+  as a CSV when its bytes are text.
+- Docs: a "File uploads" page.
+- Docs: one path through the docs (quickstart, tutorial, guide, reference) on the front page; a page with every
+  `App` argument and its default; a page with every command, flag and environment variable; an "Upgrading"
+  page with what each release asks of you; migrations in the tutorial; `computed`, `watch`, `Suspense` and the
+  migration functions in the API reference.
+- Docs: an "Events" page: every event and its payload, streams and `@throttle`, hover and touch, drag and drop
+  with the keyboard, and testing them; with a task board you can run.
+- Docs: a "How it works" page with a diagram and a glossary; a troubleshooting page for HTTP 410, 409, 403 and
+  429 and `ClientCompileError`; how-to guides for sign-in from start to end, routing, running behind nginx and
+  Docker Compose (server-sent events and WebSockets included), and running several workers, with their code
+  tested. The batteries page is split into one page per topic.
+
+### Changed
+- For custom backends: a session backend needs `discard(session)` and an `on_saved` attribute (`None`, or a
+  coroutine function the store calls after each write), and a bus needs `async close()`. The built-in ones
+  have them.
+- `App.websocket_context()` is gone: `app.context_for()` takes a WebSocket as well as a request.
+- A client component's `await self.remote(...)` while the server renders it runs the method the way the
+  HTTP endpoint does: `auth="required"` answers "Authentication required" to a signed-out visitor, and
+  `Limits.handler_timeout` and `sync_handlers="thread"` apply.
+- `app.background.spawn(coro)` runs a task the app waits for (up to a few seconds) when it stops;
+  `app.bus_origin` names this worker on the bus.
+- The protocol constants (`PROTOCOL_VERSION`, the `/_rational/...` paths, the WebSocket close codes) live in
+  `rational.wire`. A page's push stream lives in `runtime.push`: `subscribe()`, `unsubscribe()`,
+  `publish()` and `schedule()` (was `PageRuntime.schedule_push()`).
+- Internals, for contributors: the framework's routes are in `rational.endpoints`, live sessions across
+  workers in `rational.livesession`, client modules in `rational.client.registry`, and annotation
+  resolution in `rational.typehints`. Events and push streams share one admission check, remote calls one
+  pipeline (`call_remote`), and the event and socket message limits one `TokenBucket` (`rational.limits`).
+  Small helpers replace copies: `maybe_await()`, `ops_json()`, `json_plain()` (now in `rational.state`) and
+  `Context.require_app()`. The marks decorators leave on functions (`@remote`, `@limit`, `@human`, `@timeout`,
+  `@threaded`) have private names listed in `rational.markers` instead of invented dunder names such as
+  `__rw_remote__`.
+- `Accounts(store=...)` takes a key-value store (`RedisSessionDriver(url=...)`, say), not a job store;
+  passing `jobs.store` is an error that says so. Leave it out to use the app's persistent session store.
+- `SessionDriver` is now called `KeyValueStore` (the old name still works) and has a sixth method,
+  `close()`. The app closes its session store, page snapshot store and rate limiter's store when it stops,
+  and `Jobs(app)` closes its job store; each closes only a connection it opened from a URL. A custom
+  `SessionBackend` or job store needs `close()` too. `claim_once(store, key, ttl)` gives a key to the first
+  caller across every worker.
+- `RedisBus()` without a client or URL raises `ValueError` (it raised `TypeError`), like the Redis session
+  driver and job store. All three name the `rational[redis]` extra when `redis` is missing.
+- OAuth: a provider learns who signed in through `Provider.identify(tokens, nonce=..., form_user=...)`,
+  which asks the userinfo endpoint by default and reads the ID token for Apple. Override it for a provider
+  that names the person in its token answer; the sign-in flow no longer checks for `Apple` by type.
+  `Apple.user()` raises `NotImplementedError` (Apple has no userinfo endpoint).
+- `rational.security.b64url_encode()` and `b64url_decode()` are public.
+- `Accounts` is an abstract class: a subclass without `find()` and `get()` fails when it is created, not at
+  the first email. `save_password()` and `mark_verified()` stay optional; they are needed only for password
+  resets and email verification, and their errors now say so.
+- Pages with any `auth=` are left out of static exports and sitemaps, not only `auth="required"` ones, and
+  the open push streams of such a page end when the visitor signs out or loses the role.
+- `PageRuntime.requires_user` is now `PageRuntime.auth`, the value the page declared.
+- Every public class, method and function of the package has a docstring, and ruff checks it (D101 to
+  D103).
+- `PageRuntime` hands three jobs to classes of their own: `ComponentTree` (what is mounted where),
+  `PageScripts` (the scripts the browser loads) and `PageTasks` (background tasks). Its attributes and methods
+  keep their names.
+- An exact `.zero`, `.one` or `.two` catalog entry still wins for those counts, but only for a count shown
+  without decimals: `1.0` follows its language's rules.
+- `ModelForm` renders a required `Literal` or `Enum` of up to four strings as radio buttons and a `date`
+  field as a date picker with `min`/`max` from its constraints; `json_schema_extra={"widget": "select"}`
+  keeps the select. `ModelForm(submit_label=)` defaults to `None`, the translatable "Submit".
+- `Context.locale` reads the WebSocket handshake's cookie and `Accept-Language` header, so sockets get the
+  visitor's language.
+- `on_hover` is an event (it was refused as unknown).
+
+### Fixed
+- A date or time field shows its focus ring in WebKit (Safari, Epiphany). WebKit does not count these as
+  text fields, so their keyboard focus never matched `:focus-visible` and showed no outline.
+- `pip install "rational[docs]"` installs Alembic, so the API reference of `rational.backend.migrations`
+  builds (Read the Docs failed on it).
+- A schedule (`@jobs.every`) no longer runs a moment before its interval starts. On Windows a timer can
+  wake up to 16 ms early, so a job due at the start of an interval could run at the end of the one before.
+- With `bootstrap()` and a dark theme (or system mode on a dark screen), Bootstrap's white page was
+  drawn under the theme's light text, leaving most text unreadable. The adapter now points Bootstrap's page
+  colours at the theme's.
+- The `DataGrid` sort arrow was below WCAG AA contrast on the header in the light `modern` and `soft`
+  themes; it now takes the header's colour.
+- `touch()` on the in-memory stores (`MemorySessionDriver`, `LRUMemoryStore`) no longer brings back an
+  entry that has expired but was not swept yet, so a session that timed out stays signed out, as with the
+  SQL and Redis drivers.
+- Keyed rows that change order are moved in the browser, not replaced: the fine-grained patch sent one
+  replacement per position, so a reordered row lost its state, and the button the visitor was on lost the
+  focus. The focus also comes back to an element the update moved.
+- Personal pages and API answers stay out of shared caches. A page with no `cache_control` of its own, sent to
+  someone with a cookie or an `Authorization` header, is `private, no-cache`; it was `no-cache`, so with an
+  `ETag` a shared cache could give one person's page to the next. A page with `auth=` is `private` whatever
+  it declares. `@remote` answers are `no-store` (they had no `Cache-Control`), and a `GET` that may be cached
+  says so with the new `@remote(cache_control=...)`.
+- Account links (`?token=`) and OAuth's one-time `code` no longer appear in the server's access log: the app
+  blanks those query values in uvicorn's log lines once it starts, however it is served.
+- `/api/docs` loads Swagger UI from the CDN with integrity hashes, so the browser refuses changed files; the
+  page holds the visitor's CSRF token.
+- A client component loop that awaits `self.remote(...)` with no `sleep` stops once the component leaves the
+  page. It went on calling the server for as long as the tab was open.
+- `app.run(log_level=...)` and `app.run(root_path=...)` raised a `TypeError` (uvicorn got the value twice), and
+  so did a uvicorn keyword the framework sets itself, such as `proxy_headers` in `--prod`. Now a keyword named
+  like a flag beats the flag (`workers` too), and other keywords beat the framework's choice.
+- Under hot reload, the uvicorn keywords of `app.run()` were dropped: the restarted app was started from the
+  flags only. It now gets them; a value that cannot be passed to another process turns hot reload off, and
+  the banner says which keyword.
+- `python -m rational --help` exited with an error and printed only the usage lines. It lists the flags now.
+- With `--no-reload`, the banner said to "run the app file as a script" to get hot reload. It says
+  `hot reload off (--no-reload)`.
+- `RedisBus.subscribe()` waits until Redis confirms the subscription (up to `subscribe_timeout`, five
+  seconds). It returned as soon as the command was sent, so a message published right after it, on another
+  connection, could reach Redis first and be dropped: a session change missed by another worker, say.
+- `RedisBus` no longer loses a subscription made while its reader was ending after the last unsubscribe.
+- A `RedisBus.subscribe()` that fails or is cancelled no longer leaves its callback registered.
+- `MemoryBus` forgets a channel once its last subscriber leaves. Socket rooms use one channel each, so the
+  empty ones piled up.
+- A page that cannot be resumed (a deploy changed the state it saved) no longer leaves running what its
+  `mount()` started: each event sent to it added another task.
+- Client components:
+  - `except Exception` and a bare `except` no longer catch the stop of a component that has left the page.
+    A loop such as `while True:` with `await asyncio.sleep(5)` inside a `try` ran for as long as the
+    browser tab stayed open.
+  - A client component that takes the place of one of another kind (`Editor() if editing else Preview()`)
+    now appears. The old one stayed, with the new one's props.
+  - A client component that replaces another no longer stops responding when the old one's unfinished
+    work (a `sleep` in its `mount()`, say) ends after the swap.
+- Building from source needs hatchling 1.27, the first version that reads `license-files` as a list; the
+  declared minimum, 1.24, failed with "Field `project.license-files` must be a table".
+- Docs:
+  - The deployment recipes say that `--prod` trusts `X-Forwarded-*` only from `FORWARDED_ALLOW_IPS`
+    (127.0.0.1 by default). Behind a proxy on another host, every visitor otherwise seems to come from the
+    proxy and shares one rate limit, and cookies lose `Secure`.
+  - The beginner crash course's first app now adds the note you type (its input did nothing, and it passed
+    `max_width` to `Column`, which has no such option).
+  - Tutorial step 3 shows server-side validation with a name that is too long, since the browser stops an
+    empty form first.
+  - Corrected: `raise redirect(url)` (`Redirect` is not exported), the session hash on the bus channel, what
+    static export skips, which `js` operations take a target, `session.user`, the runtime's size, the
+    `mobile` breakpoint, browser-side debouncing, the exact-count plural rule, static pages with client-side
+    navigation, `uvicorn-worker` instead of the deprecated `uvicorn.workers`, and the settings and file
+    trees of the blog, user-platform, social-network and media examples.
+  - README links work on PyPI.
 
 ## [0.5.1a1] - 2026-11-24
 

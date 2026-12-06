@@ -14,21 +14,30 @@ from __future__ import annotations
 import asyncio
 import functools
 import inspect
+import logging
 import signal
 import threading
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Coroutine
 from typing import Any, Literal, TypeVar, overload
 
 import anyio.to_thread
 
+from . import markers
 from .errors import RationalError
+from .messages import Message
 
 F = TypeVar("F", bound=Callable[..., Any])
 
+log = logging.getLogger("rational")
+
 SyncHandlers = Literal["loop", "thread"]
 
-_TIMEOUT_ATTR = "__rational_timeout__"
-_THREAD_ATTR = "__rational_threaded__"
+
+async def maybe_await(value: Any) -> Any:
+    """``value``, awaited first if it is awaitable: the result of a hook that may be plain or ``async``."""
+    if inspect.isawaitable(value):
+        return await value
+    return value
 
 
 async def cancel_and_wait(tasks: Collection[asyncio.Task[Any]]) -> None:
@@ -45,6 +54,46 @@ async def cancel_and_wait(tasks: Collection[asyncio.Task[Any]]) -> None:
 
 # What servers stop on: Ctrl+C, kill/systemd/docker stop, and Ctrl+Break in a Windows console.
 STOP_SIGNALS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGBREAK") if hasattr(signal, name))
+
+
+class BackgroundTasks:
+    """Work the app starts and does not wait for: an email on its way, a session change to announce.
+
+    The event loop keeps only weak references to tasks; this keeps strong ones until each is done, logs
+    a failure, and lets the work finish (for a moment) when the app stops.
+    """
+
+    def __init__(self) -> None:
+        self._tasks: set[asyncio.Task[Any]] = set()
+
+    def spawn(self, coro: Coroutine[Any, Any, Any]) -> asyncio.Task[Any] | None:
+        """Run ``coro`` in the background. ``None`` (and the coroutine closed) without a running loop."""
+        try:
+            task = asyncio.get_running_loop().create_task(coro)
+        except RuntimeError:  # no event loop in this thread
+            coro.close()
+            return None
+        self._tasks.add(task)
+        task.add_done_callback(self._reap)
+        return task
+
+    def _reap(self, task: asyncio.Task[Any]) -> None:
+        self._tasks.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            log.error("background task failed", exc_info=task.exception())
+
+    async def join(self) -> None:
+        """Wait until the work started so far is done (tests use it)."""
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+
+    async def finish(self, timeout: float) -> None:
+        """Let the work finish for up to ``timeout`` seconds, then cancel what is left."""
+        if self._tasks:
+            _done, pending = await asyncio.wait(self._tasks, timeout=timeout)
+            await cancel_and_wait(pending)
+
+    def __len__(self) -> int:
+        return len(self._tasks)
 
 
 def on_stop_signal(callback: Callable[[], object]) -> Callable[[], None]:
@@ -89,7 +138,8 @@ class HandlerTimeout(RationalError):  # noqa: N818 - public name mirrors NotFoun
     code = "timeout"
 
     def default_message(self) -> str:
-        return "The request took too long"
+        """The message shown to the user when none was given."""
+        return Message("rw.error.timeout")
 
 
 def timeout(seconds: float | None) -> Callable[[F], F]:
@@ -102,7 +152,7 @@ def timeout(seconds: float | None) -> Callable[[F], F]:
         raise ValueError("timeout must be a positive number of seconds or None")
 
     def decorator(fn: F) -> F:
-        setattr(fn, _TIMEOUT_ATTR, seconds)
+        setattr(fn, markers.TIMEOUT, seconds)
         return fn
 
     return decorator
@@ -120,7 +170,7 @@ def threaded(fn: F | None = None, *, enabled: bool = True) -> F | Callable[[F], 
     """
 
     def decorator(target: F) -> F:
-        setattr(target, _THREAD_ATTR, enabled)
+        setattr(target, markers.THREADED, enabled)
         return target
 
     return decorator(fn) if fn is not None else decorator
@@ -138,8 +188,8 @@ async def invoke(
 
     ``timeout`` and ``threads`` are the app defaults; the decorators above take precedence.
     """
-    limit = getattr(fn, _TIMEOUT_ATTR, timeout)
-    offload = getattr(fn, _THREAD_ATTR, threads)
+    limit = getattr(fn, markers.TIMEOUT, timeout)
+    offload = getattr(fn, markers.THREADED, threads)
     call = functools.partial(fn, *args, **(kwargs or {}))
 
     async def run() -> Any:
@@ -147,9 +197,7 @@ async def invoke(
             result = await anyio.to_thread.run_sync(call)
         else:
             result = call()
-        if inspect.isawaitable(result):
-            result = await result
-        return result
+        return await maybe_await(result)
 
     if limit is None:
         return await run()
@@ -159,5 +207,5 @@ async def invoke(
             return await run()
     except TimeoutError:
         if deadline.expired():
-            raise HandlerTimeout() from None
+            raise HandlerTimeout from None
         raise

@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from .component import Page
 
 if TYPE_CHECKING:
+    from .access import Auth
     from .pages import PathValues
 
 P = TypeVar("P", bound=type[Page])
@@ -32,15 +33,19 @@ T = TypeVar("T", bound=type)
 
 @dataclass(frozen=True, slots=True)
 class PageEntry:
+    """A page recorded by a ``Router``: its path, page class, title, auth rule and ``paths``."""
+
     path: str
     page: type[Page]
     title: str | None = None
-    auth: str | None = None
+    auth: Auth | None = None
     paths: PathValues | Callable[[], PathValues] | None = None
 
 
 @dataclass
 class Router:
+    """Records pages, sockets, services and hooks under a ``prefix``, to add to an app with ``App.include``."""
+
     prefix: str = ""
     pages: list[PageEntry] = field(default_factory=list)
     services: list[type] = field(default_factory=list)
@@ -56,7 +61,7 @@ class Router:
         path: str,
         *,
         title: str | None = None,
-        auth: str | None = None,
+        auth: Auth | None = None,
         paths: PathValues | Callable[[], PathValues] | None = None,
     ) -> Callable[[P], P]:
         """Record a ``Page`` subclass at ``path`` (relative to the router's prefix); see ``App.page``."""
@@ -82,10 +87,12 @@ class Router:
         return cls
 
     def on_startup(self, fn: Callable[[], Any]) -> Callable[[], Any]:
+        """Record a startup hook (sync or async). Works as a decorator."""
         self.startup.append(fn)
         return fn
 
     def on_shutdown(self, fn: Callable[[], Any]) -> Callable[[], Any]:
+        """Record a shutdown hook (sync or async). Works as a decorator."""
         self.shutdown.append(fn)
         return fn
 

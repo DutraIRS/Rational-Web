@@ -30,10 +30,8 @@ Match people by ``person.id``. Email addresses can change hands, and only trust 
 
 from __future__ import annotations
 
-import base64
 import contextlib
 import hashlib
-import inspect
 import json
 import secrets
 import time
@@ -46,9 +44,11 @@ from fastapi import Request, Response
 from fastapi.responses import RedirectResponse
 
 from . import _http
+from .concurrency import maybe_await
 from .errors import RationalError
 from .http import base_path, local_path
-from .security import InvalidToken, _b64, same_text
+from .messages import Message
+from .security import InvalidToken, b64url_decode, b64url_encode, same_text
 
 if TYPE_CHECKING:
     from .app import App
@@ -102,7 +102,16 @@ class Provider:
         endpoints = config["authorization_endpoint"], config["token_endpoint"], config["userinfo_endpoint"]
         self.authorize_url, self.token_url, self.userinfo_url = endpoints  # all of them, or none
 
+    async def identify(self, tokens: dict[str, Any], *, nonce: str, form_user: str | None = None) -> OAuthUser:
+        """Who signed in, from the token endpoint's answer: here, by asking the userinfo endpoint.
+
+        ``nonce`` is the one this sign-in sent; ``form_user`` is what the provider posted back about the
+        person, if anything (Apple sends the name that way, once).
+        """
+        return await self.user(tokens["access_token"])
+
     async def user(self, access_token: str) -> OAuthUser:
+        """The person behind ``access_token``, from the provider's userinfo endpoint."""
         info = await _http.request("GET", self.userinfo_url, headers={"Authorization": f"Bearer {access_token}"})
         return OAuthUser(
             provider=self.name,
@@ -119,6 +128,7 @@ class GitHub(Provider):
     """GitHub is OAuth 2 without OpenID Connect: the profile and verified emails come from its API."""
 
     async def user(self, access_token: str) -> OAuthUser:
+        """The GitHub user for ``access_token``. Its email is the primary verified one, or ``None``."""
         headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/vnd.github+json"}
         info = await _http.request("GET", "https://api.github.com/user", headers=headers)
         emails = await _http.request("GET", "https://api.github.com/user/emails", headers=headers)
@@ -140,6 +150,7 @@ def oidc(name: str, issuer: str, *, client_id: str, client_secret: str, scopes: 
 
 
 def google(*, client_id: str, client_secret: str, scopes: tuple[str, ...] = ()) -> Provider:
+    """Sign in with Google (OpenID Connect)."""
     return oidc(
         "google", "https://accounts.google.com", client_id=client_id, client_secret=client_secret, scopes=scopes
     )
@@ -160,6 +171,7 @@ def microsoft(*, client_id: str, client_secret: str, tenant: str = "common", sco
 
 
 def github(*, client_id: str, client_secret: str, scopes: tuple[str, ...] = ()) -> Provider:
+    """Sign in with GitHub. ``scopes`` are asked for in addition to ``read:user`` and ``user:email``."""
     return GitHub(
         "github",
         client_id,
@@ -197,6 +209,10 @@ class Apple(Provider):
         self.secret_lifetime = 300  # seconds: each token request gets a fresh one
 
     def secret(self) -> str:
+        """A client secret for one token request: a short-lived JWT signed with the Services ID's key.
+
+        Raises ``ImportError`` without the ``cryptography`` package, and ``TypeError`` if the key is not an EC key.
+        """
         try:
             from cryptography.hazmat.primitives import hashes, serialization
             from cryptography.hazmat.primitives.asymmetric import ec
@@ -214,13 +230,22 @@ class Apple(Provider):
             "aud": "https://appleid.apple.com",
             "sub": self.client_id,
         }
-        signing_input = ".".join(_b64(json.dumps(part, separators=(",", ":")).encode()) for part in (header, payload))
+        parts = (b64url_encode(json.dumps(part, separators=(",", ":")).encode()) for part in (header, payload))
+        signing_input = ".".join(parts)
         key = serialization.load_pem_private_key(self.private_key.encode(), password=None)
         if not isinstance(key, ec.EllipticCurvePrivateKey):
             raise TypeError("Sign in with Apple needs the EC P-256 key of a Services ID")
         der = key.sign(signing_input.encode(), ec.ECDSA(hashes.SHA256()))
         r, s = decode_dss_signature(der)  # a JWT carries the raw r || s, not DER (RFC 7518, 3.4)
-        return signing_input + "." + _b64(r.to_bytes(32, "big") + s.to_bytes(32, "big"))
+        return signing_input + "." + b64url_encode(r.to_bytes(32, "big") + s.to_bytes(32, "big"))
+
+    async def identify(self, tokens: dict[str, Any], *, nonce: str, form_user: str | None = None) -> OAuthUser:
+        """Who signed in, from the ID token: Apple has no userinfo endpoint."""
+        return self.from_id_token(tokens["id_token"], nonce=nonce, form_user=form_user)
+
+    async def user(self, access_token: str) -> OAuthUser:
+        """Apple has no userinfo endpoint; :meth:`identify` reads the ID token instead."""
+        raise NotImplementedError("Sign in with Apple names the person in the ID token: use identify()")
 
     def from_id_token(self, id_token: str, *, nonce: str, form_user: str | None = None) -> OAuthUser:
         """Who signed in, from the ID token the token endpoint returned.
@@ -263,7 +288,7 @@ def _id_token_claims(id_token: str) -> dict[str, Any]:
     parts = id_token.split(".")
     if len(parts) != 3:
         raise ValueError("malformed ID token")
-    claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+    claims = json.loads(b64url_decode(parts[1]))
     if not isinstance(claims, dict):
         raise ValueError("malformed ID token")
     return claims
@@ -299,6 +324,7 @@ class OAuth:
         )
 
     def add(self, provider: Provider) -> Provider:
+        """Register ``provider`` under its name and return it."""
         self.providers[provider.name] = provider
         return provider
 
@@ -308,16 +334,17 @@ class OAuth:
         return f"{self.path}/{provider}/login{query}"
 
     def redirect_uri(self, provider: str) -> str:
+        """The callback URL of ``provider``, built from ``base_url``: the one to register with the provider."""
         return f"{self.base_url}{self.path}/{provider}/callback"
 
     async def _login(self, request: Request, provider: str) -> Response:
         chosen = self.providers.get(provider)
         if chosen is None:
-            return self._fail(request, 404, "Unknown sign-in provider")
+            return self._fail(request, 404, Message("rw.signin.unknown_provider"))
         try:
             await chosen.endpoints()
         except (_http.HTTPError, KeyError, TypeError, ValueError):  # ValueError: another issuer answered
-            return self._fail(request, 502, f"Could not sign in with {provider}; please try again")
+            return self._fail(request, 502, Message("rw.signin.failed", provider=provider))
         verifier = secrets.token_urlsafe(48)
         flow = {
             "provider": provider,
@@ -326,7 +353,7 @@ class OAuth:
             "verifier": verifier,
             "next": local_path(request.query_params.get("next"), self.after),
         }
-        challenge = _b64(hashlib.sha256(verifier.encode()).digest())
+        challenge = b64url_encode(hashlib.sha256(verifier.encode()).digest())
         params = {
             "response_type": "code",
             "client_id": chosen.client_id,
@@ -373,27 +400,25 @@ class OAuth:
     async def _complete(self, request: Request, provider: str, ctx: Context, flow: Any) -> Response:
         chosen = self.providers.get(provider)
         if request.method == "POST" and (chosen is None or chosen.response_mode != "form_post"):
-            return self._fail(request, 405, "This sign-in link is not valid; please start again")
+            return self._fail(request, 405, Message("rw.signin.invalid_link"))
         query = await _provider_answer(request)  # Apple answers with a form post, the others with a redirect
         if chosen is None or not isinstance(flow, dict) or flow.get("provider") != provider:
-            return self._fail(request, 400, "This sign-in link is not valid; please start again")
+            return self._fail(request, 400, Message("rw.signin.invalid_link"))
         if not same_text(str(query.get("state", "")), str(flow["state"])):
-            return self._fail(request, 400, "This sign-in link is not valid; please start again")
+            return self._fail(request, 400, Message("rw.signin.invalid_link"))
         if "error" in query or "code" not in query:
-            return self._fail(request, 400, "Sign-in was cancelled")
+            return self._fail(request, 400, Message("rw.signin.cancelled"))
         try:
             form_user = query.get("user") if request.method == "POST" else None  # Apple: the name, first time only
             person = await self._person(chosen, provider, query, flow, form_user)
         except (_http.HTTPError, KeyError, TypeError, ValueError, AttributeError):  # a service's unexpected answer
-            return self._fail(request, 502, f"Could not sign in with {provider}; please try again")
+            return self._fail(request, 502, Message("rw.signin.failed", provider=provider))
         try:
-            principal = self.on_login(ctx, person)
-            if inspect.isawaitable(principal):
-                principal = await principal
+            principal = await maybe_await(self.on_login(ctx, person))
         except RationalError as e:
             return self._fail(request, e.status, e.message)
         if principal is None:
-            return self._fail(request, 403, "This account cannot sign in here")
+            return self._fail(request, 403, Message("rw.signin.not_allowed"))
         ctx.session.login(principal)
         return RedirectResponse(base_path(request) + flow["next"], status_code=303)
 
@@ -413,9 +438,7 @@ class OAuth:
                 **({"code_verifier": flow["verifier"]} if chosen.pkce else {}),
             },
         )
-        if isinstance(chosen, Apple):
-            return chosen.from_id_token(tokens["id_token"], nonce=flow["nonce"], form_user=form_user)
-        return await chosen.user(tokens["access_token"])
+        return await chosen.identify(tokens, nonce=flow["nonce"], form_user=form_user)
 
     def _fail(self, request: Request, status: int, message: str) -> Response:
         from .pages import error_page

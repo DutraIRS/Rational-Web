@@ -80,7 +80,7 @@ async def _export_route(
 ) -> bool:
     """Write every page of one route; True if one of them loads the browser runtime."""
     name = route.page.__name__
-    if (route.auth or "") == "required":
+    if route.auth is not None:
         report.skipped.append((route.path, f"{name} requires sign-in"))
         return False
     urls = route.urls()

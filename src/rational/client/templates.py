@@ -42,7 +42,7 @@ class HoleError(AttributeError):
         self.hole = hole
 
 
-class Hole:
+class Hole:  # noqa: PLW1641 - unhashable on purpose: comparing stays symbolic
     """A browser-side value passed through a primitive. Any inspection raises ``HoleError``."""
 
     __slots__ = ("js", "label")
@@ -103,6 +103,7 @@ class HandlerRef:
         self.js = js
 
     def __call__(self, *_: Any, **__: Any) -> Any:
+        """Always raises ``TypeError``: a handler stands for browser code and cannot run while the page is built."""
         raise TypeError("an event handler of a client component was called while building the page")
 
     def __repr__(self) -> str:
@@ -136,11 +137,13 @@ class TraceFrame(Frame):
         return Hole(name, label)
 
     def next_dom_id(self, hint: str = "el") -> str:
+        """A placeholder for a new DOM id, numbered in the order ids are created, as the server numbers them."""
         name = self.temp("d")
         self.steps.append(f"{name} = $rt.id($c, {json.dumps(dom_slug(hint))})")
         return self.add(name)
 
     def add(self, js: str) -> str:
+        """Remember the JavaScript ``js`` and return the placeholder text that stands for it."""
         self.placeholders.append(js)
         return f"{OPEN}{len(self.placeholders) - 1}{CLOSE}"
 
@@ -149,6 +152,10 @@ _tracing: contextvars.ContextVar[TraceFrame | None] = contextvars.ContextVar("ra
 
 
 def placeholder(js: str) -> str:
+    """The placeholder text that stands for the JavaScript ``js`` in the current trace.
+
+    Raises ``TypeError`` outside a client component template.
+    """
     frame = _tracing.get()
     if frame is None:
         raise TypeError("a browser value was converted to text outside a client component template")
@@ -168,6 +175,7 @@ def tracing(frame: TraceFrame) -> Iterator[TraceFrame]:
 
 
 def has_placeholder(text: str) -> bool:
+    """True if ``text`` contains placeholder characters."""
     return OPEN in text or CLOSE in text
 
 

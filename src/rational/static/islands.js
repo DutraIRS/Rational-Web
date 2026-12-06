@@ -13,11 +13,21 @@
   class Cancelled extends Error {}
   const none = (x) => x === null || x === undefined;
   const error = (type, message) => new PyError(type, none(message) ? "" : str(message));
-  const caught = (e, types) => e instanceof PyError ? types.includes(e.pyType) : types.includes("RuntimeError");
+  // No except clause catches Cancelled: a component's code stops once the component has left the page.
+  const caught = (e, types) => {
+    if (e instanceof Cancelled) return false;
+    if (!types) return true;  // except Exception, or a bare except
+    return e instanceof PyError ? types.includes(e.pyType) : types.includes("RuntimeError");
+  };
 
   // ---- types, truthiness, equality ------------------------------------------------------------------
   const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-  const isDict = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
+  // A dict is a plain object (JSON data, a dict display); an element or another JavaScript object is not.
+  const isDict = (x) => {
+    if (x === null || typeof x !== "object" || Array.isArray(x)) return false;
+    const proto = Object.getPrototypeOf(x);
+    return proto === Object.prototype || proto === null;
+  };
   const isNum = (x) => typeof x === "number" || typeof x === "boolean";
 
   function typeName(x) {
@@ -27,7 +37,8 @@
     if (typeof x === "string") return "str";
     if (Array.isArray(x)) return "list";
     if (typeof x === "function") return "function";
-    return "dict";
+    if (isDict(x)) return "dict";
+    return (x.constructor && x.constructor.name) || "object";  // an element, a Map... from browser code
   }
 
   function truthy(x) {
@@ -150,6 +161,7 @@
     if (Array.isArray(x)) return "[" + x.map(repr).join(", ") + "]";
     if (isDict(x)) return "{" + Object.keys(x).map((k) => `${reprStr(k)}: ${repr(x[k])}`).join(", ") + "}";
     if (typeof x === "function") return "<function>";
+    if (x !== null && typeof x === "object" && !(x instanceof Error)) return `<${typeName(x)} object>`;
     return str(x);
   }
 
@@ -273,6 +285,7 @@
     if (Array.isArray(x)) return x;
     if (typeof x === "string") return Array.from(x);
     if (isDict(x)) return Object.keys(x);
+    if (x !== null && x !== undefined && typeof x[Symbol.iterator] === "function") return Array.from(x);  // NodeList, Map...
     throw error("TypeError", `'${typeName(x)}' object is not iterable`);
   }
   const list = (x) => (x === undefined ? [] : Array.from(iter(x)));
@@ -573,12 +586,20 @@
   const sleep = (c, seconds) => new Promise((resolve, reject) => {
     setTimeout(() => (!c || c.el.isConnected ? resolve(null) : reject(new Cancelled())), Math.max(0, Number(seconds) * 1000));
   });
-  async function remote(target, args) {
+  // A component that left the page stops at its next call, as at its next sleep: a loop that only awaits
+  // remote() would otherwise ask the server for as long as the tab is open.
+  async function remote(c, target, args) {
+    const gone = () => c && !c.el.isConnected;
+    if (gone()) throw new Cancelled();
+    let result;
     try {
-      return await R.call(target.service, target.method, args, { verb: target.verb, path: target.path });
+      result = await R.call(target.service, target.method, args, { verb: target.verb, path: target.path });
     } catch (err) {
+      if (gone()) throw new Cancelled();
       throw err && err.response ? error("RemoteError", err.message) : err;
     }
+    if (gone()) throw new Cancelled();
+    return result;
   }
 
   // ---- instances --------------------------------------------------------------------------------------
@@ -635,6 +656,7 @@
       if (value === null || value === undefined || value === false) continue;
       el.setAttribute(name, value === true ? "" : typeof value === "string" ? value : str(value));
     }
+    if (el.hasAttribute("data-rw-ref")) el.__rwAttrs = new Set(Array.from(el.attributes, (x) => x.name));  // see syncAttributes
     if (v.island) el.__rwInit = v.island;
     if (v.keep) el.__rwKeep = true;
     build(v.c, el, v.t === "foreignObject" ? null : space);
@@ -687,7 +709,7 @@
 
   function dispose(c) {
     c.alive = false;
-    instances.delete(c.uid);
+    if (instances.get(c.uid) === c) instances.delete(c.uid);  // a new instance may hold the same uid by now
   }
 
   function ownSlots(el) {
@@ -757,12 +779,19 @@
     schedule(c);
   };
 
+  // Events whose handler gets the typed data (a dict, like rational.Pointer) rather than a value.
+  const DATA_EVENTS = new Set([
+    "pointerdown", "pointerup", "pointermove", "pointercancel", "pointerenter", "pointerleave", "scroll",
+    "touchstart", "touchmove", "touchend", "touchcancel", "dragstart", "dragover", "drop", "dragend",
+  ]);
+
   R._islandEvent = (ref, name, el, payload) => {
     const at = ref.lastIndexOf(":");
     const c = instances.get(ref.slice(0, at));
     const fn = c && c.handlers[Number(ref.slice(at + 1))];
     if (!fn) return;
-    const value = name === "submit" ? payload.form : payload.value;
+    const typed = (fn.rwData || DATA_EVENTS.has(name)) && payload.data !== undefined;
+    const value = name === "submit" ? payload.form : (typed ? payload.data : payload.value);
     run(c, () => fn(value === undefined ? null : value));
   };
 
@@ -789,6 +818,7 @@
       try { c.s[key] = kind ? convert(value, kind) : value; } catch (err) { if (!(err instanceof PyError)) throw err; }
       return null;
     },
+    data: (fn) => { fn.rwData = true; return fn; },
     on: (c, fn) => `${c.uid}:${c.handlers.push(fn) - 1}`,
     id: (c, slug) => `${c.uid}-${slug}-${++c.ids}`,
     island: (c, key, props, slot, k, cls) => {
@@ -800,6 +830,11 @@
     navigate: (target) => { R._go(target); return null; },
     touch: (c) => { schedule(c); return null; },
     runjs: (c, ops) => { R._runOps(ops, c.el); return null; },
+    // self.<name>.current: the element marked ref=self.<name> in this island (not in an island inside it).
+    ref: (c, name) => {
+      for (const el of c.el.querySelectorAll(`[data-rw-ref="${name}"]`)) if (el.closest("rw-island") === c.el) return el;
+      return null;
+    },
   };
 
   R.island = (key, factory) => {

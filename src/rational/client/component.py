@@ -7,8 +7,8 @@ from typing import Any, ClassVar
 
 from fastapi.encoders import jsonable_encoder
 
+from .. import markers
 from ..component import Component
-from ..concurrency import invoke
 from ..errors import RationalError, RemoteError
 from ..state import State
 
@@ -49,26 +49,20 @@ class ClientComponent(Component):
         """Call a ``@remote`` method of a registered service and return its result as JSON data.
 
         In the browser this is an HTTP request (with the session's CSRF token); on the server, during
-        the first render, the method is called directly. Either way the result is plain JSON data
+        the first render, the method is called directly, with the same sign-in check and ``@limit``
+        budget as its HTTP endpoint. Either way the result is plain JSON data
         (dicts, lists, strings, numbers), and any failure is raised as :class:`~rational.RemoteError`.
         """
-        service = getattr(method, "__rw_service__", None)
-        spec = getattr(method, "__rw_remote__", None)
-        if service is None or spec is None:
+        service = getattr(method, markers.SERVICE, None)
+        if service is None or getattr(method, markers.REMOTE, None) is None:
             raise TypeError(
                 f"{getattr(method, '__qualname__', method)!r} is not a @remote method of a registered service"
             )
-        context = self.context
-        app = context.app
+        app = self.context.require_app("a client component's remote()")
+        from ..backend.services import call_remote  # services import the component layer
+
         try:
-            if spec.auth == "required" and context.user is None:
-                raise RemoteError("Please sign in", code="unauthorized", status=401)
-            result = await invoke(
-                getattr(service(context), method.__name__),
-                kwargs=args,
-                timeout=app.limits.handler_timeout if app is not None else None,
-                threads=app is not None and app.sync_handlers == "thread",
-            )
+            result = await call_remote(app, self.context, service, method.__name__, method, args)
         except RemoteError:
             raise
         except RationalError as e:

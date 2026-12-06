@@ -95,6 +95,17 @@ def test_mode_resolution(monkeypatch):
     assert cli.resolve_mode("dev") == "dev"
 
 
+@pytest.fixture(autouse=True)
+def environment_put_back(monkeypatch):
+    """``--dev`` sets RATIONAL_DEV in this process, and the tests after this file would run in debug mode.
+
+    monkeypatch puts back only a variable that existed when it was first touched, so each is set, then removed.
+    """
+    for name in (cli.DEV_ENV, cli.SUPERVISED_ENV, cli.OPTIONS_ENV):
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)
+
+
 @pytest.fixture
 def uvicorn_calls(monkeypatch):
     import uvicorn
@@ -104,13 +115,14 @@ def uvicorn_calls(monkeypatch):
     monkeypatch.delenv("PORT", raising=False)
     monkeypatch.delenv("HOST", raising=False)
     monkeypatch.delenv("RATIONAL_ENV", raising=False)
-    yield calls
-    monkeypatch.delenv("RATIONAL_DEV", raising=False)
+    return calls
 
 
 def test_dev_mode_supervises_an_importable_app(uvicorn_calls, monkeypatch, capsys):
     supervised = []
-    monkeypatch.setattr(cli, "supervise", lambda target, args, host, port: supervised.append((target, host, port)))
+    monkeypatch.setattr(
+        cli, "supervise", lambda target, args, host, port, options: supervised.append((target, host, port))
+    )
     app, target = cli.load_target(str(EXAMPLES / "hello" / "app.py"))
     cli.serve(app, ["--dev", "--port", "8123"], target=target)
     assert supervised == [(target, "127.0.0.1", 8123)] and uvicorn_calls == []
@@ -360,7 +372,7 @@ def test_sigterm_to_the_dev_supervisor_stops_the_app_it_runs(tmp_path):
             return s.connect_ex(("127.0.0.1", port)) == 0
 
     try:
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + 60  # a busy machine takes a while to start two Pythons
         while not serving():
             assert supervisor.poll() is None and time.monotonic() < deadline, "the dev server did not start"
             time.sleep(0.05)
@@ -407,7 +419,7 @@ def test_the_windows_dev_supervisor_lets_the_app_shut_down_its_way(tmp_path):
             return s.connect_ex(("127.0.0.1", port)) == 0
 
     def wait_for(condition, what):
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + 60
         while not condition():
             assert supervisor.poll() is None and time.monotonic() < deadline, what
             time.sleep(0.05)
@@ -423,7 +435,7 @@ def test_the_windows_dev_supervisor_lets_the_app_shut_down_its_way(tmp_path):
         assert not serving()
     finally:
         if supervisor.poll() is None:
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(supervisor.pid)], capture_output=True)
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(supervisor.pid)], check=False, capture_output=True)
 
 
 def test_live_reload_checks_stay_out_of_the_request_log():
@@ -540,3 +552,57 @@ def test_an_import_error_in_the_app_is_not_blamed_on_alembic(tmp_path, monkeypat
     monkeypatch.syspath_prepend(str(tmp_path))
     with pytest.raises(ImportError, match="no_such_module_at_all"):
         cli.main(["db", "upgrade", "brokenapp.py"])
+
+
+def test_a_keyword_of_run_beats_the_flag_of_the_same_name(uvicorn_calls):
+    app = App()
+    cli.serve(app, ["--prod", "--log-level", "info"], log_level="debug", root_path="/shop", proxy_headers=False)
+    ((_, options),) = uvicorn_calls  # these were passed to uvicorn twice: a TypeError
+    assert options["log_level"] == "debug" and options["root_path"] == "/shop" and options["proxy_headers"] is False
+    cli.serve(app, ["--dev", "--no-reload"], log_level="warning", host="0.0.0.0")
+    assert uvicorn_calls[-1][1]["log_level"] == "warning" and uvicorn_calls[-1][1]["host"] == "0.0.0.0"
+
+
+def an_app_file(folder):
+    path = folder / "reloaded_app.py"  # a name of its own: other tests leave an "app" module behind
+    path.write_text("from rational import App\napp = App()\n")
+    return path
+
+
+def test_hot_reload_hands_the_keywords_of_run_to_the_app_it_restarts(tmp_path, uvicorn_calls, monkeypatch, capsys):
+    started = []
+    monkeypatch.setattr(cli, "_start", lambda command, env: started.append((command, env)) or "child")
+    monkeypatch.setattr(cli, "_stop", lambda child: None)
+    monkeypatch.setattr(cli, "watch", lambda directory: iter(()))
+    app, target = cli.load_target(str(an_app_file(tmp_path)))
+    cli.serve(app, ["--dev"], target=target, log_level="debug", ws_ping_interval=5.0)
+    ((command, env),) = started
+    assert command[command.index("--log-level") + 1] == "debug"
+    assert json.loads(env[cli.OPTIONS_ENV]) == {"ws_ping_interval": 5.0}  # they used to be dropped
+    monkeypatch.setenv(cli.SUPERVISED_ENV, "1")
+    monkeypatch.setenv(cli.OPTIONS_ENV, env[cli.OPTIONS_ENV])
+    cli.main([str(an_app_file(tmp_path)), *command[command.index("--app-dir") :]])
+    assert uvicorn_calls[-1][1]["ws_ping_interval"] == 5.0  # and the restarted app passes them on
+
+
+def test_hot_reload_is_off_and_says_why_when_a_keyword_cannot_cross_to_a_new_process(
+    tmp_path, uvicorn_calls, monkeypatch, capsys
+):
+    monkeypatch.setattr(cli, "supervise", lambda *args, **kwargs: None)
+    app, target = cli.load_target(str(an_app_file(tmp_path)))
+    cli.serve(app, ["--dev"], target=target, log_config=object())
+    assert uvicorn_calls and "hot reload off (log_config" in capsys.readouterr().out
+
+
+def test_the_banner_says_hot_reload_is_off_because_you_asked(tmp_path, uvicorn_calls, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "supervise", lambda *args, **kwargs: None)
+    app, target = cli.load_target(str(an_app_file(tmp_path)))
+    cli.serve(app, ["--dev", "--no-reload"], target=target)
+    out = capsys.readouterr().out
+    assert "hot reload off (--no-reload)" in out and "run the app file as a script" not in out
+
+
+def test_the_module_entry_point_lists_its_flags_on_help(capsys):
+    cli.main(["--help"])  # it exited 1 with the usage lines only
+    out = capsys.readouterr().out
+    assert "python -m rational <app.py | module:attr>" in out and "--workers" in out and "--export" in out

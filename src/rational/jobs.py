@@ -40,6 +40,8 @@ from pydantic import validate_call
 from pydantic_core import to_jsonable_python
 
 from .concurrency import cancel_and_wait
+from .redisclient import RedisBacked
+from .stores import MemorySessionDriver, RedisSessionDriver, claim_once
 
 if TYPE_CHECKING:
     from .app import App
@@ -49,15 +51,17 @@ log = logging.getLogger("rational.jobs")
 P = ParamSpec("P")
 R = TypeVar("R")
 
-ONCE_SWEEP_SECONDS = 60.0
-
 
 class JobStore(Protocol):
     """Where queued jobs wait. ``claim`` hands a due job to one worker for ``lease`` seconds."""
 
-    async def push(self, record: bytes, due: float) -> None: ...
+    async def push(self, record: bytes, due: float) -> None:
+        """Queue ``record`` to become due at time ``due``."""
+        ...
 
-    async def claim(self, now: float, lease: float) -> bytes | None: ...
+    async def claim(self, now: float, lease: float) -> bytes | None:
+        """A due record, leased to the caller for ``lease`` seconds, or ``None`` if none is due."""
+        ...
 
     async def release(self, record: bytes, retry: bytes | None = None, due: float = 0.0) -> None:
         """Finish a claimed job; with ``retry``, queue that record for ``due`` in the same step."""
@@ -67,6 +71,10 @@ class JobStore(Protocol):
         """True for the first caller of ``key`` within ``ttl`` seconds, across every worker."""
         ...
 
+    async def close(self) -> None:
+        """Let go of connections: the app is stopping. It may be called more than once."""
+        ...
+
 
 class MemoryJobStore:
     """Jobs in this process's memory: for development, tests and single-worker apps."""
@@ -74,14 +82,15 @@ class MemoryJobStore:
     def __init__(self) -> None:
         self.queued: list[tuple[float, int, bytes]] = []  # a heap: the job due first comes first
         self.leased: dict[bytes, float] = {}
-        self._once: dict[str, float] = {}
-        self._once_swept = 0.0
+        self._claims = MemorySessionDriver()
         self._order = itertools.count()
 
     async def push(self, record: bytes, due: float) -> None:
+        """Queue ``record`` to become due at time ``due``."""
         heapq.heappush(self.queued, (due, next(self._order), record))
 
     async def claim(self, now: float, lease: float) -> bytes | None:
+        """Lease the job due first for ``lease`` seconds; ``None`` if none is due. Expired leases are queued again."""
         for record, until in list(self.leased.items()):  # leases that ran out: queue again
             if until <= now:
                 del self.leased[record]
@@ -93,19 +102,17 @@ class MemoryJobStore:
         return record
 
     async def release(self, record: bytes, retry: bytes | None = None, due: float = 0.0) -> None:
+        """Finish a leased job. With ``retry``, queue that record to become due at ``due``."""
         self.leased.pop(record, None)
         if retry is not None:
             await self.push(retry, due)
 
     async def once(self, key: str, ttl: float) -> bool:
-        now = time.time()
-        if self._once.get(key, 0.0) > now:
-            return False
-        if now - self._once_swept > ONCE_SWEEP_SECONDS:
-            self._once_swept = now
-            self._once = {k: v for k, v in self._once.items() if v > now}
-        self._once[key] = now + ttl
-        return True
+        """True for the first caller of ``key`` within ``ttl`` seconds."""
+        return await claim_once(self._claims, key, ttl)
+
+    async def close(self) -> None:
+        """Nothing to release: the jobs live in this process."""
 
 
 _CLAIM = """
@@ -127,38 +134,34 @@ return 1
 """
 
 
-class RedisJobStore:
-    """Jobs in Redis (``pip install redis``): shared by every worker, kept across restarts.
+class RedisJobStore(RedisBacked):
+    """Jobs in Redis (``pip install "rational[redis]"``): shared by every worker, kept across restarts.
 
     Pass a URL or a ``redis.asyncio.Redis`` client created without ``decode_responses``.
     """
 
     def __init__(self, client: Any = None, *, url: str | None = None, prefix: str = "rational:jobs") -> None:
-        if client is None:
-            if url is None:
-                raise ValueError("pass a redis client or url=")
-            from .stores import redis_from_url
-
-            try:
-                client = redis_from_url(url)
-            except ImportError as e:
-                raise ImportError("RedisJobStore needs the 'redis' package: pip install redis") from e
-        self.client = client
+        super().__init__(client, url=url)
         self.keys = (f"{prefix}:queued", f"{prefix}:leased")
         self.prefix = prefix
+        self._claims = RedisSessionDriver(self.client)
 
     async def push(self, record: bytes, due: float) -> None:
+        """Queue ``record`` in Redis to become due at time ``due``."""
         await self.client.zadd(self.keys[0], {record: due})
 
     async def claim(self, now: float, lease: float) -> bytes | None:
+        """Lease the job due first for ``lease`` seconds; ``None`` if none is due. Expired leases are queued again."""
         record = await self.client.eval(_CLAIM, 2, *self.keys, now, lease)
         return bytes(record) if record else None
 
     async def release(self, record: bytes, retry: bytes | None = None, due: float = 0.0) -> None:
+        """Finish a leased job. With ``retry``, queue that record to become due at ``due``."""
         await self.client.eval(_RELEASE, 2, *self.keys, record, retry or b"", due)
 
     async def once(self, key: str, ttl: float) -> bool:
-        return bool(await self.client.set(f"{self.prefix}:once:{key}", 1, nx=True, px=max(1, int(ttl * 1000))))
+        """True for the first caller of ``key`` within ``ttl`` seconds, across every worker."""
+        return await claim_once(self._claims, f"{self.prefix}:once:{key}", ttl)
 
 
 @dataclass(eq=False)
@@ -178,6 +181,7 @@ class Job(Generic[P, R]):
         functools.update_wrapper(self, self.fn)
 
     def __call__(self, *args: P.args, **kwargs: P.kwargs) -> R:
+        """Run the function now, in this process, without queueing it."""
         return self.fn(*args, **kwargs)
 
     async def enqueue(self, *args: P.args, **kwargs: P.kwargs) -> str:
@@ -227,7 +231,7 @@ class Jobs:
         self.app = app
         if app is not None:
             app.on_startup(self.start)
-            app.on_shutdown(self.stop)
+            app.on_shutdown(self._shut_down)
 
     def job(
         self, *, name: str | None = None, retries: int = 3, backoff: float = 2.0, timeout: float | None = None
@@ -293,6 +297,10 @@ class Jobs:
             _, pending = await asyncio.wait(workers, timeout=grace)
             await cancel_and_wait(pending)
 
+    async def _shut_down(self) -> None:
+        await self.stop()
+        await self.store.close()
+
     async def run_pending(self) -> int:
         """Run every job that is due now, in this task, and return how many ran (for tests and scripts)."""
         count = 0
@@ -324,7 +332,9 @@ class Jobs:
     async def _tick(self, job: Job[Any, Any], every: float) -> None:
         while True:
             slot = int(time.time() // every) + 1
-            await asyncio.sleep(slot * every - time.time())
+            # A timer may wake early (on Windows, by up to 16 ms): sleep again until the interval has started.
+            while (wait := slot * every - time.time()) > 0:  # noqa: ASYNC110 - a time on the clock, not an event
+                await asyncio.sleep(wait)
             try:
                 if await self.store.once(f"{job.name}:{slot}", every):
                     await job.enqueue()
@@ -337,7 +347,7 @@ class Jobs:
             job, args, kwargs = self.registry.get(data["job"]), data["args"], data["kwargs"]
             attempt = data["attempt"] + 1
         except (ValueError, KeyError, TypeError):
-            log.error("dropped an unreadable job: %r", record[:200])
+            log.error("dropped an unreadable job: %r", record[:200])  # noqa: TRY400 - the record says it all
             await self.store.release(record)
             return
         if job is None:
@@ -348,8 +358,9 @@ class Jobs:
             await job._run(args, kwargs)
         except asyncio.CancelledError:
             raise  # stopping: the lease runs out and another worker takes the job
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - reported, and retried until the last attempt
             final = attempt > job.retries
+            self._count(job, "failed" if final else "retried")
             await self._report(exc, data, job, attempt, final)
             if final:
                 await self.store.release(record)
@@ -357,7 +368,12 @@ class Jobs:
             retry = _dump({**data, "attempt": attempt})
             await self.store.release(record, retry, time.time() + job.backoff**attempt)
             return
+        self._count(job, "succeeded")
         await self.store.release(record)
+
+    def _count(self, job: Job[Any, Any], outcome: str) -> None:
+        if self.app is not None and self.app.metrics is not None:
+            self.app.metrics.job_finished(job.name, outcome)
 
     async def _report(
         self, exc: BaseException, data: dict[str, Any], job: Job[Any, Any], attempt: int, final: bool
@@ -377,5 +393,5 @@ class Jobs:
 def _dump(record: dict[str, Any]) -> bytes:
     try:
         return json.dumps(to_jsonable_python(record), separators=(",", ":")).encode()
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - whatever cannot be stored is the caller's TypeError
         raise TypeError(f"job arguments must be JSON-compatible (str, numbers, lists, dicts, models): {e}") from None

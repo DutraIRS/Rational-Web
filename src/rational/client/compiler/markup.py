@@ -10,15 +10,26 @@ from collections.abc import Callable
 from typing import Any
 
 from ...component import Component
-from ...events import ClientOp
+from ...eventdata import DATA_FOR_EVENT
+from ...events import ClientOp, ops_json
 from ...rendering.nodes import Node, RawHTML, TextNode, is_url_attribute
 from ..templates import HandlerRef, Hole, HoleError, TraceFrame, has_placeholder, string_js, tracing
 from .base import ClientCompileError, number
 from .core import FunctionCore
 from .tables import CONVERSIONS, MAX_TRACES, callable_name
 
+EVENT_DATA_NAMES = frozenset(cls.__name__ for cls in DATA_FOR_EVENT.values())
+
+
+def asks_for_event_data(annotation: Any) -> bool:
+    """A parameter annotated ``Pointer``, ``KeyPress``, ``Scroll``...: it is handed the event's data, not its value."""
+    name = annotation if isinstance(annotation, str) else getattr(annotation, "__name__", "")
+    return name.rsplit(".", 1)[-1] in EVENT_DATA_NAMES
+
 
 class Markup(FunctionCore):
+    """Compiles calls of element primitives (``h`` and ``rational.components``) to JavaScript trees."""
+
     def template(self, node: ast.Call, fn: Callable[..., Any]) -> str:
         """A call to a primitive, traced now and emitted as code that rebuilds its tree in the browser."""
         frame = TraceFrame(self.temp)
@@ -48,6 +59,8 @@ class Markup(FunctionCore):
     def argument(self, node: ast.expr, frame: TraceFrame, choices: dict[int, tuple[str, list[Any]]]) -> Any:
         """A template argument: a Python value when it is constant, otherwise a hole evaluated now."""
         label = ast.unparse(node)
+        if isinstance(node, ast.Attribute) and self.is_self(node.value) and node.attr in self.module.refs:
+            return self.module.refs[node.attr]  # ref=self.canvas
         if self.is_static(node):
             return self.evaluate(node)
         if (
@@ -100,6 +113,10 @@ class Markup(FunctionCore):
         return HandlerRef(self.handler(node))
 
     def handler(self, node: ast.expr) -> str:
+        """An event handler: a method of ``self``, a lambda, or any callable.
+
+        The event's value goes to the first parameter without a default, converted by its annotation.
+        """
         if isinstance(node, ast.Attribute) and self.is_self(node.value) and node.attr in self.module.methods:
             fn = self.module.methods[node.attr]
             # Like the server's binding: the payload goes to the first parameter without a default, if any.
@@ -108,6 +125,8 @@ class Markup(FunctionCore):
             if not params:
                 return f"(() => {js}($c))"
             annotation = fn.__annotations__.get(params[0].name)  # a string under `from __future__ import annotations`
+            if asks_for_event_data(annotation):
+                return f"$rt.data((v) => {js}($c, v))"
             kind = annotation if isinstance(annotation, str) else CONVERSIONS.get(annotation, "")
             if kind in ("int", "float", "str", "bool"):
                 return f"((v) => {js}($c, $rt.convert(v, {json.dumps(kind)})))"
@@ -126,6 +145,11 @@ class Markup(FunctionCore):
         choices: dict[int, tuple[str, list[Any]]],
         budget: list[int],
     ) -> str:
+        """Call the primitive ``fn`` now and compile the tree it returns.
+
+        If it needs a value only known in the browser, it is called again for each of two constant choices, at most
+        ``budget`` times in all. Raises ``ClientCompileError`` if it fails or the value has no constant choices.
+        """
         budget[0] -= 1
         if budget[0] < 0:
             raise self.error(node, f"{callable_name(fn)}() varies in too many ways; split it with if statements")
@@ -156,7 +180,7 @@ class Markup(FunctionCore):
             return f"({test} ? {branches[0]} : {branches[1]})"
         except ClientCompileError:
             raise
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - any failure is a compile error naming the call
             raise self.error(node, f"{callable_name(fn)}(): {e}") from None
 
     def tree_js(self, value: Any, frame: TraceFrame | None, node: ast.AST) -> str:
@@ -177,6 +201,7 @@ class Markup(FunctionCore):
         raise self.error(node, f"cannot render {type(value).__name__} in client code")
 
     def node_js(self, element: Node, frame: TraceFrame | None, node: ast.AST) -> str:
+        """An element as a JavaScript object with its tag (``t``), attributes (``a``) and children (``c``)."""
         classes = self.classes_js(element, frame, node)
         attrs: list[tuple[str, str]] = [("class", classes)] if classes is not None else []
         for name, value in element.attrs:
@@ -214,13 +239,17 @@ class Markup(FunctionCore):
                 raise self.error(node, "event handlers in client code are methods, lambdas or js.* operations")
             attrs.append((f"data-rw-x-{event}", f"$rt.on($c, {handler.js})"))
         for event, ops in element.client:
-            payload = json.dumps([op.to_json() for op in ops], separators=(",", ":"))
+            payload = ops_json(ops)
             if has_placeholder(payload):
                 raise self.error(node, "js.* operations need constant arguments in client code")
             attrs.append((f"data-rw-js-{event}", json.dumps(payload)))
         return attrs
 
     def attr_js(self, name: str, value: Any, frame: TraceFrame | None, node: ast.AST) -> str:
+        """An attribute value as JavaScript; URL attributes go through ``$rt.url``.
+
+        Raises ``ClientCompileError`` for a value that cannot be an attribute.
+        """
         url = is_url_attribute(name)
         if value is True:
             return "true"

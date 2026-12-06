@@ -60,6 +60,8 @@ SHADOWS = {
 
 @dataclass(frozen=True)
 class Theme:
+    """A named set of colors (``light`` and ``dark``) and scales for space, radius, font size, fonts and shadows."""
+
     name: str
     light: Mapping[str, str]
     dark: Mapping[str, str]
@@ -83,9 +85,15 @@ class Theme:
 
     @property
     def color_names(self) -> frozenset[str]:
+        """The names of the theme's color tokens."""
         return frozenset(self.light) | frozenset(self.dark)
 
     def css(self, mode: ThemeMode = "system") -> str:
+        """The theme as CSS custom properties, followed by the base styles.
+
+        With ``mode="system"`` the dark colors also apply when the visitor's system prefers them.
+        """
+
         def colors(values: Mapping[str, str]) -> str:
             return "".join(f"--rw-color-{_dash(k)}:{v};" for k, v in values.items())
 
@@ -130,12 +138,21 @@ BASE_CSS = (
     "button,input,select,textarea{font:inherit;color:inherit}"
     "a{color:var(--rw-color-primary)}"
     ":focus-visible{outline:2px solid var(--rw-color-focus);outline-offset:2px}"
+    # WebKit does not count date and time fields as text fields, so their keyboard focus is not :focus-visible
+    "input:is([type=date],[type=time],[type=datetime-local],[type=month],[type=week]):focus"
+    "{outline:2px solid var(--rw-color-focus);outline-offset:2px}"
     "[hidden]{display:none!important}"
     "rw-island,rw-slot{display:contents}"
     "[aria-invalid=true]{border-color:var(--rw-color-danger)!important}"
     ".rw-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;"
     "clip:rect(0,0,0,0);white-space:nowrap;border:0}"
     "[aria-busy=true]{cursor:progress}"
+    "[data-rw-drag]{cursor:grab}"
+    "[data-rw-dragging]{opacity:.6}"
+    "[data-rw-drop-over]{outline:2px dashed var(--rw-color-primary);outline-offset:2px}"
+    "[data-rw-upload-list] progress{width:8em;vertical-align:middle}"
+    "[data-rw-upload-list] [data-rw-status=error]{color:var(--rw-color-danger-text)}"
+    "[data-rw-upload-list] [data-rw-status=done]::after{content:'\\2713';color:var(--rw-color-primary)}"
     "html[data-rw-busy]::before{content:'';position:fixed;top:0;left:0;right:0;height:3px;z-index:2147483647;"
     "background:var(--rw-color-primary);transform-origin:left;opacity:0;"
     "animation:rw-progress 1.2s ease-in-out .15s infinite}"
@@ -146,6 +163,9 @@ BASE_CSS = (
     "@keyframes rw-shimmer{from{background-position:200% 0}to{background-position:-200% 0}}"
     "[role=tab][aria-selected=true]{border-bottom-color:var(--rw-color-primary)!important;"
     "color:var(--rw-color-primary)!important}"
+    "[role=listbox] [role=option][aria-selected=true]{background:var(--rw-color-primary);"
+    "color:var(--rw-color-on-primary)}"
+    "[role=option][data-current]{font-weight:650}"
     "dialog::backdrop{background:rgba(0,0,0,.5)}"
     "@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:0.01ms!important;"
     "animation-iteration-count:1!important;transition-duration:0.01ms!important;scroll-behavior:auto!important}}"
@@ -369,6 +389,10 @@ PRESETS: dict[str, Theme] = {t.name: t for t in (MODERN, MINIMAL, SOFT, PROFESSI
 
 
 def get_theme(theme: str | Theme) -> Theme:
+    """The ``Theme`` for a preset name; a ``Theme`` is returned as it is.
+
+    Raises ``ValueError`` for an unknown name.
+    """
     if isinstance(theme, Theme):
         return theme
     try:

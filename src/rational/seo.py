@@ -94,17 +94,19 @@ class Seo:
         """Every public page: no sign-in, not ``noindex``, parameter routes through ``paths=``."""
         urls = []
         for route in self.app.routes.values():
-            if (route.auth or "") == "required" or route.page.noindex or route.path == "/404.html":
+            if route.auth is not None or route.page.noindex or route.path == "/404.html":
                 continue
             urls += route.urls()
         return urls
 
     async def sitemap(self) -> Response:
+        """The ``sitemap.xml`` response, listing every public page."""
         entries = "".join(f"<url><loc>{xml_escape(self.absolute(url))}</loc></url>" for url in self.urls())
         xml = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{entries}</urlset>'
         return Response(xml, media_type="application/xml")
 
     async def robots(self) -> Response:
+        """The ``robots.txt`` response: a ``Disallow`` line for each path in ``disallow``, and the sitemap's address."""
         lines = ["User-agent: *", *(f"Disallow: {path}" for path in self.disallow), "Allow: /"]
         lines.append(f"Sitemap: {self.site_url}/sitemap.xml")
         return PlainTextResponse("\n".join(lines) + "\n")

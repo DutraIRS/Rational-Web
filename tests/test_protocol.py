@@ -2,9 +2,11 @@
 
 import asyncio
 import json
+from typing import Annotated, ClassVar
 
 import httpx
 import pytest
+from pydantic import Field
 from starlette.websockets import WebSocketDisconnect
 
 from rational import (
@@ -23,6 +25,7 @@ from rational import (
 )
 from rational.backend import Service, remote
 from rational.context import Context
+from rational.endpoints import websocket_endpoint
 from rational.session import hashed_id
 from rational.testing import TestClient
 
@@ -290,6 +293,68 @@ def test_typed_path_params(app):
     assert page.status_code == 404 and "No such user" in page.text
     response = client.http.get("/users/0", follow_redirects=False)
     assert response.status_code == 303 and response.headers["location"] == "/"
+
+
+def test_path_params_keep_their_annotated_constraints():
+    app = App()
+
+    @app.page("/items/{item_id}")
+    class Item(Page):
+        item_id: Annotated[int, Field(ge=1)]
+
+        def render(self):
+            return Text(f"item {self.item_id}")
+
+    client = TestClient(app)
+    assert "item 5" in client.open("/items/5").text
+    assert client.open("/items/0").status_code == 404
+    assert client.open("/items/-3").status_code == 404
+
+
+def test_path_params_stay_typed_when_another_annotation_exists_only_for_type_checkers():
+    app = App()
+
+    @app.page("/items/{item_id}")
+    class Item(Page):
+        item_id: int
+        price: ClassVar["Decimal | None"] = None  # noqa: F821 - imported under `if TYPE_CHECKING:`, say
+
+        def render(self):
+            return Text(f"{type(self.item_id).__name__} {self.item_id}")
+
+    client = TestClient(app)
+    assert "int 7" in client.open("/items/7").text
+    assert client.open("/items/abc").status_code == 404
+
+    with pytest.raises(TypeError, match="item_id: the type of this path parameter cannot be resolved"):
+
+        @app.page("/other/{item_id}")
+        class Other(Page):
+            item_id: "ItemId"  # noqa: F821
+
+            def render(self):
+                return Text("x")
+
+
+def test_remote_parameters_keep_their_annotated_constraints():
+    class Feed(Service):
+        @remote(method="GET")
+        def recent(self, limit: Annotated[int, Field(ge=1, le=100)] = 20) -> dict:
+            return {"limit": limit}
+
+        @remote
+        def rename(self, name: Annotated[str, Field(min_length=1, max_length=20)]) -> dict:
+            return {"name": name}
+
+    app = App()
+    app.service(Feed)
+    client = TestClient(app)
+    assert client.http.get("/api/feed/recent?limit=50").json() == {"limit": 50}
+    assert client.http.get("/api/feed/recent?limit=100000").status_code == 422
+    assert client.http.get("/api/feed/recent?limit=0").status_code == 422
+    assert client.http.post("/api/feed/rename", json={"name": "Ada"}).json() == {"name": "Ada"}
+    assert client.http.post("/api/feed/rename", json={"name": ""}).status_code == 422
+    assert client.http.post("/api/feed/rename", json={"name": "x" * 21}).status_code == 422
 
 
 def test_auth_required_pages(app):
@@ -718,7 +783,7 @@ def test_streams_of_such_a_page_refuse_a_signed_out_visitor():
 def test_websocket_streams_of_such_a_page_refuse_a_signed_out_visitor():
     app, _runs = signed_in_page_app()
     app.websocket = True
-    app.fastapi.add_api_websocket_route("/_rational/ws", app._ws)
+    app.fastapi.add_api_websocket_route("/_rational/ws", websocket_endpoint(app))
     client = TestClient(app)
     client.http.get("/login")
     page = client.open("/account")
@@ -833,7 +898,7 @@ def _own_cookie_app():
 
 
 def test_remote_calls_with_cookies_but_no_session_need_the_csrf_header():
-    app, client, deleted = _own_cookie_app()
+    _app, client, deleted = _own_cookie_app()
     assert client.http.get("/api/public/ping").status_code == 405  # sanity: the routes are POSTs
 
     forged = client.http.post("/api/account/delete", json={})  # cookies, but no header

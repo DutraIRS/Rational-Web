@@ -25,9 +25,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
-from . import _http
+from . import _http, markers
 from .component import Component
 from .errors import FieldError, InvalidInput, RationalError
+from .limits import client_network
+from .messages import Message, render_text
+from .metrics import refused
 from .rendering.builder import h
 from .rendering.nodes import Node
 from .security import InvalidToken, Signer
@@ -37,7 +40,7 @@ from .styling.style import Style
 if TYPE_CHECKING:
     from .app import App
     from .context import Context
-    from .stores import SessionDriver
+    from .stores import KeyValueStore
 
 T = TypeVar("T")
 
@@ -48,6 +51,8 @@ _RATE = re.compile(r"^\s*(\d+)\s*/\s*(\d*)\s*(second|minute|hour|day)s?\s*$")
 
 
 class TooManyRequests(RationalError):  # noqa: N818 - reads like the HTTP status it answers with
+    """A rate limit was exceeded (HTTP 429); ``retry_after`` is the number of whole seconds to wait."""
+
     status = 429
     code = "rate_limited"
 
@@ -55,21 +60,23 @@ class TooManyRequests(RationalError):  # noqa: N818 - reads like the HTTP status
         self.retry_after = max(1, int(retry_after + 0.999))
         self.headers = {"Retry-After": str(self.retry_after)}
         super().__init__(
-            f"Too many requests; try again in {self.retry_after} s", details={"retry_after": self.retry_after}
+            Message("rw.rate_limit.retry", count=self.retry_after), details={"retry_after": self.retry_after}
         )
 
 
-class NotHuman(InvalidInput):  # noqa: N818
+class NotHuman(InvalidInput):
     """A form submit failed the bot checks. The message gives bots nothing to learn from."""
 
     code = "not_human"
 
-    def __init__(self, message: str = "Something went wrong; please try again") -> None:
-        super().__init__(message)
+    def __init__(self, message: str = "") -> None:
+        super().__init__(message or Message("rw.bot.failed"))
 
 
 @dataclass(frozen=True)
 class Limit:
+    """A rate limit: at most ``count`` calls per ``window`` seconds, counted per ``per``."""
+
     count: int
     window: float
     per: Literal["ip", "user", "session"]
@@ -93,7 +100,7 @@ def limit(rate: str, *, per: Literal["ip", "user", "session"] = "ip") -> Callabl
     spec = parse_rate(rate, per)
 
     def decorator(target: T) -> T:
-        target.__rw_limit__ = spec  # type: ignore[attr-defined]
+        setattr(target, markers.LIMIT, spec)
         return target
 
     return decorator
@@ -102,39 +109,40 @@ def limit(rate: str, *, per: Literal["ip", "user", "session"] = "ip") -> Callabl
 class Limiter:
     """Counts calls per client and time window, in a session driver (memory or Redis)."""
 
-    def __init__(self, driver: SessionDriver | None = None) -> None:
+    def __init__(self, driver: KeyValueStore | None = None) -> None:
         from .stores import MemorySessionDriver
 
-        self.driver: SessionDriver = MemorySessionDriver() if driver is None else driver
+        self.driver: KeyValueStore = MemorySessionDriver() if driver is None else driver
 
     async def check(self, target: Any, context: Context) -> None:
         """Count one call to ``target`` if it has a ``@limit``; raise ``TooManyRequests`` past it."""
-        spec: Limit | None = getattr(target, "__rw_limit__", None)
+        spec: Limit | None = getattr(target, markers.LIMIT, None)
         if spec is not None:
             await self.hit(getattr(target, "__qualname__", type(target).__name__), spec, context)
 
-    async def hit(self, name: str, spec: Limit, context: Context) -> None:
-        """Count one call of ``name`` by this client; raise ``TooManyRequests`` past ``spec``."""
+    async def hit(self, name: str, spec: Limit, context: Context, cost: int = 1) -> None:
+        """Count a call of ``name`` by this client, worth ``cost`` (one call, or a number of bytes);
+        raise ``TooManyRequests`` past ``spec``."""
         now = time.time()
         slot = int(now // spec.window)
         # Hashed: of a size any driver can store, and session ids stay out of the store's keys.
         who = hashlib.sha256(f"{name}:{_client(context, spec.per)}".encode()).hexdigest()
         key = f"rational:limit:{who}:{slot}"
-        if await self._increment(key, int(spec.window) + 1) > spec.count:
+        if await self._increment(key, int(spec.window) + 1, cost) > spec.count:
+            refused(context.app, spec.per)
             raise TooManyRequests((slot + 1) * spec.window - now)
 
-    async def _increment(self, key: str, ttl: int) -> int:
+    async def _increment(self, key: str, ttl: int, cost: int = 1) -> int:
         for _ in range(50):  # compare-and-swap: lose a race with another worker, read and try again
             raw = await self.driver.get(key)
-            count = int(raw or 0) + 1
+            count = int(raw or 0) + cost
             if await self.driver.cas(key, raw, str(count).encode(), ttl):
                 return count
         raise RuntimeError(f"could not update rate limit counter {key!r}")
 
 
 def _ip(context: Context) -> str:
-    connection = context.request if context.request is not None else context.websocket
-    return connection.client.host if connection is not None and connection.client else "unknown"
+    return context.client_address or "unknown"
 
 
 def _client(context: Context, per: str) -> str:
@@ -142,12 +150,12 @@ def _client(context: Context, per: str) -> str:
         return "user:" + str(getattr(context.user, "id", context.user))
     if per == "session" and (session := context.peek_session()) is not None:
         return "session:" + session.id
-    return "ip:" + _ip(context)
+    return "ip:" + (client_network(context.client_address) or "unknown")
 
 
 def human(handler: T) -> T:
     """Require a form submit to pass the bot checks of :class:`HumanCheck` before ``handler`` runs."""
-    handler.__rw_human__ = True  # type: ignore[attr-defined]
+    setattr(handler, markers.HUMAN, True)
     return handler
 
 
@@ -162,18 +170,21 @@ class HumanCheck(Component):
     started = State("")
 
     def mount(self) -> None:
+        """Record, as a signed value, when the form was first shown."""
         if not self.started:  # resuming a page keeps the time its form was first shown
             # Bound to this page view. Not to the session: signed values can be read, and its id stays in the cookie.
-            self.started = _signer(self.context.app).sign([self._require_runtime().id, time.time()])
+            signer = _signer(self.context.require_app("HumanCheck"))
+            self.started = signer.sign([self._require_runtime().id, time.time()])
 
     def render(self) -> Node:
+        """The hidden honeypot field and the time the form was shown, plus the CAPTCHA widget if the app has one."""
         app = self.context.app
         captcha = app.captcha if app is not None else None
         if captcha is not None:
             self._require_runtime().use_script(captcha.script)
         trap = h(
             "div",
-            h("label", "Leave this empty", for_=HONEYPOT),
+            h("label", render_text("rw.bot.honeypot_label"), for_=HONEYPOT),
             h("input", type="text", id=HONEYPOT, name=HONEYPOT, tabindex="-1", autocomplete="off"),
             aria_hidden="true",
             style=_OFF_SCREEN,
@@ -182,32 +193,28 @@ class HumanCheck(Component):
         return h("div", trap, h("input", type="hidden", name=STARTED, value=self.started), widget)
 
 
-def _signer(app: App | None) -> Signer:
-    if app is None:
-        raise RuntimeError("HumanCheck needs an App")
+def _signer(app: App) -> Signer:
     return app.signer("rational.bots.form")
 
 
 async def check_submit(handler: Any, context: Context, form: dict[str, Any], page_id: str) -> None:
     """Remove the check fields from ``form``; for an ``@human`` handler, raise ``NotHuman`` unless they pass."""
-    app = context.app
-    if app is None:
-        raise RuntimeError("@human needs an App")
+    app = context.require_app("@human")
     trap, started = form.pop(HONEYPOT, None), form.pop(STARTED, None)
     token = form.pop(app.captcha.field, None) if app.captcha is not None else None
-    if not getattr(handler, "__rw_human__", False):
+    if not getattr(handler, markers.HUMAN, False):
         return
     if trap:
-        raise NotHuman()
+        raise NotHuman
     if not isinstance(started, str):
         raise NotHuman("@human needs a HumanCheck() inside the form") if app.debug else NotHuman()
     try:
         shown_on, shown_at = _signer(app).unsign(started, max_age=24 * 3600)
         elapsed = time.time() - float(shown_at)
     except (InvalidToken, TypeError, ValueError):
-        raise NotHuman("This form is too old; reload the page and try again") from None
+        raise NotHuman(Message("rw.bot.form_expired")) from None
     if shown_on != page_id or elapsed < app.min_form_seconds:
-        raise NotHuman()
+        raise NotHuman
     if app.captcha is not None:
         await app.captcha.verify(token if isinstance(token, str) else "", _ip(context))
 
@@ -274,18 +281,19 @@ class Captcha:
 
     def widget(self) -> Node:
         # data-rw-ignore: the provider's script fills this in, and a re-render must not wipe it.
+        """The element that the provider's script turns into the CAPTCHA widget."""
         return h("div", class_=self.css_class, data_sitekey=self.site_key, data_rw_ignore=True)
 
     async def verify(self, token: str, ip: str | None = None) -> None:
         """Ask the provider whether ``token`` was earned by a person; raise ``FieldError`` if not."""
         if not token:
-            raise FieldError("captcha", "Please confirm you are not a robot")
+            raise FieldError("captcha", Message("rw.captcha.required"))
         form = {"secret": self.secret, "response": token}
         if ip and ip != "unknown":
             form["remoteip"] = ip
         try:
             answer = await _http.request("POST", self.verify_url, form=form)
         except _http.HTTPError:
-            raise FieldError("captcha", "The check could not be completed; please try again") from None
+            raise FieldError("captcha", Message("rw.captcha.unavailable")) from None
         if not (isinstance(answer, dict) and answer.get("success") is True):
-            raise FieldError("captcha", "Please confirm you are not a robot")
+            raise FieldError("captcha", Message("rw.captcha.required"))

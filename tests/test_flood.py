@@ -1,11 +1,16 @@
-"""A flood of anonymous requests must not push out the visitors who are using the site (review 2026-11-24, #1)."""
+"""A flood of requests must not push out the visitors who are using the site.
+
+Requests without a cookie: review 2026-11-24, #1. Addresses that open session after session: review
+2026-12-05, leak 1.
+"""
 
 import json
+import logging
 
 import pytest
 
 from rational import App, Button, Component, Limits, Page, State, Text
-from rational.limits import NEW_VISITOR_TTL
+from rational.limits import NEW_VISITOR_TTL, client_network
 from rational.session import SessionStore
 from rational.stores import MemorySessionDriver, PersistentSessionStore
 from rational.testing import TestClient
@@ -21,8 +26,8 @@ class Counter(Component):
         return Button(f"Count: {self.count}", on_click=self.increment)
 
 
-def counter_app(**limits):
-    app = App(limits=Limits(**limits))
+def counter_app(session_store=None, **limits):
+    app = App(limits=Limits(**limits), session_store=session_store)
 
     @app.page("/")
     class Home(Page):
@@ -82,6 +87,70 @@ def test_one_session_cannot_fill_the_main_pool():
     assert len(app.pages) <= 1 + 3
 
 
+def flood(app, address, *, sessions, pages):
+    """One address opens ``sessions`` sessions and ``pages`` page views in each, keeping every cookie."""
+    for _ in range(sessions):
+        client = TestClient(app, address=address)
+        for _ in range(pages):
+            assert client.open("/").status_code == 200
+
+
+def test_a_few_addresses_cannot_fill_the_main_pool():
+    """Six addresses filled a pool of 5,000 in eight seconds: a session is cheap, and each holds 16 page views."""
+    app = counter_app(max_pages=60, max_new_pages=60, pages_per_session=4, pages_per_ip=8, new_visitor_pages=None)
+    victim = TestClient(app, address="203.0.113.9").open("/")
+    victim.click("Count: 0")
+
+    for n in range(6):
+        flood(app, f"198.51.100.{n}", sessions=10, pages=4)  # 240 page views, four times the main pool
+
+    victim.click("Count: 1")
+    assert "Count: 2" in victim.text
+    assert len(app.pages) <= 1 + 6 * 8
+
+
+def test_an_address_over_its_quota_loses_the_page_view_it_used_least_recently(caplog):
+    app = counter_app(pages_per_ip=3, new_visitor_pages=None)
+    first, second, third = (TestClient(app, address="198.51.100.7").open("/") for _ in range(3))
+    first.click("Count: 0")  # in use: the second is now the least recently used
+
+    with caplog.at_level(logging.WARNING, logger="rational"):
+        TestClient(app, address="198.51.100.7").open("/")
+
+    assert "FORWARDED_ALLOW_IPS" in caplog.text  # that address may be a proxy nobody told the server about
+    assert second.click("Count: 0", check=False)["error"]["code"] == "expired"
+    first.click("Count: 1")
+    third.click("Count: 0")
+    assert len(app.pages) == 3
+
+
+def test_page_views_that_are_gone_no_longer_count_for_their_address():
+    app = counter_app(pages_per_ip=3, page_ttl=30, new_visitor_pages=None)
+    flood(app, "198.51.100.7", sessions=5, pages=2)
+    kept = TestClient(app, address="198.51.100.8").open("/")
+    assert len(app.pages) == 4 and set(app.pages._by_address) == {"198.51.100.7", "198.51.100.8"}
+
+    app.pages.pop(kept.manifest["page"])
+    assert set(app.pages._by_address) == {"198.51.100.7"}
+    app.pages.clear()
+    assert app.pages._by_address == {}
+
+
+def test_an_ipv6_network_counts_as_one_address():
+    """One customer has 2**64 addresses in a /64: counted one by one, no limit per address would hold."""
+    assert client_network("2001:db8:1:2:aaaa::1") == client_network("2001:db8:1:2::2") == "2001:db8:1:2::/64"
+    assert client_network("2001:db8:1:3::1") == "2001:db8:1:3::/64"
+    assert client_network("::ffff:203.0.113.9") == client_network("203.0.113.9") == "203.0.113.9"
+    assert client_network("testclient") == "testclient" and client_network(None) is None
+
+    app = counter_app(pages_per_ip=2, new_visitor_pages="3/minute")
+    for host in ("1", "2", "3"):
+        assert TestClient(app, address=f"2001:db8:1:2::{host}").open("/").status_code == 200
+    assert len(app.pages) == 2  # the quota of page views...
+    assert TestClient(app, address="2001:db8:1:2::4").open("/").status_code == 429  # ...and the rate
+    assert TestClient(app, address="2001:db8:1:3::1").open("/").status_code == 200  # another network
+
+
 def test_new_visitor_pages_are_limited_per_ip_without_a_cookie():
     app = counter_app(new_visitor_pages="3/minute")
     returning = TestClient(app)
@@ -97,11 +166,32 @@ def test_new_visitor_pages_are_limited_per_ip_without_a_cookie():
     assert anonymous_get(app, "/about").status_code == 200  # nor are pages that need no session
 
 
+@pytest.mark.parametrize("persistent", [False, True], ids=["memory", "persistent"])
+def test_refused_first_time_visitors_get_no_session_either(persistent):
+    """Or a flood of refused requests would push out the sessions of first-time visitors who use the site."""
+    driver = MemorySessionDriver()
+    store = PersistentSessionStore(driver) if persistent else SessionStore(max_new=3)
+    app = counter_app(session_store=store, new_visitor_pages="2/minute")
+    user = TestClient(app).open("/")  # has not clicked yet: its session waits in the pool for new ones
+    assert anonymous_get(app).status_code == 200
+    for _ in range(10):
+        assert anonymous_get(app).status_code == 429
+
+    assert len(store._new) == 2
+    if persistent:
+        assert len(driver._items) == 2  # no record written for them either
+    user.click("Count: 0")
+    assert "Count: 1" in user.text
+
+
 def test_limits_are_validated():
     with pytest.raises(ValueError):
         Limits(new_visitor_pages="lots")
     with pytest.raises(ValueError):
         Limits(pages_per_session=0)
+    with pytest.raises(ValueError):
+        Limits(pages_per_ip=0)
+    assert Limits(pages_per_ip=None).pages_per_ip is None  # no quota per address
 
 
 def test_the_event_rate_limit_is_per_session_not_per_page_view():

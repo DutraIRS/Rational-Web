@@ -71,7 +71,7 @@ def button_style(
     )
 
 
-def Text(  # noqa: N802 - primitives are capitalized like components
+def Text(
     *content: Any,
     tag: Literal["p", "span", "div", "small", "strong", "em", "label"] = "p",
     size: str | None = None,
@@ -93,30 +93,35 @@ def Text(  # noqa: N802 - primitives are capitalized like components
     return h(tag, *content, key=key, style=merge(TEXT, own, style), **attrs)
 
 
-def Heading(  # noqa: N802
+def Heading(
     *content: Any,
     level: Literal[1, 2, 3, 4, 5, 6] = 2,
     style: Style | None = None,
     key: str | int | None = None,
     **attrs: Any,
 ) -> Node:
+    """A heading element: ``level`` 1 to 6, 2 by default.
+
+    Raises ``ValueError`` for any other level.
+    """
     if level not in HEADING_STYLES:
         raise ValueError("heading level must be 1-6")
     return h(f"h{level}", *content, key=key, style=merge(HEADING_STYLES[level], style), **attrs)
 
 
-def Button(  # noqa: N802
+def Button(
     *content: Any,
     on_click: EventValue = None,
     variant: ButtonVariant = "primary",
     size: Size = "md",
-    type: Literal["button", "submit", "reset"] = "button",  # noqa: A002
+    type: Literal["button", "submit", "reset"] = "button",
     disabled: bool = False,
     full_width: bool = False,
     style: Style | None = None,
     key: str | int | None = None,
     **attrs: Any,
 ) -> Node:
+    """A button. ``on_click`` handles the click; ``variant`` and ``size`` set how it looks."""
     return h(
         "button",
         *content,
@@ -129,7 +134,7 @@ def Button(  # noqa: N802
     )
 
 
-def Link(  # noqa: N802
+def Link(
     *content: Any,
     href: str,
     external: bool = False,
@@ -137,13 +142,14 @@ def Link(  # noqa: N802
     key: str | int | None = None,
     **attrs: Any,
 ) -> Node:
+    """A link to ``href``. ``external=True`` opens it in a new tab and sets ``rel="noopener noreferrer"``."""
     if external:
         attrs.setdefault("target", "_blank")
         attrs.setdefault("rel", "noopener noreferrer")
     return h("a", *content, href=href, key=key, style=merge(LINK, style), **attrs)
 
 
-def ButtonLink(  # noqa: N802
+def ButtonLink(
     *content: Any,
     href: str,
     variant: ButtonVariant = "primary",
@@ -156,7 +162,7 @@ def ButtonLink(  # noqa: N802
     return h("a", *content, href=href, key=key, style=button_style(variant, size, style=style), **attrs)
 
 
-def Image(  # noqa: N802
+def Image(
     src: str,
     *,
     alt: str,
@@ -212,7 +218,7 @@ BADGE_TONES: dict[str, Style] = {
 Tone = Literal["neutral", "primary", "success", "warning", "danger"]
 
 
-def Badge(  # noqa: N802
+def Badge(
     *content: Any,
     tone: Tone = "neutral",
     style: Style | None = None,
@@ -225,7 +231,7 @@ def Badge(  # noqa: N802
     return h("span", *content, key=key, style=merge(BADGE, BADGE_TONES[tone], style), **attrs)
 
 
-def Avatar(  # noqa: N802
+def Avatar(
     name: str,
     *,
     size: int = 40,

@@ -7,7 +7,7 @@ Fast public pages, comments, an editor with live preview, an RSS feed and a JSON
 
    blog/
    ├── app.py            # composition root
-   ├── settings.py       # DATABASE_URL, BLOG_NAME
+   ├── settings.py       # DATABASE_URL, BLOG_PASSWORD (required with --prod), BLOG_TITLE
    ├── models/           # database.py, account.py, post.py, comment.py
    ├── services/         # blog.py (BlogService), seed.py
    └── views/

@@ -29,7 +29,8 @@ What happened
    that build HTML elements with good default styles.
 
 ``app.run()``
-   Reads the command line: ``--dev`` for development, ``--prod`` for production.
+   Reads the command line: ``--dev`` for development, ``--prod`` for production. The other flags are
+   on :doc:`../cli`.
 
 Look at the page source in your browser. It is plain HTML and CSS. Because this page has no
 event handlers, Rational doesn't send any JavaScript at all.

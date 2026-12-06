@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import copy
 import inspect
+import json
 import math
+import weakref
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar, overload
 
@@ -45,6 +47,11 @@ class State(Generic[T]):
     ``query="q"`` keeps the value in the page's URL (``?q=...``): it starts from the query string
     (converted to the default's type) and changes replace it, so a search can be shared, bookmarked
     and reloaded. The default value leaves the parameter out.
+
+    ``snapshot=False`` keeps the value out of page snapshots (``App(page_snapshots=...)``), which hold
+    state as plain JSON in a store: use it for what should not be written down, such as a card number.
+    The value then starts again from its default when the page is rebuilt from its snapshot (another
+    worker took over, or the server restarted).
     """
 
     name: str
@@ -57,6 +64,7 @@ class State(Generic[T]):
         factory: Callable[[], T] | None = None,
         scope: Scope = "component",
         query: str | None = None,
+        snapshot: bool = True,
     ) -> None:
         if default is not MISSING and factory is not None:
             raise TypeError("pass either a default or a factory, not both")
@@ -66,10 +74,13 @@ class State(Generic[T]):
             raise ValueError(f"unknown state scope {scope!r}")
         if query is not None and (scope == "session" or not isinstance(default, (str, int, float, bool))):
             raise TypeError("query= keeps a str, int, float or bool default of one page in the URL")
+        if not snapshot and scope == "session":
+            raise TypeError("snapshot=False is for the state of one page; session state is kept by the session store")
         self.default = default
         self.factory = factory
         self.scope = scope
         self.query = query
+        self.snapshot = snapshot
 
     def __set_name__(self, owner: type, name: str) -> None:
         self.owner = owner
@@ -100,6 +111,7 @@ class State(Generic[T]):
                 instance._rw_runtime.add_action({"op": "query", "name": self.query, "value": text})
 
     def notify(self, instance: Component, cell: Cell | None = None, old: Any = MISSING) -> None:
+        """Tell the page that this state of ``instance`` changed from ``old``. A session state bumps the session."""
         if cell is None:
             cell = self._locate(instance)[2]
         if self.scope == "session":
@@ -148,6 +160,7 @@ class StateMismatch(Exception):  # noqa: N818 - a condition, not a failure of th
 
 
 def class_name(cls: type) -> str:
+    """The name that identifies a class: its module and qualified name."""
     return f"{cls.__module__}.{cls.__qualname__}"
 
 
@@ -177,6 +190,26 @@ def check_page_state(component: Any, saved: dict[str, Any]) -> None:
         key = state._locate(component)[1]
         if key in saved:
             _check_fits(state, cls, saved[key])
+
+
+_unsaved: weakref.WeakKeyDictionary[type, tuple[frozenset[str], frozenset[str]]] = weakref.WeakKeyDictionary()
+
+
+def unsaved(cls: type) -> tuple[frozenset[str], frozenset[str]]:
+    """What page snapshots leave out for a component class (``State(snapshot=False)``).
+
+    The names of its own state, and the keys of its page-scoped state in ``PageRuntime.page_state``.
+    """
+    found = _unsaved.get(cls)
+    if found is None:
+        names = frozenset(name for name, state in _states(cls, "component").items() if not state.snapshot)
+        keys = frozenset(
+            f"{state.owner.__module__}.{state.owner.__qualname__}.{state.name}"
+            for state in _states(cls, "page").values()
+            if not state.snapshot
+        )
+        found = _unsaved[cls] = (names, keys)
+    return found
 
 
 def _states(cls: type, scope: Scope) -> dict[str, State[Any]]:
@@ -210,11 +243,19 @@ def _query_text(value: Any) -> str:
     return ("true" if value else "false") if isinstance(value, bool) else str(value)
 
 
+def json_plain(value: Any) -> bool:
+    """True if ``value`` survives a JSON round trip unchanged (what snapshots and client props can hold)."""
+    try:
+        return bool(json.loads(json.dumps(value)) == value)
+    except (TypeError, ValueError):
+        return False
+
+
 def values_equal(a: Any, b: Any) -> bool:
     """``a == b``, treating a comparison that fails or is ambiguous (arrays) as 'different'."""
     try:
         return bool(a == b)
-    except Exception:
+    except Exception:  # noqa: BLE001 - a comparison that fails counts as different
         return False
 
 
@@ -322,13 +363,15 @@ class Binding:
 
     @property
     def value(self) -> Any:
+        """The current value of the bound attribute."""
         return getattr(self.component, self.name)
 
     def set(self, value: Any) -> None:
+        """Store ``value``, converted to the type of the current value. Input that cannot be converted is ignored."""
         try:
             setattr(self.component, self.name, convert_like(value, self.value))
         except (TypeError, ValueError):
-            return None
+            return
 
 
 def convert_like(value: Any, current: Any) -> Any:

@@ -20,7 +20,7 @@ from views.styles import GRID, PAGE
 router = Router()
 
 
-def EmbedCard(title: str, hint: str, *content):  # noqa: N802 - a function component
+def EmbedCard(title: str, hint: str, *content):
     """A titled card that explains one way to embed something, with the code under it."""
     return Card(
         Heading(title, level=3),

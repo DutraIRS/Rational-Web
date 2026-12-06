@@ -305,3 +305,96 @@ def test_a_path_parameter_cannot_use_a_name_that_means_something_else_on_a_page(
 
             def render(self):
                 return Text("no")
+
+
+def test_a_page_seen_with_a_cookie_or_a_sign_in_is_kept_out_of_shared_caches():
+    from rational import role
+
+    app = App(secret_key="k" * 40)
+
+    @app.page("/hello")
+    class Hello(Page):  # no handlers: nothing on it says it is personal, but it greets whoever asks
+        etag = "v1"
+
+        def render(self):
+            return Text(f"hello {self.request.cookies.get('name', 'stranger')}")
+
+    @app.page("/news")
+    class News(Page):
+        cache_control = "public, max-age=60"
+
+        def render(self):
+            return Text("news")
+
+    @app.page("/admin", auth=role("admin"))
+    class Admin(Page):
+        cache_control = "public, max-age=60"
+
+        def render(self):
+            return Text("admin")
+
+    client = TestClient(app)
+    anonymous = client.http.get("/hello")
+    assert anonymous.headers["cache-control"] == "no-cache" and anonymous.headers["etag"] == '"v1"'
+    # A shared cache that stored Ada's page would answer Bob's If-None-Match with it: it was "no-cache".
+    ada = client.http.get("/hello", headers={"Cookie": "name=ada"})
+    assert ada.headers["cache-control"] == "private, no-cache" and ada.headers["etag"] == '"v1"'
+    signed = client.http.get("/hello", headers={"Authorization": "Bearer t"})
+    assert signed.headers["cache-control"] == "private, no-cache"
+    declared = client.http.get("/news", headers={"Cookie": "name=ada"})
+    assert declared.headers["cache-control"] == "public, max-age=60"  # what the page says it is stands
+    app.authenticate(lambda ctx: {"id": "ada"})
+    app.roles(lambda user: {"admin"})
+    admin = client.http.get("/admin")
+    assert admin.status_code == 200 and admin.headers["cache-control"] == "private, no-cache"  # but not here
+
+
+def test_a_remote_answer_is_not_stored_by_default():
+    from rational.backend import Service, remote
+
+    app = App(secret_key="k" * 40)
+
+    @app.service
+    class Me(Service):
+        @remote(method="GET")
+        def profile(self) -> dict:
+            return {"name": "whoever asked"}
+
+    answer = TestClient(app).http.get("/api/me/profile", headers={"Cookie": "rw_sid=x"})
+    assert answer.headers.get("cache-control") == "no-store"  # it had none: a shared cache could keep it
+
+
+def test_remote_answers_say_how_they_may_be_cached():
+    from rational.backend import Service, remote
+
+    app = App(secret_key="k" * 40)
+
+    @app.service
+    class Feed(Service):
+        @remote(method="GET")
+        def latest(self) -> list:
+            return [1, 2]
+
+        @remote(method="GET", cache_control="public, max-age=60")
+        def popular(self) -> list:
+            return [3]
+
+        @remote(method="GET", auth="required", cache_control="public, max-age=60")
+        def mine(self) -> list:
+            return [4]
+
+    app.authenticate(lambda ctx: {"id": "ada"})
+
+    client = TestClient(app)
+    assert client.http.get("/api/feed/latest").headers["cache-control"] == "no-store"  # it had none at all
+    assert client.http.get("/api/feed/popular").headers["cache-control"] == "public, max-age=60"
+    with_cookie = client.http.get("/api/feed/popular", headers={"Cookie": "rw_sid=x"})
+    assert with_cookie.headers["cache-control"] == "public, max-age=60"  # declared: it stands
+    assert client.http.get("/api/feed/mine").headers["cache-control"] == "private, no-store"  # but not with auth
+
+
+def test_only_a_get_can_be_cached():
+    from rational.backend import remote
+
+    with pytest.raises(ValueError, match="GET"):
+        remote(method="POST", cache_control="public, max-age=60")

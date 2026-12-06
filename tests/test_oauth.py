@@ -106,7 +106,7 @@ def test_signing_in_with_an_openid_provider(fake):
 
 
 def test_forged_cancelled_and_refused_sign_ins(fake):
-    app, oauth, _ = oauth_app(google(client_id="cid", client_secret="s"), on_login=lambda ctx, person: None)
+    app, _oauth, _ = oauth_app(google(client_id="cid", client_secret="s"), on_login=lambda ctx, person: None)
     client = TestClient(app)
     assert callback(client, "google", code="c", state="x").status_code == 400  # no sign-in started here
 
@@ -265,7 +265,7 @@ def test_apple_without_cryptography_reports_a_helpful_error(monkeypatch):
 
     from rational.oauth import apple
 
-    key, pem = _make_apple_key()
+    _key, pem = _make_apple_key()
     provider = apple(client_id="c", team_id="t", key_id="k", private_key=pem)
     real_import = builtins.__import__
 
@@ -387,3 +387,34 @@ def test_a_discovery_document_must_name_the_configured_issuer(monkeypatch):
     oauth.add(oidc("idp", "https://idp.example", client_id="c", client_secret="s"))
     reply = TestClient(app).http.get("/auth/idp/login", follow_redirects=False)
     assert reply.status_code == 502 and "evil.example" not in reply.headers.get("location", "")
+
+
+def test_a_provider_decides_how_to_learn_who_signed_in(fake):
+    from rational.oauth import OAuthUser, Provider
+
+    class TokenOnly(Provider):
+        """Names the person in the token answer itself, like Apple's ID token: no userinfo call."""
+
+        async def identify(self, tokens, *, nonce, form_user=None):
+            assert nonce  # the sign-in's own nonce, for checking an ID token
+            return OAuthUser(self.name, "t-7", "t@x.example", True, None, None, raw=tokens)
+
+    provider = TokenOnly(
+        "tokenonly",
+        "cid",
+        "secret",
+        ("openid",),
+        authorize_url="https://idp.example/authorize",
+        token_url="https://idp.example/token",
+    )
+    app, oauth, signed_in = oauth_app(provider)
+    client = TestClient(app)
+    _, params = start(client, oauth.login_url("tokenonly"))
+    assert callback(client, "tokenonly", code="c", state=params["state"]).status_code == 303
+    assert signed_in[0].id == "t-7"
+
+
+async def test_apple_names_the_person_only_through_the_id_token():
+    provider = apple(client_id="cid", team_id="T", key_id="K", private_key="unused")
+    with pytest.raises(NotImplementedError, match="ID token"):
+        await provider.user("access-token")

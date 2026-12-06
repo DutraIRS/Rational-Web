@@ -6,7 +6,6 @@ import logging
 import re
 import secrets
 import time
-import typing
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
@@ -16,25 +15,43 @@ from fastapi import Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import TypeAdapter, ValidationError
 
-from . import dev
+from . import access, dev
 from .component import Page
 from .context import Context
+from .devstate import carry_over
 from .document import render_document
-from .errors import RationalError, Redirect
-from .http import base_path, request_target
-from .limits import NEW_VISITOR_TTL
-from .protocol import EVENT_PATH, PROTOCOL_VERSION, STREAM_PATH, WS_PATH
+from .errors import Forbidden, RationalError, Redirect
+from .http import base_path, cache_control, from_a_visitor, request_target
+from .messages import Message, browser_strings
 from .rendering.html import escape_attr, escape_text, to_html
 from .rendering.nodes import with_base
+from .resume import UNUSED_TTL
 from .runtime import PageRuntime
+from .state import StateMismatch
 from .styling.compiler import StyleSheet
+from .typehints import annotations_of
+from .wire import EVENT_PATH, PROTOCOL_VERSION, STREAM_PATH, UPLOAD_PATH, WS_PATH
+
+log = logging.getLogger("rational")
 
 if TYPE_CHECKING:
+    from .access import Auth
     from .app import App
 
 PATH_PARAM = re.compile(r"{(\w+)(?::(\w+))?}")
 
 PathValues = Iterable[Mapping[str, Any]]
+
+
+def _path_types(page: type[Page], params: list[str]) -> dict[str, Any]:
+    """The annotated type of each path parameter, ``Annotated`` constraints included (``str`` if it has none).
+
+    A path parameter is never left unvalidated: one whose type cannot be resolved is an error, even when
+    other annotations of the page exist only for type checkers.
+    """
+    props = [name for name in params if name in page._rw_props]  # not {lang}, which may set the language instead
+    types = annotations_of(page, props, owner=page.__name__, kind="path parameter", default=str)
+    return {name: types.get(name, str) for name in params}
 
 
 @dataclass
@@ -45,7 +62,7 @@ class PageRoute:
     path: str
     page: type[Page]
     title: str | None = None
-    auth: str | None = None
+    auth: Auth | None = None
     paths: PathValues | Callable[[], PathValues] | None = None  # parameter values to export
     adapters: dict[str, TypeAdapter[Any]] = field(init=False)
 
@@ -58,12 +75,9 @@ class PageRoute:
         missing = [p for p in params if p not in self.page._rw_props and p != "lang"]
         if missing:
             raise TypeError(f"{self.page.__name__} must declare path parameter(s) {missing} as annotated props")
-        try:
-            hints = typing.get_type_hints(self.page)
-        except Exception:
-            hints = {}
-        self.adapters = {p: TypeAdapter(hints.get(p, str)) for p in params}
-        self.auth = self.auth or self.page.auth
+        self.adapters = {p: TypeAdapter(annotation) for p, annotation in _path_types(self.page, params).items()}
+        self.auth = self.page.auth if self.auth is None else self.auth
+        access.needs(self.auth)  # a mistake such as auth="admin" fails when the page is declared
         if self.paths is not None and not callable(self.paths):
             self.paths = list(self.paths)  # a generator could be read only once
 
@@ -99,33 +113,60 @@ class PageRoute:
         return page
 
     async def __call__(self, request: Request) -> Response:
+        """Serve the page for this request, holding the session's lock while it is built."""
         app = self.app
         ctx = await app.context_for(request)
-        async with app.session_lock(ctx):
-            return await self._serve(request, ctx)
+        try:
+            async with app.session_lock(ctx):
+                return await self._serve(request, ctx)
+        finally:
+            ctx.release_request()  # a page view keeps this context: not the server's connection with it
 
     async def _serve(self, request: Request, ctx: Context) -> Response:
         app = self.app
         try:
             page = self.build(request.path_params)
         except ValidationError:
-            return await self._finish(request, ctx, error_page(app, request, 404, "Page not found"))
+            return await self._finish(request, ctx, error_page(app, request, 404, Message("rw.page.not_found")))
         refusal = await self._refusal(request, ctx)
         if refusal is not None:
             return await self._finish(request, ctx, refusal)
-        runtime = PageRuntime(page, ctx, StyleSheet(app.compiler))
-        runtime.base = base_path(request)
-        runtime.origin = (self.path, {k: str(v) for k, v in request.path_params.items()})
-        runtime.requires_user = self.auth == "required"
+        runtime = self._runtime(page, request, ctx)
         try:
             try:
-                root = await self._render(runtime, request)
-            except Exception as e:
+                runtime, root = await self._render_first(runtime, request)
+            except Exception as e:  # noqa: BLE001 - an error page, and the error hooks hear of it
                 return await self._finish(request, ctx, self._render_failure(request, e))
             return await self._respond(runtime, root, request, ctx)
         finally:
             if not runtime.served:
                 runtime.dispose()  # nothing can reach this page again: a static one, or a failed render
+
+    def _runtime(self, page: Page, request: Request, ctx: Context) -> PageRuntime:
+        runtime = PageRuntime(page, ctx, StyleSheet(self.app.compiler))
+        runtime.base = base_path(request)
+        runtime.origin = (self.path, {k: str(v) for k, v in request.path_params.items()})
+        runtime.auth = self.auth
+        return runtime
+
+    async def _render_first(self, runtime: PageRuntime, request: Request) -> tuple[PageRuntime, Any]:
+        """Render a new page view. After a hot reload in ``--dev``, with the state of the page view it replaces
+        (see :mod:`rational.devstate`); with fresh state if the new code no longer fits it."""
+        if not await carry_over(self.app, runtime, request):
+            return runtime, await self._render(runtime, request)
+        try:
+            root = await self._render(runtime, request)
+        except StateMismatch as e:
+            log.info("the page's state does not fit the changed code, so it starts afresh: %s", e)
+            runtime.dispose()
+            fresh = self._runtime(self.build(request.path_params), request, runtime.context)
+            try:
+                return fresh, await self._render(fresh, request)
+            except BaseException:
+                fresh.dispose()
+                raise
+        runtime.restore, runtime.resuming = {}, False
+        return runtime, root
 
     async def _finish(self, request: Request, ctx: Context, response: Response) -> Response:
         await self.app.finish(request, response, ctx)
@@ -138,12 +179,15 @@ class PageRoute:
             await app.limiter.check(self.page, ctx)
         except RationalError as e:
             return error_page(app, request, e.status, e.message, e.headers)
-        if self.auth != "required" or ctx.user is not None:
+        error = await access.refusal(ctx, self.auth)
+        if error is None:
             return None
+        if isinstance(error, Forbidden):  # signed in, but not for this page: nothing says what is here
+            return error_page(app, request, error.status, error.message)
         if app.login_path:
             target = urlencode({"next": request_target(request)}, safe="/")
             return RedirectResponse(f"{base_path(request)}{app.login_path}?{target}", status_code=303)
-        return error_page(app, request, 401, "Please sign in to view this page")
+        return error_page(app, request, 401, Message("rw.page.sign_in_required"))
 
     def _render_failure(self, request: Request, exc: Exception) -> Response:
         """The answer to an exception raised while rendering; re-raises one the app does not expect."""
@@ -188,6 +232,8 @@ class PageRoute:
             "api": base + app.api_prefix,
             "debug": app.debug,
         }
+        if translated := browser_strings(ctx):
+            shared["msg"] = translated  # the runtime's own notices, in the visitor's language
         if runtime.page_scripts:
             shared["full"] = True  # scripts that set up what they find as they load: never swap this page in
         if runtime.interactive:
@@ -200,6 +246,8 @@ class PageRoute:
                 "endpoint": base + EVENT_PATH,
                 "stream": base + STREAM_PATH if runtime.wants_stream else None,
                 "ws": base + WS_PATH if app.websocket else None,
+                "upload": base + UPLOAD_PATH if app.storage is not None else None,
+                "upload_max": app.limits.max_upload_bytes,
             }
         if app.client_nav or runtime.islands:
             # No server events here, but the runtime still handles links and client components.
@@ -220,14 +268,20 @@ class PageRoute:
                 try:
                     await app.limiter.hit("rational.new_visitor_pages", spec, ctx)
                 except RationalError as e:  # no cookie either: the next try counts as a new visitor again
+                    ctx.discard_session()  # nor a session, which would push out those of real first-time visitors
                     return error_page(app, request, e.status, e.message, e.headers)
             app.pages.put(runtime, new=new)
             runtime.served = True
             if app.resume is not None:
-                await app.resume.save(runtime, ttl=NEW_VISITOR_TTL if new else None)
+                await app.resume.save(runtime, ttl=UNUSED_TTL)  # until its first event or stream
         personal = manifest is not None and bool(manifest.get("page") or manifest.get("csrf"))  # this visitor's
         status = page.status or 200
-        headers = {"Cache-Control": "no-store" if personal else page.cache_control or "no-cache"}
+        # What the page declares stands, except on a page that needs a sign-in; by default, an answer to someone
+        # who sent a cookie or a token is theirs.
+        visitor = runtime.auth is not None or (page.cache_control is None and from_a_visitor(request))
+        headers = {
+            "Cache-Control": "no-store" if personal else cache_control(page.cache_control, "no-cache", visitor=visitor)
+        }
 
         async def send(response: Response) -> Response:
             await app.finish(request, response, ctx)
@@ -279,17 +333,22 @@ def _icon(favicon: str | Literal[False] | None, base: str) -> str | Literal[Fals
 def error_page(
     app: App, request: Request, status: int, message: str, headers: Mapping[str, str] | None = None
 ) -> HTMLResponse:
+    """A small HTML page that answers with ``status`` and ``message``, in the visitor's language."""
+    ctx = Context(app, request)  # only for the visitor's language
+    message = str(ctx.localize(message))
+    home = escape_text(ctx.localize(Message("rw.page.home_link")))
     body = (
         '<main style="max-width:560px;margin:15vh auto;padding:0 16px">'
         f'<p style="color:var(--rw-color-muted);margin:0 0 8px">{status}</p>'
         f'<h1 style="margin:0 0 16px">{escape_text(message)}</h1>'
-        f'<a href="{escape_attr(base_path(request) + "/")}">Go to the home page</a></main>'
+        f'<a href="{escape_attr(base_path(request) + "/")}">{home}</a>'
+        "</main>"
     )
     nonce = secrets.token_urlsafe(16) if app.csp else None
     html = render_document(
         body=body,
         title=f"{status} · {app.title}",
-        lang=app.lang,
+        lang=ctx.locale,
         theme_href=base_path(request) + app.theme_href if app.theme_href else None,
         page_css="",
         data_theme=app.data_theme(request),

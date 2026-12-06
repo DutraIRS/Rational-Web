@@ -21,7 +21,17 @@ if TYPE_CHECKING:
 
 AttrValue: TypeAlias = str | int | float | bool | None
 
-EVENT_NAMES = frozenset({"click", "input", "change", "submit", "keydown", "enter", "blur"})
+EVENT_NAMES = frozenset(
+    {"click", "input", "change", "submit", "keydown", "enter", "blur", "upload"}
+    | {"keyup", "focus", "hover", "scroll"}
+    | {"pointerdown", "pointerup", "pointermove", "pointercancel", "pointerenter", "pointerleave"}
+    | {"touchstart", "touchmove", "touchend", "touchcancel"}
+    | {"dragstart", "dragover", "drop", "dragend"}
+    | {"passkey"}  # rational.passkeys: the browser's answer to a passkey button
+    | {"subscribe"}  # rational.notifications: the browser's push subscription
+)
+# The ones a browser fires dozens of times a second: it sends them at most every so often (``@throttle``).
+HIGH_FREQUENCY_EVENTS = frozenset({"pointermove", "scroll", "touchmove", "dragover"})
 
 _TAG_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9-]*$")
 _ATTR_RE = re.compile(r"^[a-zA-Z_:][-a-zA-Z0-9_:.]*$")
@@ -38,6 +48,8 @@ class UnsafeMarkupError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class TextNode:
+    """A piece of text in a tree. It is escaped when rendered."""
+
     text: str
 
 
@@ -50,6 +62,8 @@ class RawHTML:
 
 @dataclass(frozen=True, slots=True)
 class Node:
+    """An HTML element in a tree: tag, attributes, children and key, plus the style and events the renderer resolves."""
+
     tag: str
     attrs: tuple[tuple[str, AttrValue], ...] = ()
     children: tuple[Any, ...] = ()
@@ -64,6 +78,7 @@ class Node:
             validate_attr(name, value)
 
     def attr(self, name: str) -> AttrValue:
+        """The value of the attribute ``name``, or ``None`` if it is not set."""
         for n, v in self.attrs:
             if n == name:
                 return v
@@ -77,6 +92,7 @@ def unsafe_html(html: str) -> RawHTML:
 
 @functools.lru_cache(maxsize=512)
 def validate_tag(tag: str) -> None:
+    """Raises ``UnsafeMarkupError`` for a tag name that is invalid or forbidden (``script`` and ``style``)."""
     # Cached: an app uses a small set of tag names, and only valid ones get cached (errors raise).
     if not _TAG_RE.match(tag):
         raise UnsafeMarkupError(f"invalid tag name {tag!r}")
@@ -114,12 +130,16 @@ def with_base(url: str, base: str) -> str:
     Other URLs (absolute, ``//host``, relative, ``#top``) and ones that already start with ``base`` stay as
     they are. ``base`` may also be a relative way back to the site root (``".."``) for exported pages.
     """
-    if not base or not url.startswith("/") or url.startswith("//") or url == base or url.startswith(base + "/"):
+    if not base or not url.startswith("/") or url.startswith(("//", base + "/")) or url == base:
         return url
     return base + url
 
 
 def check_url(value: str) -> None:
+    """Raises ``UnsafeMarkupError`` for a URL with an unsafe scheme such as ``javascript:``.
+
+    ``data:`` URLs of images other than SVG are allowed.
+    """
     normalized = _CONTROL_RE.sub("", value).lower()
     if normalized.startswith("data:image/") and not normalized.startswith("data:image/svg"):
         return

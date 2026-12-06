@@ -28,6 +28,8 @@ from collections.abc import Awaitable, Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
+from .concurrency import maybe_await
+
 if TYPE_CHECKING:
     from .context import Context
 
@@ -63,11 +65,17 @@ def _secret(secret: str | bytes, what: str) -> bytes:
     return key
 
 
-def _b64(data: bytes) -> str:
+def b64url_encode(data: bytes) -> str:
+    """``data`` as base64url text without padding (RFC 4648, section 5), as JSON Web Tokens use it."""
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
-def _unb64(text: str) -> bytes:
+def b64url_decode(text: str) -> bytes:
+    """The bytes that base64url ``text`` (padded or not) stands for.
+
+    Raises:
+        InvalidToken: ``text`` is not base64url (``InvalidToken`` is a ``ValueError``).
+    """
     try:
         return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
     except (ValueError, TypeError) as e:
@@ -144,11 +152,11 @@ class Signer:
         ]
 
     def _macs(self, payload: bytes) -> list[str]:
-        return [_b64(hmac.new(key, payload, hashlib.sha256).digest()) for key in self._keys]
+        return [b64url_encode(hmac.new(key, payload, hashlib.sha256).digest()) for key in self._keys]
 
     def sign(self, value: Any) -> str:
         """A URL-safe string carrying ``value`` (any JSON data) and when it was signed."""
-        payload = _b64(json.dumps([int(time.time()), value], separators=(",", ":")).encode())
+        payload = b64url_encode(json.dumps([int(time.time()), value], separators=(",", ":")).encode())
         return f"{payload}.{self._macs(payload.encode())[0]}"
 
     def unsign(self, token: str, *, max_age: float | None = None) -> Any:
@@ -157,7 +165,7 @@ class Signer:
         if not payload or not any(same_text(mac, candidate) for candidate in self._macs(_encoded(payload))):
             raise InvalidToken("bad signature")
         try:
-            signed_at, value = json.loads(_unb64(payload))
+            signed_at, value = json.loads(b64url_decode(payload))
         except (ValueError, TypeError) as e:
             raise InvalidToken("malformed") from e
         if max_age is not None and time.time() - signed_at > max_age:
@@ -195,13 +203,13 @@ class Box:
         """Encrypt any JSON data into a URL-safe string."""
         nonce = secrets.token_bytes(12)
         data = self._aeads[0].encrypt(nonce, json.dumps(value, separators=(",", ":")).encode(), None)
-        return _b64(nonce + data)
+        return b64url_encode(nonce + data)
 
     def open(self, token: str) -> Any:
         """The value sealed in ``token``; ``InvalidToken`` if it was altered or sealed with another key."""
         from cryptography.exceptions import InvalidTag
 
-        raw = _unb64(token)
+        raw = b64url_decode(token)
         if len(raw) < 13:
             raise InvalidToken("malformed")
         for aead in self._aeads:
@@ -243,15 +251,16 @@ class Tokens:
         self.leeway = leeway
 
     def issue(self, subject: str, *, ttl: float | None = None, **claims: Any) -> str:
+        """A signed token for ``subject`` with ``claims``, valid for ``ttl`` seconds (default: ``self.ttl``)."""
         now = int(time.time())
         lifetime = self.ttl if ttl is None else ttl
         body: dict[str, Any] = {**claims, "sub": subject, "iat": now, "exp": now + int(lifetime)}
         if self.issuer is not None:
             body["iss"] = self.issuer
-        header = _b64(b'{"alg":"HS256","typ":"JWT"}')
-        payload = _b64(json.dumps(body, separators=(",", ":")).encode())
+        header = b64url_encode(b'{"alg":"HS256","typ":"JWT"}')
+        payload = b64url_encode(json.dumps(body, separators=(",", ":")).encode())
         signing_input = f"{header}.{payload}".encode()
-        return f"{header}.{payload}.{_b64(hmac.new(self._key, signing_input, hashlib.sha256).digest())}"
+        return f"{header}.{payload}.{b64url_encode(hmac.new(self._key, signing_input, hashlib.sha256).digest())}"
 
     def verify(self, token: str) -> dict[str, Any]:
         """The token's claims; ``InvalidToken`` if it is forged, malformed, expired or from another issuer."""
@@ -260,11 +269,11 @@ class Tokens:
         except ValueError as e:
             raise InvalidToken("malformed") from e
         signed = _encoded(f"{header_b64}.{payload_b64}")
-        expected = [_b64(hmac.new(key, signed, hashlib.sha256).digest()) for key in self._keys]
+        expected = [b64url_encode(hmac.new(key, signed, hashlib.sha256).digest()) for key in self._keys]
         if not any(same_text(mac, candidate) for candidate in expected):
             raise InvalidToken("bad signature")
         try:
-            header, claims = json.loads(_unb64(header_b64)), json.loads(_unb64(payload_b64))
+            header, claims = json.loads(b64url_decode(header_b64)), json.loads(b64url_decode(payload_b64))
         except ValueError as e:
             raise InvalidToken("malformed") from e
         if not isinstance(header, dict) or header.get("alg") != "HS256" or not isinstance(claims, dict):
@@ -286,7 +295,6 @@ class Tokens:
         ``load_user(claims)`` (sync or async) turns claims into your user object; without it the
         claims themselves are the user. Requests without a token fall back to the session's user.
         """
-        import inspect
 
         async def authenticate(ctx: Context) -> Any:
             request = ctx.request
@@ -298,7 +306,6 @@ class Tokens:
                 claims = self.verify(header[7:].strip())
             except InvalidToken:
                 return None
-            user = claims if load_user is None else load_user(claims)
-            return await user if inspect.isawaitable(user) else user
+            return claims if load_user is None else await maybe_await(load_user(claims))
 
         return authenticate

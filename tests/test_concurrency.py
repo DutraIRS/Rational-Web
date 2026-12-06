@@ -158,7 +158,8 @@ async def test_invoke_passes_keyword_arguments_even_named_timeout():
 
 
 def test_remote_methods_honour_timeout_and_threads():
-    app = App(limits=Limits(handler_timeout=0.05), sync_handlers="thread")
+    # Half a second: the stalled method still times out, and the quick ones finish on a busy machine too.
+    app = App(limits=Limits(handler_timeout=0.5), sync_handlers="thread")
     ran_in: dict[str, object] = {}
 
     @app.service

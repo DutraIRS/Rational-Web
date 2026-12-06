@@ -12,8 +12,11 @@ def browser():
     with playwright.sync_playwright() as p:
         engine = getattr(p, ENGINE)
         browser = None
-        # Chromium may also be an installed Edge or Chrome; the other engines need `playwright install`.
-        for channel in (None, "msedge", "chrome") if ENGINE == "chromium" else (None,):
+        # Chromium is the full browser in its new headless mode, as people run it: Playwright's default
+        # "headless shell" cannot grant permissions such as notifications. An installed Edge or Chrome is
+        # the same browser. The other engines need `playwright install`.
+        channels = ("chromium", None, "msedge", "chrome") if ENGINE == "chromium" else (None,)
+        for channel in channels:
             try:
                 browser = engine.launch(channel=channel) if channel else engine.launch()
                 break

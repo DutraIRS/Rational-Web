@@ -4,7 +4,7 @@ from models import PostOut
 from views.styles import POST_SUMMARY, TITLE_LINK
 
 
-def PostMeta(post: PostOut):  # noqa: N802 - a function component
+def PostMeta(post: PostOut):
     """Date, tag links and a draft badge."""
     return Row(
         Text(f"{post.created_at:%B %d, %Y}", muted=True, size="sm", tag="span"),
@@ -15,7 +15,7 @@ def PostMeta(post: PostOut):  # noqa: N802 - a function component
     )
 
 
-def PostList(posts: list[PostOut]):  # noqa: N802
+def PostList(posts: list[PostOut]):
     if not posts:
         return Text("No posts yet.", muted=True)
     return Column(

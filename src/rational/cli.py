@@ -26,10 +26,12 @@ import argparse
 import contextlib
 import importlib
 import importlib.util
+import json
 import os
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Iterator, Sequence
@@ -37,6 +39,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .dev import DEV_ENV, hide_reload_checks
+from .devstate import DEV_STATE_ENV
 
 if TYPE_CHECKING:
     from .app import App
@@ -44,6 +47,7 @@ if TYPE_CHECKING:
 Target = tuple[str, str, str]  # (module, attribute, directory) to re-import the app in a child process
 
 SUPERVISED_ENV = "RATIONAL_SUPERVISED"
+OPTIONS_ENV = "RATIONAL_UVICORN_OPTIONS"  # the uvicorn keywords of app.run(), as JSON, for the restarted app
 STOP_SECONDS = 10  # how long the app may take to shut down (its hooks, its tasks) on a restart or a stop
 # Signals that end the dev supervisor at once unless it handles them, leaving the app running.
 if sys.platform == "win32":
@@ -62,6 +66,7 @@ _IGNORED_DIRS = {".git", ".venv", "venv", "__pycache__", "node_modules", ".mypy_
 
 
 def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
+    """The command line parser of ``python app.py`` and ``python -m rational``; ``prog`` names it in ``--help``."""
     parser = argparse.ArgumentParser(prog=prog, description="Run a Rational Web app.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
@@ -117,21 +122,28 @@ def export(app: App, directory: str, root_path: str = "", *, relative: bool = Fa
 
 
 def resolve_mode(requested: str | None) -> str:
+    """``requested`` if given, else ``prod`` when ``RATIONAL_ENV`` says production, else ``dev``."""
     if requested:
         return requested
     return "prod" if os.environ.get("RATIONAL_ENV", "").lower() in ("prod", "production") else "dev"
 
 
 def serve(app: App, argv: Sequence[str] | None = None, *, target: Target | None = None, **overrides: Any) -> None:
-    """Parse ``argv`` (default: ``sys.argv[1:]``) and run ``app`` with uvicorn."""
+    """Parse ``argv`` (default: ``sys.argv[1:]``) and run ``app`` with uvicorn.
+
+    A keyword named like a flag (``mode``, ``host``, ``port``, ``workers``, ``root_path``, ``log_level`` and the
+    others) beats that flag. Any other keyword goes to ``uvicorn.run``, and beats the framework's own choice.
+    """
     args = build_parser().parse_args(sys.argv[1:] if argv is None else list(argv))
+    for name in vars(args).keys() & overrides.keys():
+        setattr(args, name, overrides.pop(name))
     if args.export:
         raise SystemExit(export(app, args.export, args.root_path, relative=args.relative, not_found=not args.no_404))
-    mode = resolve_mode(overrides.pop("mode", None) or args.mode)
+    mode = resolve_mode(args.mode)
     target = target or _main_target(app)
-    port = overrides.pop("port", None) or args.port or int(os.environ.get("PORT", 8000))
+    port = args.port or int(os.environ.get("PORT", "8000"))
     options: dict[str, Any] = {"port": port, "root_path": args.root_path, "log_level": args.log_level or "info"}
-    overrides.setdefault("timeout_graceful_shutdown", GRACEFUL_SECONDS[mode])
+    options["timeout_graceful_shutdown"] = GRACEFUL_SECONDS[mode]
     run = _serve_dev if mode == "dev" else _serve_prod
     run(app, args, target, options, overrides)
 
@@ -143,11 +155,20 @@ def _serve_dev(
 
     os.environ[DEV_ENV] = "1"
     app.debug = True
-    host = options["host"] = overrides.pop("host", None) or args.host or "127.0.0.1"
-    reload = target is not None and not args.no_reload
+    host = options["host"] = args.host or "127.0.0.1"
+    unsent = _not_json(overrides)  # the restarted app gets the keywords as JSON
+    if args.no_reload:
+        reloading = "hot reload off (--no-reload)"
+    elif target is None:
+        reloading = "hot reload off (run the app file as a script to enable it)"
+    elif unsent:
+        reloading = f"hot reload off ({unsent} of app.run() cannot be passed to a restarted app)"
+    else:
+        reloading = "hot reload on"
+    reload = reloading == "hot reload on"
     if not os.environ.get(SUPERVISED_ENV):  # the supervisor already printed the banner
         notes = [
-            "hot reload on" if reload else "hot reload off (run the app file as a script to enable it)",
+            reloading,
             "readable errors, live browser reload",
             *_api_note(app, host, options["port"]),
             "not for production: use --prod",
@@ -156,10 +177,21 @@ def _serve_dev(
         if host not in ("127.0.0.1", "localhost", "::1"):
             print("  !  dev mode on a public interface exposes tracebacks and source code.\n")
     if reload and target is not None:
-        supervise(target, args, host, options["port"])
+        supervise(target, args, host, options["port"], overrides)
     else:
         hide_reload_checks()
-        uvicorn.run(app, **options, **overrides)
+        uvicorn.run(app, **{**options, **overrides})
+
+
+def _not_json(options: dict[str, Any]) -> str | None:
+    """The name of the first keyword whose value JSON cannot carry, or ``None``."""
+    for name, value in options.items():
+        try:
+            if json.loads(json.dumps(value)) != value:
+                return name
+        except (TypeError, ValueError):
+            return name
+    return None
 
 
 def _serve_prod(
@@ -170,7 +202,7 @@ def _serve_prod(
     os.environ.pop(DEV_ENV, None)
     app.debug = False
     options.update(
-        host=overrides.pop("host", None) or args.host or os.environ.get("HOST", "0.0.0.0"),
+        host=args.host or os.environ.get("HOST", "0.0.0.0"),
         proxy_headers=True,
         forwarded_allow_ips=os.environ.get("FORWARDED_ALLOW_IPS", "127.0.0.1"),
         server_header=False,
@@ -181,12 +213,12 @@ def _serve_prod(
         notes.append(f"{args.workers} workers: page views are per process, so use sticky sessions or page snapshots")
     _banner("production", options["host"], options["port"], notes)
     if args.workers <= 1:
-        uvicorn.run(app, **options, **overrides)
+        uvicorn.run(app, **{**options, **overrides})
         return
     if target is None:
         raise SystemExit("--workers > 1 needs an importable app: python -m rational module:app --prod")
     module, attr, directory = target
-    uvicorn.run(f"{module}:{attr}", workers=args.workers, app_dir=directory, **options, **overrides)
+    uvicorn.run(f"{module}:{attr}", **{"workers": args.workers, "app_dir": directory, **options, **overrides})
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -198,12 +230,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     if argv and argv[0] == "db":
         _db(argv[1:])
         return
+    usage = (
+        "usage: python -m rational <app.py | module:attr> [--dev | --prod] [options]\n"
+        "       python -m rational new <name>\n"
+        "       python -m rational db <init|revision|upgrade|downgrade|current|history> ..."
+    )
+    if argv and argv[0] in ("-h", "--help"):
+        options = build_parser().format_help().partition("\n\n")[2]  # without argparse's own usage line
+        print(f"{usage}\n\n{options}", end="")
+        return
     if not argv or argv[0].startswith("-"):
-        raise SystemExit(
-            "usage: python -m rational <app.py | module:attr> [--dev | --prod] [options]\n"
-            "       python -m rational new <name>\n"
-            "       python -m rational db <init|revision|upgrade|downgrade|current|history> ..."
-        )
+        raise SystemExit(usage)
     args = build_parser().parse_known_args(argv[1:])[0]
     mode = resolve_mode(args.mode)
     try:
@@ -215,7 +252,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             raise
         _serve_broken(argv, args)
         return
-    serve(app, argv[1:], target=target)
+    passed = json.loads(os.environ.get(OPTIONS_ENV, "{}")) if os.environ.get(SUPERVISED_ENV) else {}
+    serve(app, argv[1:], target=target, **passed)
 
 
 def _db(argv: Sequence[str]) -> None:
@@ -288,29 +326,25 @@ def _serve_broken(argv: Sequence[str], args: argparse.Namespace) -> None:
         raise RuntimeError("_serve_broken runs while handling the import error")
     traceback_module.print_exception(type(exc), exc, exc.__traceback__)
     host = args.host or "127.0.0.1"
-    port = args.port or int(os.environ.get("PORT", 8000))
-    if os.environ.get(SUPERVISED_ENV) or args.no_reload:
-        from . import dev
-
-        hide_reload_checks()
-        uvicorn.run(dev.broken_app(exc, "while importing the app"), host=host, port=port, log_level="info")
-        return
-    # Reload without a supervised child only works for a file target we can watch.
-    supervise_target: Target | None = None
+    port = args.port or int(os.environ.get("PORT", "8000"))
     first = argv[0] if argv else None
-    if first and first.endswith(".py"):
+    reloading = not (os.environ.get(SUPERVISED_ENV) or args.no_reload)
+    if reloading and first and first.endswith(".py"):  # a file to watch: reload when it is fixed
         p = Path(first).resolve()
-        supervise_target = (p.stem, "", str(p.parent))
-    if supervise_target is None:
-        from . import dev
-
-        hide_reload_checks()
-        uvicorn.run(dev.broken_app(exc, "while importing the app"), host=host, port=port, log_level="info")
+        supervise((p.stem, "", str(p.parent)), args, host, port)
         return
-    supervise(supervise_target, args, host, port)
+    from . import dev
+
+    hide_reload_checks()
+    uvicorn.run(dev.broken_app(exc, "while importing the app"), host=host, port=port, log_level="info")
 
 
 def load_target(spec: str, app_dir: str | None = None) -> tuple[App, Target]:
+    """Import the app named by ``spec`` (``file.py``, ``module`` or ``module:attribute``).
+
+    Returns the app and what a child process needs to import it again. Without an attribute, the first ``App``
+    in the module is used. Raises ``TargetError`` if there is none or the attribute is not an ``App``.
+    """
     from .app import App
 
     if spec.endswith(".py"):
@@ -334,8 +368,12 @@ def load_target(spec: str, app_dir: str | None = None) -> tuple[App, Target]:
     return app, (module_name, attr, directory)
 
 
-def supervise(target: Target, args: argparse.Namespace, host: str, port: int) -> None:
+def supervise(
+    target: Target, args: argparse.Namespace, host: str, port: int, options: dict[str, Any] | None = None
+) -> None:
     """Run the app in a child process and restart it whenever a Python file changes.
+
+    ``options`` are uvicorn keywords for the child, which it reads as JSON from ``RATIONAL_UVICORN_OPTIONS``.
 
     Ctrl+C stops the child too. So do SIGTERM and SIGHUP (on Windows, Ctrl+Break) sent to the supervisor
     alone (``kill``, systemd, ``docker stop``), which would otherwise leave the child serving on the port.
@@ -347,7 +385,15 @@ def supervise(target: Target, args: argparse.Namespace, host: str, port: int) ->
                "--host", host, "--port", str(port), "--root-path", args.root_path]  # fmt: skip
     if args.log_level:
         command += ["--log-level", args.log_level]
-    env = {**os.environ, DEV_ENV: "1", SUPERVISED_ENV: "1"}
+    # What the app's processes keep across restarts (sessions, page state): this run's, deleted when it ends.
+    state = os.path.join(tempfile.gettempdir(), f"rational-dev-{os.getpid()}.sqlite3")
+    env = {
+        **os.environ,
+        DEV_ENV: "1",
+        SUPERVISED_ENV: "1",
+        OPTIONS_ENV: json.dumps(options or {}),
+        DEV_STATE_ENV: state,
+    }
     received: list[int] = []
     with _interrupt_on_termination(received):
         child = _start(command, env)
@@ -360,6 +406,9 @@ def supervise(target: Target, args: argparse.Namespace, host: str, port: int) ->
             pass
         finally:
             _stop(child)
+            for leftover in (state, state + "-journal"):
+                with contextlib.suppress(OSError):
+                    os.remove(leftover)
     for signum in received[:1]:
         signal.raise_signal(signum)  # the child is gone: now end the way that signal ends a process
 
@@ -401,7 +450,7 @@ def watch(directory: str, interval: float = 0.4) -> Iterator[str]:
         return
     try:
         for changes in watchfiles.watch(directory, watch_filter=watchfiles.PythonFilter()):
-            yield _relative(sorted(path for _, path in changes)[0], directory)
+            yield _relative(min(path for _, path in changes), directory)
     except OSError as exc:
         # Linux's inotify needs a watch for every folder, .venv and node_modules included, up to
         # fs.inotify.max_user_watches, and refuses folders this user cannot read (a container's volume).

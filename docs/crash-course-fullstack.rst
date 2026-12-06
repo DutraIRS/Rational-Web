@@ -23,7 +23,7 @@ The mental model in three sentences
 1. **Your components are server-side Python objects.** Their ``render()`` produces HTML on the
    server, and ``State`` attributes are reactivity roots: writing one marks the components that
    read it dirty, and the server sends back just their HTML.
-2. **The browser is a thin delivery mechanism.** An ~9 KiB runtime wires events to the server,
+2. **The browser is a thin delivery mechanism.** A ~19 KiB runtime wires events to the server,
    applies the HTML patches (preserving focus and caret), and runs the small closed set of
    ``js.*`` operations locally. By default there is no client-side component tree, no hydration and
    no virtual DOM; :doc:`client-components` and ``App(client_nav=True)`` add them where you want them.
@@ -42,7 +42,7 @@ props                                annotated class attributes (``name: str = "
 ``useState``                         ``count = State(0)`` (also page and session scopes)
 ``useEffect`` / fetch-on-mount       ``async def mount(self)`` — runs on the server
 ``onClick={fn}``                     ``Button("Go", on_click=self.go)``
-controlled input                     ``Input(..., on_input=self.set_x)`` (debounced server-side)
+controlled input                     ``Input(..., on_input=self.set_x)`` (debounced in the browser)
 re-render + diff/hydration           server re-render of dirty components + DOM morph patch
 context / store (Redux, Pinia)       ``State(scope="session")`` — server-side, per visitor
 CSS-in-JS / Tailwind classes         ``Style(...)`` values compiled to hashed CSS classes
@@ -185,7 +185,7 @@ templates and options objects.
    * - SSR and hydration
      - The default: every page is server-rendered HTML; client components hydrate.
    * - Router, guards, navigation
-     - ``@app.page("/path/{id}")``, ``auth="required"``, ``Redirect``, ``self.navigate()``,
+     - ``@app.page("/path/{id}")``, ``auth="required"``, ``raise redirect()``, ``self.navigate()``,
        ``App(client_nav=True)`` for in-place navigation.
    * - ``Transition``
      - CSS transitions in ``Style``; ``App(view_transitions=True)`` animates page changes.

@@ -20,16 +20,21 @@ Events
 ------
 
 ``on_click=self.like`` passes a method. It runs **on the server**: the browser only knows an
-opaque handler id, never your method's name. Rational adds a ~4 KiB script to pages that have
-handlers and wires everything up for you.
+opaque handler id, never your method's name. Rational adds a ~19 KiB (gzipped) script to pages that
+have handlers and wires everything up for you.
+
+Clicks are one of many events: typing, keys, focus, pointer movement, scrolling, touch and drag and drop
+work the same way, and a handler can ask for a typed payload. They are listed on :doc:`../events`.
 
 Forms and validation
 --------------------
 
 ``on_submit=self.sign`` receives the form's fields. Because the parameter is annotated with
-the Pydantic model ``SignForm``, the data is validated **before** your handler runs. Try
-submitting an empty form: the errors appear under the right fields, and ``sign()`` is never
-called with bad data.
+the Pydantic model ``SignForm``, the data is validated **before** your handler runs. Try a name
+longer than 40 characters: the error appears under the right field, and ``sign()`` is never
+called with bad data. (An empty form does not even leave the browser: ``required=True`` makes the
+browser ask for the missing fields first. The server checks again anyway, because a request can
+come from anywhere, not only from your form.)
 
 ``key=f"form-{len(self.entries)}"`` gives the form a new identity after each signature. A form
 with a new key is a fresh form, so the fields are cleared.

@@ -8,7 +8,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-import rational  # noqa: E402
+import logging
+
+import rational
+
+# a11y_pygments, which the theme loads for its code colours, calls logging.basicConfig(level=INFO) when it is
+# imported; Alembic then prints a line for each of its plugins while autodoc reads rational.backend.migrations.
+logging.getLogger("alembic").setLevel(logging.WARNING)
 
 project = "Rational Web"
 author = "Iago Riveiro Santos Dutra"

@@ -65,6 +65,7 @@ def test_guestbook_project_tests_run_in_a_subprocess():
     result = subprocess.run(
         [sys.executable, "-m", "pytest", "tests", "-q"],
         cwd=project,
+        check=False,
         capture_output=True,
         text=True,
         timeout=120,

@@ -1,5 +1,7 @@
 """Client components in a real browser: compiled Python runs locally, with no round trips."""
 
+import time
+
 import pytest
 
 from tests.browser._support import collect_errors, playwright, serve
@@ -128,3 +130,92 @@ def test_binding_computed_values_and_watchers_in_the_browser(browser, live):
     page.get_by_text("Hi Ada Lovelace (36)").wait_for()
     page.get_by_text("Changes: 0->36").wait_for()
     assert events == [] and page.evaluate("window.__rw_errors") == [] and errors == []
+
+
+def test_a_loop_stops_once_its_component_leaves_the_page_even_if_it_catches_errors(browser, live):
+    page = browser.new_page()
+    output = []
+    page.on("console", lambda m: output.append(m.text) if m.text in ("tick", "caught") else None)
+    page.goto(live + "/ticker")
+    page.wait_for_function("document.querySelector('rw-island').__rw")
+    deadline = time.time() + 5  # the first tick, however busy the machine is
+    while "tick" not in output and time.time() < deadline:
+        page.wait_for_timeout(25)
+    assert "tick" in output
+    page.get_by_role("button", name="Stop ticking").click()  # a server event removes the component
+    page.get_by_text("Stopped").wait_for()
+    page.wait_for_timeout(100)
+    seen = len(output)
+    page.wait_for_timeout(300)
+    assert len(output) == seen and "caught" not in output  # except Exception does not catch the stop
+
+
+def test_a_loop_of_remote_calls_stops_once_its_component_leaves_the_page(browser, live):
+    page = browser.new_page()
+    calls = []
+    page.on("request", lambda r: calls.append(r.url) if "/letters" in r.url else None)
+    page.goto(live + "/poller")
+    page.wait_for_function("document.querySelector('rw-island').__rw")
+    deadline = time.time() + 5
+    while len(calls) < 2 and time.time() < deadline:
+        page.wait_for_timeout(25)
+    assert len(calls) >= 2
+    page.get_by_role("button", name="Stop polling").click()
+    page.get_by_text("Stopped").wait_for()
+    page.wait_for_timeout(200)  # a call already on its way may finish
+    seen = len(calls)
+    page.wait_for_timeout(400)
+    assert len(calls) == seen  # it went on asking the server for as long as the tab was open
+
+
+def test_a_client_component_swapped_for_another_kind_is_replaced(browser, live):
+    page = browser.new_page()
+    errors = collect_errors(page)
+    page.add_init_script(ISLAND_ERRORS)
+    page.goto(live + "/swap")
+    page.wait_for_function("Array.from(document.querySelectorAll('rw-island')).every((el) => el.__rw)")
+
+    page.get_by_role("button", name="Swap", exact=True).click()  # the server swaps Counter for Echo
+    page.get_by_label("Say").press_sequentially("yo", delay=20)
+    page.get_by_text("You said: YO").wait_for()
+    page.get_by_role("button", name="Swap", exact=True).click()
+    page.get_by_role("button", name="Swapped plus").click()
+    page.get_by_text("Swapped: 1").wait_for()
+
+    page.get_by_role("button", name="Client swap").click()  # a client parent swaps Counter for Slow...
+    page.get_by_text("Slow loading").wait_for()
+    page.get_by_role("button", name="Client swap").click()  # ...and back, while Slow's mount() still sleeps
+    page.wait_for_timeout(400)  # Slow's mount() wakes up after its component has gone
+    page.get_by_role("button", name="Quick plus").click()
+    page.get_by_text("Quick: 1").wait_for()
+    assert page.evaluate("window.__rw_errors") == [] and errors == []
+
+
+def test_client_components_hear_pointer_hover_key_and_drag_events_with_their_data(browser, live):
+    page = browser.new_page()
+    errors = collect_errors(page)
+    sent = []
+    page.on("request", lambda r: sent.append(r.url) if "/_rational/event" in r.url else None)
+    page.goto(live + "/gestures")
+    page.wait_for_function("Array.from(document.querySelectorAll('rw-island')).every((el) => el.__rw)")
+    note, over = page.locator("#note"), page.locator("#over")
+
+    page.locator("#press-pad").hover()
+    playwright.expect(over).to_have_text("over=True")
+    page.mouse.down()
+    playwright.expect(note).to_have_text("pressed with mouse button 0")
+    page.mouse.up()
+    page.mouse.move(0, 0)
+    playwright.expect(over).to_have_text("over=False")
+
+    page.locator("#type-here").press("a")
+    playwright.expect(note).to_have_text("released a")
+
+    page.locator("#card").focus()
+    page.keyboard.press("Space")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    playwright.expect(note).to_have_text("dropped card keyboard=True")
+    assert sent == []  # every handler ran in the browser
+    assert errors == []
+    page.close()

@@ -11,6 +11,7 @@ import re
 import pytest
 
 from rational import App, Button, Column, Component, Page, State, Text
+from rational.endpoints import websocket_endpoint
 from rational.testing import TestClient
 
 
@@ -45,7 +46,8 @@ class Raw:
         async def receive():
             if sent:
                 return sent.pop(0)
-            await asyncio.Event().wait()
+            await asyncio.Event().wait()  # the request has no more body: wait until cancelled
+            return None
 
         async def send(message):
             out.append(message)
@@ -62,7 +64,7 @@ class Raw:
         status, body = await self.request("GET", path)
         assert status == 200
         html = body.decode()
-        manifest = json.loads(re.search(r'id="rw-manifest">(.*?)</script>', html, re.S).group(1))
+        manifest = json.loads(re.search(r'id="rw-manifest">(.*?)</script>', html, re.DOTALL).group(1))
         return manifest, html
 
     async def event(self, manifest, handler):
@@ -326,7 +328,7 @@ class Socket:
 def make_ws_app():
     app, spawned = make_app()
     app.websocket = True
-    app.fastapi.add_api_websocket_route("/_rational/ws", app._ws)
+    app.fastapi.add_api_websocket_route("/_rational/ws", websocket_endpoint(app))
     return app, spawned
 
 
@@ -343,7 +345,7 @@ async def test_websocket_carries_pushed_patches():
         if "Count: 3" in json.dumps(frame["patches"]):
             break
     await sock.close()
-    assert not app.pages.get(manifest["page"]).subscribers
+    assert not app.pages.get(manifest["page"]).push.subscribers
 
 
 async def test_websocket_rejects_foreign_origin_stranger_and_missing_page():
@@ -360,6 +362,21 @@ async def test_websocket_rejects_foreign_origin_stranger_and_missing_page():
         assert await sock.next() is None
         assert not sock.accepted and sock.close_code == 1008
         await sock.close()
+
+
+@pytest.mark.parametrize("transport", ["sse", "websocket"])
+async def test_a_stream_moves_a_first_time_visitors_page_view_to_the_main_pool(transport):
+    """Opening the stream proves the browser kept the session cookie, as a first event does (pagestore.py)."""
+    app, _ = make_ws_app()
+    raw = Raw(app)
+    manifest, _html = await raw.open_page()  # no cookie yet: the page view waits in the first-visitor pool
+    page_id = manifest["page"]
+    assert app.pages._new.get(page_id) is not None and app.pages._main.get(page_id) is None
+
+    stream = raw.stream(manifest) if transport == "sse" else Socket(raw, manifest)
+    assert await stream.next() == {"hello": 0}
+    assert app.pages._main.get(page_id) is not None and app.pages._new.get(page_id) is None
+    await stream.close()
 
 
 async def test_websocket_is_off_by_default():

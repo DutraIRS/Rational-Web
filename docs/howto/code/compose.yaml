@@ -1,0 +1,24 @@
+# docker compose up --build   (put RATIONAL_SECRET_KEY in a .env file next to this one)
+services:
+  app:
+    build: .   # the Dockerfile from "Containers" in the running guide
+    environment:
+      RATIONAL_ENV: production
+      RATIONAL_SECRET_KEY: ${RATIONAL_SECRET_KEY:?set RATIONAL_SECRET_KEY in .env}
+      # Trust the X-Forwarded-* headers of whoever reaches the app. Safe only because the port is not
+      # published to the host: nginx, on the same network, is the only one that can connect.
+      FORWARDED_ALLOW_IPS: "*"
+    expose:
+      - "8000"
+    restart: unless-stopped
+    stop_grace_period: 40s   # the app gives open requests 30 s to finish when it is told to stop
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app
+    restart: unless-stopped

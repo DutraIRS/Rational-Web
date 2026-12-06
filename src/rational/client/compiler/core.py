@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from ...rendering.nodes import Node, RawHTML, TextNode
 from ...styling.style import Style
+from ..browser import Foreign
 from ..templates import TraceFrame, string_js
 from .base import ClientCompileError, js_name, number
 from .source import definition, namespace_of
@@ -63,10 +64,13 @@ class FunctionCore:
         self.scopes: list[set[str]] = []  # names bound by lambdas and comprehensions being compiled
         self.loops: list[set[str]] = []  # names bound by the for loops around the current statement
         self.async_ok = [self.is_async]  # False inside lambdas and comprehensions (JS arrow functions)
+        self.foreign_names: set[str] = set()  # variables holding JavaScript values (see ForeignCode)
+        self.foreign_scopes: list[set[str]] = []  # the same, for each of self.scopes
 
     # -- errors ----------------------------------------------------------------------------------
 
     def error(self, node: ast.AST, message: str) -> ClientCompileError:
+        """A ``ClientCompileError`` for ``node``, whose message adds the file, line and source text."""
         line = getattr(node, "lineno", self.node.lineno)
         text = linecache.getline(self.filename, line).strip()
         return ClientCompileError(f'{message}\n  File "{self.filename}", line {line}, in {self.where}\n    {text}')
@@ -74,19 +78,23 @@ class FunctionCore:
     # -- output ----------------------------------------------------------------------------------
 
     def temp(self, kind: str) -> str:
+        """A new JavaScript temporary variable, declared at the top of the current function."""
         self.counter += 1
         name = f"${kind}{self.counter}"
         self.temps[-1].append(name)
         return name
 
     def emit(self, line: str) -> None:
+        """Add a line of JavaScript at the current indentation."""
         self.lines.append("  " * self.depth + line)
 
     def block(self, body: list[ast.stmt]) -> None:
+        """Compile each statement of ``body``."""
         for stmt in body:
             self.statement(stmt)
 
     def indented(self, body: list[ast.stmt]) -> None:
+        """Compile ``body`` one level deeper."""
         self.depth += 1
         self.block(body)
         self.depth -= 1
@@ -100,6 +108,10 @@ class FunctionCore:
         raise self.error(target, "loop variables must be names or tuples of names")
 
     def operator(self, op: ast.operator, node: ast.AST) -> Callable[[str, str], str]:
+        """A function that builds the JavaScript for a binary operator from its two operands.
+
+        Raises ``ClientCompileError`` for an operator client code does not support.
+        """
         helper = BINARY.get(type(op))
         if helper is not None:
             return lambda a, b: f"{helper}({a}, {b})"
@@ -111,9 +123,11 @@ class FunctionCore:
     # -- names and constants ----------------------------------------------------------------------
 
     def is_self(self, node: ast.AST) -> bool:
+        """True if ``node`` is ``self`` in a method, and not a local variable that reuses the name."""
         return self.method and isinstance(node, ast.Name) and node.id == "self" and not self.is_local("self")
 
     def is_local(self, name: str) -> bool:
+        """True if ``name`` is a variable of this function, a loop or a lambda or comprehension being compiled."""
         if any(name in scope for scope in self.scopes):
             return True
         if name in self.loop_names:
@@ -125,6 +139,8 @@ class FunctionCore:
         for n in ast.walk(node):
             if isinstance(n, ast.Name) and (self.is_local(n.id) or (self.method and n.id == "self")):
                 return False
+            if isinstance(n, ast.Name) and isinstance(self.namespace.get(n.id), Foreign):
+                return False  # browser, a JavaScript module: only in the browser
             if isinstance(n, (ast.Await, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
                 return False
             if isinstance(n, ast.NamedExpr):
@@ -149,13 +165,21 @@ class FunctionCore:
         return None
 
     def evaluate(self, node: ast.expr) -> Any:
+        """Evaluate a constant expression now, in the function's own namespace.
+
+        Raises ``ClientCompileError`` if that fails.
+        """
         try:
             code = compile(ast.Expression(body=node), self.filename, "eval")
-            return eval(code, self.namespace)  # noqa: S307 - the developer's own constant expression
-        except Exception as e:
+            return eval(code, self.namespace)  # the developer's own constant expression, at compile time
+        except Exception as e:  # noqa: BLE001 - any failure is a compile error naming the expression
             raise self.error(node, f"could not evaluate {ast.unparse(node)} at compile time: {e}") from None
 
     def constant(self, node: ast.expr) -> str:
+        """A default value as JavaScript.
+
+        Raises ``ClientCompileError`` unless it is a constant.
+        """
         if not self.is_static(node):
             raise self.error(node, "default values must be constants")
         return self.value_js(self.evaluate(node), node)
@@ -182,9 +206,14 @@ class FunctionCore:
         raise self.error(node, f"{type(value).__name__} values are not available in client code")
 
     def element(self, node: ast.expr) -> str:
+        """One item of a list, tuple or argument list as JavaScript; ``*items`` becomes a spread."""
         return f"...$rt.iter({self.expr(node.value)})" if isinstance(node, ast.Starred) else self.expr(node)
 
     def static(self, node: ast.expr) -> str:
+        """A name or expression known now, evaluated at compile time and written as JavaScript.
+
+        Raises ``ClientCompileError`` for a name that is not defined.
+        """
         if isinstance(node, ast.Name) and node.id not in self.namespace and not hasattr(builtins, node.id):
             raise self.error(node, f"name {node.id!r} is not defined")
         return self.value_js(self.evaluate(node), node)
@@ -193,11 +222,46 @@ class FunctionCore:
 
     if TYPE_CHECKING:
 
-        def statement(self, node: ast.stmt) -> None: ...
-        def expr(self, node: ast.expr) -> str: ...
-        def condition(self, node: ast.expr) -> str: ...
-        def lambda_(self, node: ast.Lambda) -> str: ...
-        def call(self, node: ast.Call) -> str: ...
-        def template(self, node: ast.Call, fn: Callable[..., Any]) -> str: ...
-        def handler(self, node: ast.expr) -> str: ...
-        def tree_js(self, value: Any, frame: TraceFrame | None, node: ast.AST) -> str: ...
+        def statement(self, node: ast.stmt) -> None:
+            """Compile one statement (implemented by ``Statements``)."""
+            ...
+
+        def expr(self, node: ast.expr) -> str:
+            """Compile one expression (implemented by ``Expressions``)."""
+            ...
+
+        def condition(self, node: ast.expr) -> str:
+            """Compile an expression as a JavaScript boolean (implemented by ``Expressions``)."""
+            ...
+
+        def lambda_(self, node: ast.Lambda) -> str:
+            """Compile a lambda (implemented by ``Expressions``)."""
+            ...
+
+        def call(self, node: ast.Call) -> str:
+            """Compile a call (implemented by ``Calls``)."""
+            ...
+
+        def is_foreign(self, node: ast.expr) -> bool:
+            """True if ``node`` is a JavaScript value (implemented by ``ForeignCode``)."""
+            ...
+
+        def foreign_js(self, node: ast.expr) -> str:
+            """Compile a JavaScript value's expression (implemented by ``ForeignCode``)."""
+            ...
+
+        def foreign_target(self, target: ast.Attribute | ast.Subscript) -> str:
+            """An attribute or item of a JavaScript value, as an assignment target (implemented by ``ForeignCode``)."""
+            ...
+
+        def template(self, node: ast.Call, fn: Callable[..., Any]) -> str:
+            """Compile a call of an element primitive (implemented by ``Markup``)."""
+            ...
+
+        def handler(self, node: ast.expr) -> str:
+            """Compile an event handler (implemented by ``Markup``)."""
+            ...
+
+        def tree_js(self, value: Any, frame: TraceFrame | None, node: ast.AST) -> str:
+            """A traced tree as JavaScript (implemented by ``Markup``)."""
+            ...

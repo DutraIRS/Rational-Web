@@ -2,7 +2,11 @@
 ==========
 
 :mod:`rational.testing` drives your pages through the real HTTP endpoints (sessions, CSRF,
-validation, patches) without a browser. Install the ``testing`` extra and pytest.
+validation, patches) without a browser. Install the ``testing`` extra and pytest:
+
+.. code-block:: console
+
+   $ pip install "rational[db,testing]" pytest
 
 .. literalinclude:: guestbook/tests/conftest.py
    :caption: tests/conftest.py

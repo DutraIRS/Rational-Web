@@ -1,8 +1,9 @@
-"""The browser <-> server event protocol (v1, HTTP POST).
+"""The browser <-> server protocol (v1): events over HTTP POST, patches pushed over SSE or a WebSocket.
 
-Request:  ``{v, page, rev, handler, payload}`` + ``X-RW-CSRF`` header + session cookie.
-Response: ``{v, rev, patches, css: [rule], actions: [...], error?, csrf?}`` where a patch is
-``{op: "morph", id, html}`` or ``{op: "edit", id, edits}``.
+Event request: ``{v, page, rev, handler, payload}`` + ``X-RW-CSRF`` header + session cookie.
+Event reply: ``{v, rev, seq, patches, css: [rule], actions: [...], load?, error?, csrf?, css_reset?}``
+where a patch is ``{op: "morph", id, html}`` or ``{op: "edit", id, edits}``. A pushed batch is the same
+without ``rev``. With ``css_reset`` the browser first drops the rules earlier batches gave it.
 """
 
 from __future__ import annotations
@@ -12,34 +13,33 @@ import contextlib
 import json
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from fastapi import Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ValidationError
+from starlette.requests import HTTPConnection
 
-from . import dev
-from .errors import InvalidInput, RationalError, Redirect
-from .http import SESSION_COOKIE, base_path, csrf_ok, declared_length, json_error, same_origin
+from . import access, dev
+from .context import Context
+from .errors import Forbidden, InvalidInput, RationalError, Redirect
+from .http import csrf_ok, declared_length, json_error, same_origin
+from .messages import Message
+from .metrics import refused
 from .runtime import PageRuntime, StaleHandlerError
+from .wire import POLICY_VIOLATION, PROTOCOL_VERSION, SERVICE_RESTART, STREAM_KEEPALIVE_SECONDS, TRY_AGAIN_LATER
 
 if TYPE_CHECKING:
     from .app import App
-    from .context import Context
+    from .push import Queue
     from .session import Session
-
-    Queue = asyncio.Queue[dict[str, Any] | None]  # one page's push stream: batches of patches, None to end
-
-PROTOCOL_VERSION = 1
-EVENT_PATH = "/_rational/event"
-CSRF_PATH = "/_rational/csrf"
-STREAM_PATH = "/_rational/stream"
-WS_PATH = "/_rational/ws"
-STREAM_KEEPALIVE_SECONDS = 15
 
 
 class EventRequest(BaseModel):
+    """The JSON body of a browser event: ``v`` (protocol version), ``page``, ``rev``, ``handler``, ``payload``."""
+
     v: int
     page: str
     rev: int = 0
@@ -47,11 +47,25 @@ class EventRequest(BaseModel):
     payload: dict[str, Any] = {}
 
 
-def _error(status: int, code: str, message: str) -> JSONResponse:
-    return json_error(status, code, message, v=PROTOCOL_VERSION)
+@dataclass(frozen=True, slots=True)
+class Refusal:
+    """Why a request may not act on a page: its HTTP status and error, and the WebSocket close code."""
+
+    status: int
+    code: str
+    message: str
+    close_code: int = POLICY_VIOLATION
+
+    def response(self, context: Context) -> JSONResponse:
+        """The JSON error response for this refusal."""
+        return _error(self.status, self.code, self.message, context)
 
 
-def _stale(runtime: PageRuntime, message: str) -> JSONResponse:
+def _error(status: int, code: str, message: str, context: Context) -> JSONResponse:
+    return json_error(status, code, message, context=context, v=PROTOCOL_VERSION)
+
+
+def _stale(runtime: PageRuntime, message: str, context: Context) -> JSONResponse:
     """409: the browser's view of the page is out of date; it reloads."""
     return JSONResponse(
         {
@@ -60,11 +74,31 @@ def _stale(runtime: PageRuntime, message: str) -> JSONResponse:
             "patches": [],
             "css": [],
             "actions": [{"op": "reload"}],
-            "error": {"code": "stale_revision", "message": message},
+            "error": context.localize({"code": "stale_revision", "message": message}),
         },
         status_code=409,
         headers={"Cache-Control": "no-store"},
     )
+
+
+async def _page_and_session(
+    app: App, conn: HTTPConnection, page_id: str | None, *, rev: int | None = None
+) -> tuple[PageRuntime, Session] | Refusal:
+    """The page ``page_id`` and its session, which the connection's cookie must name.
+
+    An HTTP request rebuilds the page from its snapshot if this process does not hold it. A WebSocket
+    handshake does not: it is refused, and the browser falls back to server-sent events, which do.
+    """
+    if isinstance(conn, Request):
+        runtime = await app.page_for(conn, page_id, rev=rev)
+    else:
+        runtime = app.pages.get(page_id)
+    if runtime is None:
+        return Refusal(410, "expired", Message("rw.event.expired"))
+    session = await app.load_session(conn)
+    if session is None or session is not runtime.session:
+        return Refusal(403, "session", Message("rw.event.session_mismatch"))
+    return runtime, session
 
 
 async def _failure(
@@ -76,21 +110,22 @@ async def _failure(
         return None, 200
     if isinstance(exc, StaleHandlerError):
         runtime.resend()  # unknown handler: the browser is out of sync, so it gets the whole page
-        return exc.to_json(), 200
+        return ctx.localize(exc.to_json()), 200
     if isinstance(exc, InvalidInput):
-        return exc.to_json(), 200  # an expected outcome of user input, not a failed request
+        return ctx.localize(exc.to_json()), 200  # an expected outcome of user input, not a failed request
     if isinstance(exc, RationalError):
-        return exc.to_json(), exc.status
+        return ctx.localize(exc.to_json()), exc.status
     await app.report_error(
         exc, "event", f"error in event handler {handler}", request=request, context=ctx, handler=handler
     )
-    error: dict[str, Any] = {"code": "internal", "message": "Something went wrong"}
+    error: dict[str, Any] = ctx.localize({"code": "internal", "message": Message("rw.error.internal")})
     if app.debug:
         error.update(message=f"{type(exc).__name__}: {exc}", debug=dev.describe(exc))
     return error, 500
 
 
 async def handle_event(app: App, request: Request) -> Response:
+    """Serve a browser event: check it, run its handler and answer with the page's changes, or a JSON error."""
     event = await _read_event(app, request)
     if isinstance(event, Response):
         return event
@@ -98,60 +133,106 @@ async def handle_event(app: App, request: Request) -> Response:
     if isinstance(admitted, Response):
         return admitted
     runtime, session = admitted
-    ctx = await app.context_for(request, session)
-    if runtime.requires_user and ctx.user is None:
-        return _stale(runtime, "Please sign in to continue")  # the reload leads to the login page
+    return await run_event(app, request, runtime, session, event)
+
+
+async def run_event(
+    app: App,
+    request: Request,
+    runtime: PageRuntime,
+    session: Session,
+    event: EventRequest,
+    *,
+    ctx: Context | None = None,
+    limited: bool = False,
+    discard: Callable[[], Awaitable[None]] | None = None,
+) -> Response:
+    """Run an admitted event under the page's locks and answer with its patches.
+
+    ``limited``: the handler's ``@limit`` was counted already. ``discard`` is awaited if the handler did
+    not complete (an error, a stale page, an exception): an upload uses it to delete the file that no
+    handler took.
+    """
+    ctx = await app.context_for(request, session) if ctx is None else ctx
+    try:
+        response, completed = await _locked_event(app, request, runtime, ctx, event, limited)
+    except BaseException:
+        if discard is not None:
+            await discard()
+        raise
+    finally:
+        ctx.release_request()  # the page view keeps this context until its next event, not the request's body
+    if not completed and discard is not None:
+        await discard()
+    return response
+
+
+async def _locked_event(
+    app: App, request: Request, runtime: PageRuntime, ctx: Context, event: EventRequest, limited: bool
+) -> tuple[Response, bool]:
+    """The reply to the event, and whether its handler ran to the end."""
+    denied = await access.refusal(ctx, runtime.auth)  # on every event: a role may be gone since the page opened
+    if isinstance(denied, Forbidden):
+        return _error(denied.status, denied.code, denied.message, ctx), False
+    if denied is not None:
+        return _stale(runtime, Message("rw.event.sign_in"), ctx), False  # the reload leads to the login page
     async with app.session_lock(ctx), runtime.lock:
         if event.rev != runtime.revision:
-            return _stale(runtime, "This page changed in another request; reload it before continuing")
+            return _stale(runtime, Message("rw.event.changed_elsewhere"), ctx), False
         runtime.context = ctx
-        runtime.refresh_session_state()
-        error, status = await _dispatch(app, runtime, event, request, ctx)
-        patches: list[dict[str, Any]] = []
-        try:
-            patches = await runtime.flush()
-        except Exception as e:  # a re-render failed: the page stays usable, and the next event resends it
-            runtime.resend()
-            failure = await _failure(app, runtime, e, request, ctx, event.handler)
-            if failure[0] is not None:
-                error, status = failure
-        response = await _reply(app, runtime, request, ctx, patches, error, status)
-        await app.finish(request, response, ctx)
-        return response
+        return await _handle(app, runtime, event, request, ctx, limited)
+
+
+async def _handle(
+    app: App, runtime: PageRuntime, event: EventRequest, request: Request, ctx: Context, limited: bool
+) -> tuple[Response, bool]:
+    """Run the event's handler on its page: the reply with what changed, and whether the handler ran to the end."""
+    runtime.refresh_session_state()
+    error, status = await _dispatch(app, runtime, event, request, ctx, limited)
+    patches: list[dict[str, Any]] = []
+    try:
+        patches = await runtime.flush()
+    except Exception as e:  # noqa: BLE001 - a re-render failed: the page stays usable; the next event resends it
+        runtime.resend()
+        failure = await _failure(app, runtime, e, request, ctx, event.handler)
+        if failure[0] is not None:
+            error, status = failure
+    response = await _reply(app, runtime, ctx, patches, error, status)
+    await app.finish(request, response, ctx)
+    return response, error is None and response.status_code == 200
 
 
 async def _read_event(app: App, request: Request) -> EventRequest | Response:
     """The event in the request body, or the error that answers a body that is not one."""
     limit = app.limits.max_event_bytes
     if declared_length(request) > limit or len(body := await request.body()) > limit:
-        return _error(413, "too_large", "Event payload too large")
+        return _error(413, "too_large", Message("rw.event.too_large"), Context(app, request))
     try:
         event = EventRequest.model_validate(json.loads(body))
     except (ValueError, ValidationError):
-        return _error(400, "bad_request", "Malformed event")
+        return _error(400, "bad_request", "Malformed event", Context(app, request))
     if event.v != PROTOCOL_VERSION:
-        return _error(410, "version", "The page is out of date")
+        return _error(410, "version", Message("rw.event.out_of_date"), Context(app, request))
     return event
 
 
 async def _admit(app: App, request: Request, event: EventRequest) -> tuple[PageRuntime, Session] | Response:
     """The page and session an event may act on: the page's own session, with its CSRF token, within its rate."""
-    runtime = await app.page_for(request, event.page, rev=event.rev)
-    if runtime is None:
-        return _error(410, "expired", "This page expired")
-    session = await app.load_session(request)
-    if session is None or session is not runtime.session:
-        return _error(403, "session", "Session mismatch")
+    found = await _page_and_session(app, request, event.page, rev=event.rev)
+    if isinstance(found, Refusal):
+        return found.response(Context(app, request))
+    runtime, session = found
     if not csrf_ok(request, session):
-        return _error(403, "csrf", "Invalid CSRF token")
+        return _error(403, "csrf", Message("rw.error.csrf"), Context(app, request))
     if not session.allow_event(app.limits.event_burst, app.limits.event_rate):
-        return _error(429, "rate_limited", "Too many events")
+        refused(app, "events")
+        return _error(429, "rate_limited", Message("rw.event.too_many"), Context(app, request))
     app.pages.promote(runtime)  # the browser kept the cookie: no longer a first-time visitor's page
     return runtime, session
 
 
 async def _dispatch(
-    app: App, runtime: PageRuntime, event: EventRequest, request: Request, ctx: Context
+    app: App, runtime: PageRuntime, event: EventRequest, request: Request, ctx: Context, limited: bool = False
 ) -> tuple[dict[str, Any] | None, int]:
     """Run the handler, traced and logged; the error the browser hears about, if any, and the status."""
     error: dict[str, Any] | None = None
@@ -159,13 +240,8 @@ async def _dispatch(
     started = time.perf_counter()
     with app.logging.span("rational.event.dispatch", {"event.handler": event.handler, "page.id": event.page}) as span:
         try:
-            await runtime.dispatch(
-                event.handler,
-                event.payload,
-                timeout=app.limits.handler_timeout,
-                threads=app.sync_handlers == "thread",
-            )
-        except Exception as e:
+            await runtime.dispatch(event.handler, event.payload, limited=limited)
+        except Exception as e:  # noqa: BLE001 - the browser and the error hooks hear of it
             error, status = await _failure(app, runtime, e, request, ctx, event.handler)
         finally:
             duration_ms = (time.perf_counter() - started) * 1000
@@ -187,7 +263,6 @@ async def _dispatch(
 async def _reply(
     app: App,
     runtime: PageRuntime,
-    request: Request,
     ctx: Context,
     patches: list[dict[str, Any]],
     error: dict[str, Any] | None,
@@ -197,61 +272,61 @@ async def _reply(
     stored_revision = runtime.revision
     runtime.revision += 1
     runtime.seq += 1
-    if app.resume is not None and not await app.resume.save(runtime, expect_revision=stored_revision):
-        # Another worker advanced this page concurrently: this copy has diverged, drop it.
-        app.pages.pop(runtime.id)
-        runtime.dispose()
-        return _stale(runtime, "This page changed on another server; reload it before continuing")
-    payload: dict[str, Any] = {
-        "v": PROTOCOL_VERSION,
-        "rev": runtime.revision,
-        "seq": runtime.seq,
-        "patches": patches,
-        "css": runtime.sheet.drain(),
-        "actions": runtime.take_actions(),
-    }
+    if app.resume is not None and not await app.resume.advance(runtime, expect_revision=stored_revision):
+        return _stale(runtime, Message("rw.event.changed_on_server"), ctx)
+    payload = {**runtime.batch(patches), "rev": runtime.revision}
     if error is not None:
         payload["error"] = error
-    scripts = runtime.take_scripts(base_path(request))
-    if scripts:
-        payload["load"] = scripts
     if await app.commit_session(ctx):
         payload["csrf"] = ctx.session.csrf
     return JSONResponse(payload, status_code=status, headers={"Cache-Control": "no-store"})
 
 
+async def _admit_stream(app: App, conn: HTTPConnection) -> PageRuntime | Refusal:
+    """The page a push stream (server-sent events or a WebSocket) may follow."""
+    found = await _page_and_session(app, conn, conn.query_params.get("page"))
+    if isinstance(found, Refusal):
+        return found
+    runtime, session = found
+    denied = await access.refusal(await app.context_for(conn, session), runtime.auth)
+    if isinstance(denied, Forbidden):
+        return Refusal(denied.status, denied.code, denied.message)
+    if denied is not None:
+        return Refusal(403, "session", Message("rw.event.sign_in"))
+    app.pages.promote(runtime)  # the browser kept the session cookie, as with an event
+    if app.resume is not None:
+        await app.resume.keep(runtime)
+    if app.stopping:  # the browser tries again a little later, and reaches the next process
+        return Refusal(503, "stopping", Message("rw.event.restarting"), SERVICE_RESTART)
+    return runtime
+
+
 async def handle_stream(app: App, request: Request) -> Response:
     """``GET /_rational/stream?page=ID``: server-sent events carrying patches pushed by background tasks."""
-    runtime = await _stream_target(app, request)
-    if isinstance(runtime, Response):
-        return runtime
-    queue = runtime.subscribe()
+    runtime = await _admit_stream(app, request)
+    if isinstance(runtime, Refusal):
+        return runtime.response(Context(app, request))
+    queue = runtime.push.subscribe()
     if queue is None:
-        return _error(429, "too_many_streams", "Too many open streams for this page")
+        return _error(429, "too_many_streams", "Too many open streams for this page", Context(app, request))
     return StreamingResponse(
-        _server_sent_events(app, runtime, queue),
+        _server_sent_events(app, request, runtime, queue),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
 
 
-async def _stream_target(app: App, request: Request) -> PageRuntime | Response:
-    """The page a stream request may follow, or the error that refuses it."""
-    runtime = await app.page_for(request, request.query_params.get("page"))
-    if runtime is None:
-        return _error(410, "expired", "This page expired")
-    session = await app.load_session(request)
+async def _still_allowed(app: App, conn: HTTPConnection, runtime: PageRuntime) -> bool:
+    """Is the page's visitor still allowed to follow it? A sign-out or a removed role ends the stream."""
+    if runtime.auth is None:
+        return True
+    session = await app.load_session(conn)
     if session is None or session is not runtime.session:
-        return _error(403, "session", "Session mismatch")
-    if runtime.requires_user and (await app.context_for(request, session)).user is None:
-        return _error(403, "session", "Please sign in to continue")
-    app.pages.promote(runtime)
-    if app.stopping:  # the browser tries again a little later, and reaches the next process
-        return _error(503, "stopping", "The server is restarting")
-    return runtime
+        return False
+    return await access.refusal(await app.context_for(conn, session), runtime.auth) is None
 
 
-async def _server_sent_events(app: App, runtime: PageRuntime, queue: Queue) -> AsyncIterator[str]:
+async def _server_sent_events(app: App, conn: HTTPConnection, runtime: PageRuntime, queue: Queue) -> AsyncIterator[str]:
     def frame(data: dict[str, Any]) -> str:
         return f"data: {json.dumps(data, separators=(',', ':'))}\n\n"
 
@@ -262,45 +337,37 @@ async def _server_sent_events(app: App, runtime: PageRuntime, queue: Queue) -> A
                 batch = await asyncio.wait_for(queue.get(), STREAM_KEEPALIVE_SECONDS)
             except TimeoutError:
                 app.pages.get(runtime.id)  # an open stream keeps the page alive
+                if not await _still_allowed(app, conn, runtime):
+                    return
                 yield ": keepalive\n\n"
                 continue
             if batch is None:
                 return
             yield frame(batch)
     finally:
-        runtime.unsubscribe(queue)
+        runtime.push.unsubscribe(queue)
 
 
 async def handle_websocket(app: App, websocket: WebSocket) -> None:
     """``/_rational/ws?page=ID``: the push stream over a WebSocket. Events still travel over POST."""
-    runtime = app.pages.get(websocket.query_params.get("page"))
-    refusal = await _websocket_refusal(app, websocket, runtime)
-    if refusal is not None or runtime is None:
-        await websocket.close(code=refusal or 1008)
+    if same_origin(websocket):
+        runtime = await _admit_stream(app, websocket)
+    else:
+        runtime = Refusal(403, "origin", "Not this site's page")
+    if isinstance(runtime, Refusal):
+        await websocket.close(code=runtime.close_code)
         return
-    queue = runtime.subscribe()
+    queue = runtime.push.subscribe()
     if queue is None:
-        await websocket.close(code=1013)
+        await websocket.close(code=TRY_AGAIN_LATER)
         return
     await websocket.accept()
     try:
         await _forward(app, websocket, runtime, queue)
     finally:
-        runtime.unsubscribe(queue)
+        runtime.push.unsubscribe(queue)
         with contextlib.suppress(RuntimeError):
             await websocket.close()
-
-
-async def _websocket_refusal(app: App, websocket: WebSocket, runtime: PageRuntime | None) -> int | None:
-    """The close code that refuses this handshake, or ``None`` to accept it."""
-    session = await app.sessions.load(websocket.cookies.get(SESSION_COOKIE))
-    if runtime is None or session is None or session is not runtime.session or not same_origin(websocket):
-        return 1008
-    if runtime.requires_user and (await app.websocket_context(websocket, session)).user is None:
-        return 1008
-    if app.stopping:
-        return 1012  # service restart: the browser reconnects later
-    return None
 
 
 async def _forward(app: App, websocket: WebSocket, runtime: PageRuntime, queue: Queue) -> None:
@@ -320,6 +387,8 @@ async def _forward(app: App, websocket: WebSocket, runtime: PageRuntime, queue: 
             if not getter.done():
                 getter.cancel()
                 app.pages.get(runtime.id)  # an open socket keeps the page alive
+                if not await _still_allowed(app, websocket, runtime):
+                    break
                 continue
             batch = getter.result()
             if batch is None:

@@ -18,6 +18,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .security import same_text
 
 if TYPE_CHECKING:
+    from .context import Context
     from .session import Session
 
 log = logging.getLogger("rational")
@@ -32,6 +33,24 @@ _SECURITY_HEADERS = {
 }
 
 
+def from_a_visitor(conn: Request) -> bool:
+    """Whether the request names who sends it (a cookie, an ``Authorization`` header): its answer may be theirs."""
+    return "cookie" in conn.headers or "authorization" in conn.headers
+
+
+def cache_control(declared: str | None, default: str, *, visitor: bool) -> str:
+    """The ``Cache-Control`` of an answer: ``declared`` or ``default``, kept out of shared caches for a visitor.
+
+    For a visitor, a value that does not already say ``private`` or ``no-store`` becomes ``private, no-cache``
+    (``private, no-store`` if ``default`` is ``no-store``): a shared cache that stored one person's answer
+    would otherwise give it to the next, even after asking with ``If-None-Match``.
+    """
+    value = declared or default
+    if not visitor or "private" in value or "no-store" in value:
+        return value
+    return "private, no-store" if default == "no-store" else "private, no-cache"
+
+
 def base_path(request: Request) -> str:
     """The URL prefix the app is served under (ASGI ``root_path``): ``""`` or e.g. ``"/app"``."""
     return str(request.scope.get("root_path", "")).rstrip("/")
@@ -44,12 +63,18 @@ def json_error(
     *,
     details: Any = None,
     headers: Mapping[str, str] | None = None,
+    context: Context | None = None,
     **extra: Any,
 ) -> JSONResponse:
-    """The one error shape every Rational endpoint returns: ``{"error": {code, message, details?}}``."""
+    """The one error shape every Rational endpoint returns: ``{"error": {code, message, details?}}``.
+
+    With a ``context``, the framework's own messages in it are in the visitor's language.
+    """
     error: dict[str, Any] = {"code": code, "message": message}
     if details is not None:
         error["details"] = details
+    if context is not None:
+        error = context.localize(error)
     return JSONResponse(
         {**extra, "error": error}, status_code=status, headers={"Cache-Control": "no-store", **(headers or {})}
     )
@@ -62,6 +87,7 @@ def declared_length(request: Request) -> int:
 
 
 def csrf_ok(request: Request, session: Session) -> bool:
+    """True if the request's CSRF header matches the session's token."""
     return same_text(request.headers.get(CSRF_HEADER, ""), session.csrf)
 
 
@@ -151,6 +177,7 @@ class ScopedCORS:
         )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Apply CORS handling to requests under ``prefix``; every other request goes straight to the app."""
         path = str(scope.get("path", ""))
         covered = scope["type"] == "http" and (path == self.prefix or path.startswith(self.prefix + "/"))
         await (self.cors if covered else self.app)(scope, receive, send)
@@ -163,6 +190,7 @@ class SecurityHeadersMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Pass the request on, adding the security headers that the response does not set itself."""
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
@@ -185,12 +213,14 @@ class BodyLimitMiddleware:
     is being read (chunked encoding) stops at the limit. Either way the answer is 413.
     """
 
-    def __init__(self, app: ASGIApp, *, limit: int) -> None:
+    def __init__(self, app: ASGIApp, *, limit: int, exempt: Sequence[str] = ()) -> None:
         self.app = app
         self.limit = limit
+        self.exempt = tuple(exempt)  # paths whose handler counts the bytes itself (uploads)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
+        """Answer 413 for a request body over ``limit`` bytes, by its declared length or as it is read."""
+        if scope["type"] != "http" or str(scope["path"]).endswith(self.exempt):
             await self.app(scope, receive, send)
             return
         declared = next((value for name, value in scope["headers"] if name == b"content-length"), b"")
@@ -222,6 +252,7 @@ class StaticDirectory(StaticFiles):
         self._warned: set[str] = set()
 
     def lookup_path(self, path: str) -> tuple[str, os.stat_result | None]:
+        """Find the file as the base class does; in debug mode, warn once per path spelled with other capitals."""
         full_path, stat = super().lookup_path(path)
         if stat is not None and self.debug() and path not in self._warned:
             spelled = actual_spelling(str(self.directory), path)

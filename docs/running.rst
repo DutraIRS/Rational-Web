@@ -60,6 +60,9 @@ logs a warning the first time a URL under ``app.static`` is spelled differently 
    (below). Otherwise run one worker per container, or use sticky sessions when you run several
    (``--workers N`` prints a reminder without them).
 
+Probes for a load balancer or an orchestrator, and Prometheus metrics, are described in
+:doc:`health-and-metrics`; keeping results in memory or Redis, in :doc:`caching`.
+
 Stopping
 --------
 
@@ -108,9 +111,10 @@ Logging in or out gives the session a new id. The old record is deleted at once,
 still holding the old id finds it gone and drops it instead of writing it back, so a signed-out
 session cannot come back. JSON-compatible ``State(scope="session")`` values travel with the
 session; anything else stays worker-local. Open pages are worker-local too unless you enable
-resumable pages (next section). Any other backend (a database, say) only has to implement
-:class:`~rational.stores.SessionDriver`: five async methods, ``get``, ``set``, ``cas``
-(an atomic compare-and-swap), ``touch`` and ``delete``.
+resumable pages (next section). Any other backend only has to implement
+:class:`~rational.stores.KeyValueStore`: six async methods, ``get``, ``set``, ``cas`` (an atomic
+compare-and-swap), ``touch``, ``delete`` and ``close`` (the app calls it when it stops). The same store
+can also hold page snapshots, rate limits and the once-only marks of sign-in links.
 
 Resumable pages
 ---------------
@@ -161,13 +165,27 @@ the pages held by the others::
         bus=RedisBus(url=REDIS_URL),
     )
 
-Each save publishes the session id on one shared channel (``rational:sessions``); a worker that shows
+Each save publishes a hash of the session id (never the id itself) on one shared channel
+(``rational:sessions``); a worker that shows
 that session's data merges the newer record in, which marks its pages dirty and pushes. Each worker
 holds a single subscription, however many sessions it serves. Delivery is best effort and at most
 once, so a missed message only delays the update to the page's next event. ``app.bus`` is also yours
 for other channels (``await app.bus.publish(channel, text)`` and
 ``await app.bus.subscribe(channel, callback)``). The bus reconnects by itself after losing Redis.
 CI runs the Redis bus and driver against a live server, with the SQL drivers against real Postgres.
+
+No Redis? ``PostgresBus`` carries the same messages over PostgreSQL ``LISTEN``/``NOTIFY``, so that
+several workers need only the database (``pip install "rational[postgres]"``)::
+
+    from rational import PostgresBus
+
+    app = App(live_session=True, session_store=PersistentSessionStore(driver), bus=PostgresBus(DATABASE_URL))
+
+It takes a DSN, or an ``asyncpg`` pool you already have (one connection of it listens, so the pool
+needs at least two). A message of any size up to 16 MiB arrives whole, although one notification
+holds less than 8,000 bytes: larger messages travel in pieces. If the connection is lost, the bus
+connects again with a growing delay and issues ``LISTEN`` again. Messages sent while it was away are
+missed, as they are with Redis pub/sub, which keeps nothing for a client that is not there.
 
 Client-side navigation
 ----------------------
@@ -179,7 +197,7 @@ the page in place instead, with no reload and no flash::
 
 The browser fetches the next page's HTML, swaps the body, title, description and page styles,
 updates the address bar and history, and moves focus to ``<main>`` (or the first ``<h1>``).
-Back and forward work. ``self.navigate(url)`` and ``raise Redirect(url)`` navigate the same way.
+Back and forward work. ``self.navigate(url)`` and ``raise redirect(url)`` navigate the same way.
 
 Things that still do a normal load: links with ``target``, ``download``, ``rel="external"`` or
 ``data-rw-reload``, modified clicks (Ctrl, Shift, Alt, Cmd), other origins, and any response that
@@ -193,6 +211,21 @@ to a normal load. Two caveats:
 The old page's server-side view and background tasks stop when its stream closes and the page
 expires. Static export ignores ``client_nav``.
 
+.. _view-transitions:
+
+View transitions
+~~~~~~~~~~~~~~~~
+
+``App(view_transitions=True)`` animates the change from one page to the next with the browser's view
+transitions: by default, the old page fades into the new one. It works on two paths:
+
+* With ``client_nav``, the swap runs inside ``document.startViewTransition()``, in browsers that have it.
+* On full page loads, the theme adds ``@view-transition { navigation: auto; }``, which browsers that support
+  cross-document transitions follow. Others load the page as usual.
+
+Give an element a ``view-transition-name`` (``Style(raw={"view-transition-name": "hero"})``) on both pages to
+animate it from its old place to its new one.
+
 .. _static-export:
 
 Static export
@@ -205,12 +238,13 @@ and host them anywhere (GitHub Pages, Netlify, S3, a CDN)::
    $ python app.py --export site/ --root-path /my-repo     # served under a sub-path (a GitHub Pages project)
 
 This writes ``site/index.html``, ``site/<path>/index.html``, ``site/_rational/theme.css``,
-a ``404.html`` and a copy of every directory mounted with ``app.static``. A route that ends in
+a ``404.html`` and a copy of every directory mounted with ``app.static``; with client components,
+also ``runtime.js``, ``islands.js`` and each component's compiled module. A route that ends in
 ``.html`` keeps that file name, so ``/docs/faq.html`` is written as ``site/docs/faq.html`` and an
 existing site keeps its URLs. With ``--root-path``, root-relative links and ``app.static`` URLs get the
 prefix, as they do when serving. Only pages that work without a server are exported: those with no
-``auth="required"`` and no interactivity (any page that loads the browser runtime, such as one
-with event handlers). Everything else is listed as skipped with the reason, and the command exits
+``auth="required"`` and no server events (event handlers on server components). Client components
+are fine, since they run in the browser. Everything else is listed as skipped with the reason, and the command exits
 non-zero if nothing could be exported. The same export is available from code as
 :func:`rational.export.export_site`.
 
@@ -296,7 +330,7 @@ Any ASGI server
    ``App`` is an ASGI application::
 
       uvicorn app:app --host 0.0.0.0 --port 8000 --proxy-headers
-      gunicorn app:app -k uvicorn.workers.UvicornWorker -w 1
+      gunicorn app:app -k uvicorn_worker.UvicornWorker -w 1    # pip install uvicorn-worker
 
 The module entry point
    Run an app without a ``__main__`` block, or with an import string::
@@ -312,7 +346,10 @@ Inside an existing FastAPI application
 
 Behind a reverse proxy / CDN
    Terminate TLS at the proxy, forward ``X-Forwarded-Proto`` so cookies get ``Secure``,
-   and cache ``/_rational/*.js|css`` aggressively (their URLs are content-hashed).
+   and cache ``/_rational/*.js|css`` aggressively (their URLs are content-hashed). Unless the
+   proxy runs on the same machine, list its address in ``FORWARDED_ALLOW_IPS``: the app ignores
+   ``X-Forwarded-*`` headers from anyone else, so every visitor would seem to come from the proxy
+   (one rate limit for all of them) and cookies would lose ``Secure``.
 
    To talk to the proxy over a Unix socket, keep the socket in a folder only the app and the
    proxy can enter: uvicorn always makes the socket itself world-writable (mode 0666), so the

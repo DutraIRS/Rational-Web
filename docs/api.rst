@@ -5,7 +5,7 @@ Application
 -----------
 
 .. autoclass:: rational.App
-   :members: page, socket, service, include, url_for, on_startup, on_shutdown, on_error, authenticate, signer, box, static, run
+   :members: page, socket, service, include, url_for, on_startup, on_shutdown, on_error, authenticate, roles, signer, box, static, run
 
 .. autoclass:: rational.Limits
 
@@ -18,6 +18,9 @@ Application
 .. autoclass:: rational.Context
    :members:
 
+.. automodule:: rational.access
+   :members: role, permission, requires, Need
+
 Components
 ----------
 
@@ -27,6 +30,16 @@ Components
 .. autoclass:: rational.Page
 
 .. autoclass:: rational.State
+
+.. autoclass:: rational.computed
+
+.. autofunction:: rational.watch
+
+.. automodule:: rational.components.suspense
+   :members: Suspense, Skeleton
+
+.. automodule:: rational.components.boundary
+   :members: ErrorBoundary
 
 Primitives
 ----------
@@ -38,7 +51,19 @@ Primitives
    :members: Stack, Row, Column, Grid, Card, Container, Spacer, Divider
 
 .. automodule:: rational.components.forms
-   :members: Form, Input, Textarea, Select, Checkbox
+   :members: Form, Input, Textarea, Select, Checkbox, FileInput
+
+.. automodule:: rational.components.pickers
+   :members: RadioGroup, DatePicker, Combobox
+
+.. automodule:: rational.components.datagrid
+   :members: DataGrid, GridColumn, GridView, grid_view
+
+.. automodule:: rational.components.lists
+   :members: VirtualList
+
+.. automodule:: rational.components.sortable
+   :members: SortableList
 
 .. automodule:: rational.components.modelform
    :members: ModelForm
@@ -46,11 +71,16 @@ Primitives
 .. automodule:: rational.components.overlay
    :members: Modal, Tabs, Table, Toast, Toasts, Menu, MenuItem
 
+.. _api-events:
+
 Events
 ------
 
 .. automodule:: rational.events
    :members:
+
+.. automodule:: rational.eventdata
+   :members: Pointer, KeyPress, Scroll, Touch, TouchPoint, Drag, Modifiers, EventData
 
 Styling
 -------
@@ -76,6 +106,23 @@ Client components
 
 .. autoexception:: rational.client.ClientCompileError
 
+.. autoclass:: rational.client.Ref
+   :members: current
+
+.. autodata:: rational.client.browser
+   :annotation:
+
+.. autofunction:: rational.client.npm
+
+.. autofunction:: rational.client.js_module
+
+.. autofunction:: rational.client.new
+
+.. autodata:: rational.client.JSValue
+   :annotation:
+
+.. autoexception:: rational.client.BrowserOnlyError
+
 Services and data
 -----------------
 
@@ -87,6 +134,9 @@ Services and data
 .. autoclass:: rational.backend.database.Database
    :members:
 
+.. automodule:: rational.backend.migrations
+   :members: init, revision, upgrade, downgrade, current, history, MigrationError
+
 Sessions
 --------
 
@@ -97,7 +147,29 @@ Sessions
    :members:
 
 .. automodule:: rational.stores
-   :members: PersistentSessionStore, RedisSessionDriver, SQLSessionDriver, MemorySessionDriver, SessionDriver
+   :members: PersistentSessionStore, RedisSessionDriver, SQLSessionDriver, MemorySessionDriver, KeyValueStore,
+      claim_once
+
+Files
+-----
+
+.. automodule:: rational.storage
+   :members: Storage, LocalStorage, UploadedFile
+
+.. automodule:: rational.s3
+   :members: S3Storage, StorageError
+
+.. automodule:: rational.filetypes
+   :members: TypeRules, UploadRule, check_type, extension_type, sniff, clean_name, UnsupportedTypeError
+
+Bus
+---
+
+.. automodule:: rational.bus
+   :members: Bus, MemoryBus, RedisBus
+
+.. automodule:: rational.postgresbus
+   :members: PostgresBus
 
 Security, cookies and sockets
 -----------------------------
@@ -114,6 +186,9 @@ Security, cookies and sockets
 .. autoclass:: rational.backend.database.Repository
    :members:
 
+.. automodule:: rational.admin
+   :members: Admin, ModelAdmin
+
 Jobs and email
 --------------
 
@@ -125,6 +200,27 @@ Jobs and email
 
 .. automodule:: rational.accounts
    :members: Accounts
+
+.. automodule:: rational.notifications
+   :members: Notifier, Notification, NotificationBell, NotificationStore, MemoryNotificationStore, SQLNotificationStore
+
+.. automodule:: rational.webpush
+   :members: WebPush, PushError, new_vapid_key, encrypt, vapid_authorization
+
+.. automodule:: rational.passkeys
+   :members: Passkeys, Passkey, PasskeyError
+
+.. automodule:: rational.twofactor
+   :members: TwoFactor, Verified, new_secret, totp, new_recovery_codes, hash_recovery_code
+
+.. automodule:: rational.health
+   :members: Health, ping
+
+.. automodule:: rational.metrics
+   :members: Metrics, Counter, Gauge, Histogram
+
+.. automodule:: rational.cache
+   :members: cached, invalidate, invalidate_all, LRUMemoryStore
 
 .. automodule:: rational.seo
    :members: Seo, structured
@@ -145,6 +241,29 @@ Errors and redirects
    :members:
 
 .. autofunction:: rational.local_path
+
+Internationalization
+--------------------
+
+.. autoclass:: rational.I18n
+   :members: from_directory, locales, resolve, negotiate, translate, lookup
+
+.. automodule:: rational.messages
+   :members: Message, localize, pydantic_message
+
+.. automodule:: rational.pwa
+   :members: Pwa, Icon
+
+.. automodule:: rational.content
+   :members: Collection, Entry, Heading, ContentError, slugify
+
+.. automodule:: rational.formatting
+   :members: format_number, format_percent, format_date, format_time, format_datetime, locale_data
+
+.. automodule:: rational.plurals
+   :members: plural_category, ordinal_category, operands, Operands
+
+.. automethod:: rational.context.Context.localize
 
 Concurrency
 -----------

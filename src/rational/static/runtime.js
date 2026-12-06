@@ -20,20 +20,52 @@
   const queue = [];
   const timers = new Map();
 
+  // The runtime's own notices: English here, the visitor's language when the page's manifest carries it
+  // (the app translated rw.browser.<name>). fill() puts values into a text's {placeholders}; an unknown one stays.
+  const say = (name, english) => (M.msg && M.msg[name]) || english;
+  const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const fill = (text, values) => text.replace(/\{(\w+)\}/g, (whole, key) => (hasOwn(values, key) ? String(values[key]) : whole));
+
   // ---- event delegation ------------------------------------------------------------
-  const DOM_EVENTS = { click: "click", input: "input", change: "change", submit: "submit", keydown: "keydown", focusout: "blur" };
+  // Events that bubble are caught once, on the document. Focus is caught as focusin/focusout, which bubble.
+  const DOM_EVENTS = {
+    click: "click", input: "input", change: "change", submit: "submit", keydown: "keydown", focusout: "blur",
+    focusin: "focus", keyup: "keyup", pointerdown: "pointerdown", pointerup: "pointerup", pointermove: "pointermove",
+    pointercancel: "pointercancel", touchstart: "touchstart", touchmove: "touchmove", touchend: "touchend",
+    touchcancel: "touchcancel", dragstart: "dragstart", dragover: "dragover", drop: "drop", dragend: "dragend",
+  };
+  // These do not bubble. They are caught on their way down to the target (capture), and an element only
+  // hears about itself, so a handler on a list does not fire for each of its rows.
+  const EXACT_EVENTS = { pointerenter: "pointerenter", pointerleave: "pointerleave", scroll: "scroll" };
+  // Events that arrive in streams: sent at most this often (ms), newest last, unless the element says
+  // data-rw-throttle-<event>. Together they stay well inside the server's rate limit for events.
+  const STREAM_MS = { pointermove: 100, scroll: 100, touchmove: 100, dragover: 100 };
+  const STREAM_GAP_MS = 60;  // between any two streamed sends that use the default
+  const streams = new Set();  // streamed events waiting for their turn
+  let lastStreamed = 0;
 
   for (const [domType, name] of Object.entries(DOM_EVENTS)) {
     document.addEventListener(domType, (e) => {
+      if (domType === "dragstart" || domType === "dragover" || domType === "drop") dragPhase(domType, e);
       handle(e, name);
+      if (domType === "dragend") { dragging = null; clearDragMarks(); }  // after its handler has heard the item
       if (domType === "keydown" && e.key === "Enter" && !e.isComposing) handle(e, "enter");
-    });
+    }, { passive: domType.startsWith("touch") });
   }
 
-  function handle(e, name) {
+  for (const [domType, name] of Object.entries(EXACT_EVENTS)) {
+    document.addEventListener(domType, (e) => {
+      handle(e, name, true);
+      // Hover is for a mouse or a pen: a finger leaves nothing to hover over.
+      if (name !== "scroll" && e.pointerType !== "touch") handle(e, "hover", true);
+    }, true);
+  }
+
+  function handle(e, name, exact) {
     const target = e.target instanceof Element ? e.target : null;
     if (!target) return;
-    const el = target.closest(`[data-rw-on-${name}],[data-rw-js-${name}],[data-rw-x-${name}]`);
+    const selector = `[data-rw-on-${name}],[data-rw-js-${name}],[data-rw-x-${name}]`;
+    const el = exact ? (target.matches(selector) ? target : null) : target.closest(selector);
     if (!el) return;
     const ops = el.getAttribute(`data-rw-js-${name}`);
     const handler = el.getAttribute(`data-rw-on-${name}`);
@@ -50,6 +82,7 @@
       timers.set(el, setTimeout(() => { timers.delete(el); enqueue(handler, name, el, e); }, INPUT_DEBOUNCE_MS));
       return;
     }
+    if (STREAM_MS[name]) { stream(el, name, e); return; }
     flushPendingInputs();
     enqueue(handler, name, el, e);
   }
@@ -62,9 +95,44 @@
       const h = el.getAttribute("data-rw-on-input");
       if (h) enqueue(h, "input", el, null);
     }
+    // And that the last place the pointer was reaches the server before the click that ends the move.
+    for (const st of Array.from(streams)) release(st);
+  }
+
+  // A streamed event goes at once if its time has come, and otherwise once it has: the newest one is sent.
+  function stream(el, name, e) {
+    const st = (el.__rwStream ||= {})[name] ||= { el, name, last: 0, timer: 0, e: null };
+    st.e = e;
+    if (!st.timer) settle(st);
+  }
+
+  function settle(st) {
+    const own = Number(st.el.getAttribute(`data-rw-throttle-${st.name}`));
+    const now = Date.now();
+    let wait = st.last + (own > 0 ? own : STREAM_MS[st.name]) - now;
+    if (!(own > 0)) wait = Math.max(wait, lastStreamed + STREAM_GAP_MS - now);
+    if (wait > 0) {
+      st.timer = setTimeout(() => settle(st), wait);
+      streams.add(st);
+    } else {
+      release(st);
+    }
+  }
+
+  function release(st) {
+    clearTimeout(st.timer);
+    st.timer = 0;
+    streams.delete(st);
+    const handler = st.el.getAttribute(`data-rw-on-${st.name}`);
+    const e = st.e;
+    st.e = null;
+    if (!handler || !e || !st.el.isConnected) return;
+    st.last = lastStreamed = Date.now();
+    enqueue(handler, st.name, st.el, e);
   }
 
   function valueOf(el) {
+    if (el.getAttribute("role") === "radiogroup") return el.querySelector("input:checked")?.value ?? null;
     if (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) return el.checked;
     if (el instanceof HTMLSelectElement && el.multiple) return Array.from(el.selectedOptions, (o) => o.value);
     return "value" in el ? el.value : null;
@@ -79,20 +147,222 @@
     return out;
   }
 
+  // What the browser reports about an event, in the shapes of rational.eventdata. The server checks every
+  // field again; these only keep what the browser can tell it inside sane bounds.
+  const num = (v) => (Number.isFinite(v) ? v : 0);
+  const int = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.trunc(num(v))));
+
+  function modifiers(e) {
+    return { ctrl: Boolean(e.ctrlKey), alt: Boolean(e.altKey), shift: Boolean(e.shiftKey), meta: Boolean(e.metaKey) };
+  }
+
+  function pointerData(el, e) {
+    const r = el.getBoundingClientRect();
+    return {
+      x: num(e.clientX), y: num(e.clientY), offset_x: num(e.clientX - r.left), offset_y: num(e.clientY - r.top),
+      width: num(r.width), height: num(r.height), button: int(e.button, -1, 31), buttons: int(e.buttons, 0, 31),
+      pointer_type: ["mouse", "pen", "touch"].includes(e.pointerType) ? e.pointerType : "mouse",
+      pointer_id: int(e.pointerId, 0, 2 ** 31), ...modifiers(e),
+    };
+  }
+
+  function keyData(_el, e) {
+    return { key: String(e.key).slice(0, 64), code: String(e.code || "").slice(0, 64), repeat: Boolean(e.repeat), ...modifiers(e) };
+  }
+
+  function scrollData(el) {
+    return {
+      top: num(el.scrollTop), left: num(el.scrollLeft), content_height: num(el.scrollHeight),
+      content_width: num(el.scrollWidth), view_height: num(el.clientHeight), view_width: num(el.clientWidth),
+    };
+  }
+
+  function touchData(el, e) {
+    const r = el.getBoundingClientRect();
+    const points = (list) => Array.from(list || [], (t) => ({
+      id: int(t.identifier, 0, 2 ** 53), x: num(t.clientX), y: num(t.clientY),
+      offset_x: num(t.clientX - r.left), offset_y: num(t.clientY - r.top),
+    })).slice(0, 20);
+    return { touches: points(e.touches), changed: points(e.changedTouches), width: num(r.width), height: num(r.height), ...modifiers(e) };
+  }
+
+  function dragData(el, e) {
+    const ended = e.type === "dragend";
+    return {
+      ...pointerData(el, e), item: dragging ? dragging.item : null, keyboard: Boolean(e.rwKeyboard),
+      dropped: ended ? e.rwDropped ?? Boolean(dragging && dragging.dropped) : null,
+    };
+  }
+
+  const DATA_OF = {
+    click: pointerData, pointerdown: pointerData, pointerup: pointerData, pointermove: pointerData,
+    pointercancel: pointerData, pointerenter: pointerData, pointerleave: pointerData,
+    keydown: keyData, keyup: keyData, enter: keyData, scroll: scrollData,
+    touchstart: touchData, touchmove: touchData, touchend: touchData, touchcancel: touchData,
+    dragstart: dragData, dragover: dragData, drop: dragData, dragend: dragData,
+  };
+
   function payloadFor(name, el, e) {
     if (name === "submit") return { form: formData(el) };
-    if (name === "input" || name === "change" || name === "blur") return { value: valueOf(el) };
-    if (name === "keydown" || name === "enter") return { key: e ? e.key : null, value: valueOf(el) };
-    return {};
+    if (name === "input" || name === "change" || name === "blur" || name === "focus") return { value: valueOf(el) };
+    const build = DATA_OF[name];
+    const data = build && e ? { data: build(el, e) } : {};
+    if (name === "keydown" || name === "enter" || name === "keyup") return { key: e ? e.key : null, value: valueOf(el), ...data };
+    if (name === "hover") return { value: Boolean(e) && e.type === "pointerenter" };
+    return data;
   }
+
+  // ---- drag and drop -------------------------------------------------------------------------
+  // drag="item" on an element makes it draggable (data-rw-drag); an on_drop handler makes a drop target.
+  // The mouse uses the browser's own drag and drop. The keyboard path: Space or Enter on a draggable element
+  // picks it up, the arrow keys move between drop targets, Space or Enter drops, Escape cancels. It fires
+  // the same events (dragstart, dragover, drop, dragend), flagged keyboard, and announces each step.
+  // What is dragged and whether it was dropped are kept here, not read back from the browser's dataTransfer,
+  // which engines fill differently (WebKit can hide a custom type until the drop and report no dropEffect).
+  const DROP = "[data-rw-on-drop],[data-rw-js-drop],[data-rw-x-drop]";
+  const ITEM_TYPE = "application/x-rational-item";
+  let dragging = null;  // { item, dropped } from a dragstart on this page to its dragend (item null for text, a link...)
+  let grab = null;  // { el, targets, at } during a keyboard drag
+
+  function dragPhase(type, e) {
+    const target = e.target instanceof Element ? e.target : null;
+    if (!target) return;
+    if (type === "dragstart") {
+      const el = target.closest("[data-rw-drag]");
+      const drag = dragging = { item: el ? el.getAttribute("data-rw-drag") : null, dropped: false };
+      // Marked once the browser has taken its picture of the element, which follows the pointer undimmed.
+      if (el) setTimeout(() => { if (dragging === drag) el.setAttribute("data-rw-dragging", ""); }, 0);
+      if (el && e.dataTransfer) {
+        e.dataTransfer.setData(ITEM_TYPE, dragging.item);  // Firefox does not start a drag without data
+        e.dataTransfer.effectAllowed = "move";
+      }
+      // dragend goes to the element picked up. One that left the page during the drag (a re-render replaced
+      // it) does not pass it on to the document, so it says here that the drag is over.
+      target.addEventListener("dragend", () => { if (!target.isConnected) { dragging = null; clearDragMarks(); } }, { once: true });
+    } else {
+      // A drag that began somewhere else (a file from the desktop) had no dragstart here, so it has no item.
+      const zone = target.closest(DROP);
+      if (zone) {
+        e.preventDefault();  // tells the browser a drop is welcome here
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+        if (type === "drop" && dragging) dragging.dropped = true;
+      }
+      markDrop(type === "dragover" ? zone : null);
+    }
+  }
+
+  // data-rw-dragging marks the element being dragged; once the drag is over, nothing is marked.
+  function clearDragMarks() {
+    markDrop(null);
+    for (const el of document.querySelectorAll("[data-rw-dragging]")) el.removeAttribute("data-rw-dragging");
+  }
+
+  // data-rw-drop-over marks the drop target the drag is over, so CSS can show it.
+  function markDrop(zone) {
+    for (const t of document.querySelectorAll("[data-rw-drop-over]")) {
+      if (t !== zone) t.removeAttribute("data-rw-drop-over");
+    }
+    if (zone) zone.setAttribute("data-rw-drop-over", "");
+  }
+
+  document.addEventListener("dragleave", (e) => {
+    const zone = e.target instanceof Element ? e.target.closest("[data-rw-drop-over]") : null;
+    if (zone && !(e.relatedTarget instanceof Element && zone.contains(e.relatedTarget))) zone.removeAttribute("data-rw-drop-over");
+  });
+
+  function announce(text) {
+    let region = document.getElementById("rw-announcer");
+    if (!region) {
+      region = document.createElement("div");
+      region.id = "rw-announcer";
+      region.setAttribute("role", "status");
+      region.setAttribute("aria-live", "assertive");
+      region.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap";
+      document.body.appendChild(region);
+    }
+    region.textContent = "";
+    region.textContent = text;
+  }
+
+  function labelOf(el, unnamed) {
+    return el.getAttribute("aria-label") || el.textContent.replace(/\s+/g, " ").trim().slice(0, 60) || el.getAttribute("data-rw-drag") || unnamed;
+  }
+  const itemName = (el) => labelOf(el, say("drag_item", "item"));
+  const targetName = (el) => labelOf(el, say("drag_target", "drop target"));
+
+  // An event of our own, shaped like the browser's, for a drag made with the keys.
+  function dragEvent(type, el, key, dropped) {
+    const r = el.getBoundingClientRect();
+    return {
+      type, target: el, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0, buttons: 0,
+      ctrlKey: key.ctrlKey, altKey: key.altKey, shiftKey: key.shiftKey, metaKey: key.metaKey,
+      rwKeyboard: true, rwDropped: dropped, preventDefault() {},
+    };
+  }
+
+  function pickUp(el, key) {
+    const targets = Array.from(document.querySelectorAll(DROP)).filter((t) => t !== el && !el.contains(t) && t.getClientRects().length);
+    if (!targets.length) return;
+    key.preventDefault();
+    grab = { el, targets, at: -1 };
+    dragging = { item: el.getAttribute("data-rw-drag"), dropped: false };
+    el.setAttribute("data-rw-dragging", "");
+    handle(dragEvent("dragstart", el, key), "dragstart");
+    announce(fill(say("drag_picked_up", "Picked up {item}. Use the arrow keys to choose where to drop it, Space or Enter to drop, Escape to cancel."), { item: itemName(el) }));
+  }
+
+  function moveGrab(step, key) {
+    grab.at = Math.min(Math.max(grab.at + step, 0), grab.targets.length - 1);
+    const zone = grab.targets[grab.at];
+    markDrop(zone);
+    zone.scrollIntoView({ block: "nearest" });
+    handle(dragEvent("dragover", zone, key), "dragover");
+    announce(fill(say("drag_over", "{target}, {position} of {total}"), { target: targetName(zone), position: grab.at + 1, total: grab.targets.length }));
+  }
+
+  function letGo(drop, key) {
+    const { el, targets, at } = grab;
+    grab = null;
+    const zone = drop ? targets[at] : null;
+    if (zone) handle(dragEvent("drop", zone, key), "drop");
+    markDrop(null);
+    el.removeAttribute("data-rw-dragging");
+    handle(dragEvent("dragend", el, key, Boolean(zone)), "dragend");
+    dragging = null;
+    announce(zone
+      ? fill(say("drag_dropped", "Dropped {item} on {target}"), { item: itemName(el), target: targetName(zone) })
+      : say("drag_cancelled", "Cancelled"));
+  }
+
+  const GRAB_STEPS = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+
+  document.addEventListener("keydown", (e) => {
+    const target = e.target instanceof Element ? e.target : null;
+    if (!grab) {
+      if (target && target.hasAttribute("data-rw-drag") && (e.key === " " || e.key === "Enter") && !e.defaultPrevented && !e.isComposing) pickUp(target, e);
+    } else if (e.key in GRAB_STEPS) {
+      e.preventDefault();
+      moveGrab(GRAB_STEPS[e.key], e);
+    } else if (e.key === " " || e.key === "Enter") {
+      e.preventDefault();
+      if (grab.at < 0) announce(say("drag_choose_first", "Choose a place to drop it first.")); else letGo(true, e);
+    } else if (e.key === "Escape" || e.key === "Tab") {
+      if (e.key === "Escape") e.preventDefault();
+      letGo(false, e);
+    }
+  });
+
+  document.addEventListener("focusout", (e) => {
+    if (grab && e.target === grab.el) letGo(false, e);
+  });
 
   // ---- transport ------------------------------------------------------------------------
   function enqueue(handler, name, el, e) {
     const payload = payloadFor(name, el, e);
     const snapshot = pendingSnapshot;
     pendingSnapshot = null;
-    if (name === "input") {
-      const pending = queue.find((q) => q.handler === handler && q.name === "input");
+    if (name === "input" || STREAM_MS[name]) {
+      const pending = queue.find((q) => q.handler === handler && q.name === name);
       if (pending) { pending.payload = payload; return; }
     }
     queue.push({ handler, name, el, payload, snapshot });
@@ -119,19 +389,16 @@
     busy = true;
     const mine = epoch;
     const el = item.el;
-    document.documentElement.setAttribute("data-rw-busy", "");
-    if (el && item.name !== "input") el.setAttribute("aria-busy", "true");
+    // A stream of small events is not something the user waits for: no progress bar, no busy element.
+    const quiet = Boolean(STREAM_MS[item.name]);
+    if (!quiet) document.documentElement.setAttribute("data-rw-busy", "");
+    if (el && item.name !== "input" && !quiet) el.setAttribute("aria-busy", "true");
     try {
-      const res = await fetch(M.endpoint, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "X-RW-CSRF": M.csrf },
-        body: JSON.stringify({ v: PROTOCOL, page: M.page, rev, handler: item.handler, payload: item.payload }),
-      });
+      const started = performance.now();
+      const res = await send(item);
       if (mine !== epoch) return;  // we navigated away while this was in flight
       if (res.status === 410) { location.reload(); return; }
-      const data = await res.json().catch(() => ({ error: { code: "bad_response", message: "Unexpected response" } }));
-      if (mine !== epoch) return;
+      const data = res.data || { error: { code: "bad_response", message: say("bad_response", "Unexpected response") } };
       const refused = data.error?.code;  // the event did not run (a handler's own 403 has other codes)
       if (res.status === 403 && (refused === "session" || refused === "csrf")) {
         if (refused === "session" || item.retried) { location.reload(); return; }
@@ -144,14 +411,18 @@
       const seq = typeof data.seq === "number" ? data.seq : Infinity;
       held.sort((a, b) => a.seq - b.seq);
       while (held.length && held[0].seq < seq) apply(held.shift());
-      apply(data);
+      apply(data, { handler: item.handler, event: item.name, payload: item.payload, ms: performance.now() - started });
       while (held.length) apply(held.shift());
       if (data.error) { rollback(item, data); showError(data.error, el); }
       else if (el && item.name === "submit") clearErrors(el);
+      else if (el) { const field = el.closest("[data-rw-field]"); if (field) clearErrors(field); }
+      if (item.file) uploadStatus(item, data.error ? "error" : "done", data.error);
     } catch (err) {
       while (held.length) apply(held.shift());
       rollback(item, null);
-      emit(document, "rw:offline", { error: String(err) });
+      const message = say("offline", "Could not reach the server");
+      if (item.file) uploadStatus(item, "error", { code: "offline", message });
+      emit(document, "rw:offline", { error: String(err), message });
       if (M.debug) console.error("[rational]", err);
     } finally {
       if (el) el.removeAttribute("aria-busy");
@@ -161,9 +432,216 @@
     }
   }
 
+  // An event goes as JSON. A file goes as the raw body of a request of its own, for the handler that its input
+  // has now (an earlier event may have rendered it again), and shows its progress as it goes.
+  async function send(item) {
+    if (item.file) return sendFile(item);
+    const res = await fetch(M.endpoint, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-RW-CSRF": M.csrf },
+      body: JSON.stringify({ v: PROTOCOL, page: M.page, rev, handler: item.handler, payload: item.payload }),
+    });
+    return { status: res.status, data: await res.json().catch(() => null) };
+  }
+
+  function sendFile(item) {
+    const handler = item.el.getAttribute("data-rw-on-upload") || "";
+    const query = new URLSearchParams({ page: M.page, rev: String(rev), handler, name: item.file.name });
+    uploadStatus(item, "uploading");
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();  // fetch() cannot tell how much of a body has gone
+      xhr.open("POST", `${M.upload}?${query}`);
+      xhr.setRequestHeader("X-RW-CSRF", M.csrf);
+      xhr.upload.onprogress = (e) => uploadStatus(item, "uploading", null, e.loaded);
+      xhr.onload = () => {
+        let data = null;
+        try { data = JSON.parse(xhr.responseText); } catch { /* not JSON: the pump answers it as a bad response */ }
+        resolve({ status: xhr.status, data });
+      };
+      xhr.onerror = xhr.onabort = () => reject(new Error("the upload did not reach the server"));
+      xhr.send(item.file);  // with the file's own type as its Content-Type, when the browser knows it
+    });
+  }
+
   async function refreshCsrf() {
     const res = await fetch((M.base || "") + "/_rational/csrf", { credentials: "same-origin" });
     M.csrf = (await res.json()).csrf;
+  }
+
+  // ---- passkeys --------------------------------------------------------------------------------
+  // A passkey button (rational.passkeys) carries the options the server rendered, so the browser's dialog
+  // opens within the click, as Safari requires; the answer goes to the button's on_passkey handler, as JSON
+  // with base64url for the binary parts. A cancelled dialog sends {error: "NotAllowedError"}.
+  const fromB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+  const toB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+  function credentialJSON(cred) {
+    const r = cred.response;
+    const response = { clientDataJSON: toB64(r.clientDataJSON) };
+    if (r.attestationObject) {
+      response.attestationObject = toB64(r.attestationObject);
+      response.transports = typeof r.getTransports === "function" ? r.getTransports() : [];
+    } else {
+      response.authenticatorData = toB64(r.authenticatorData);
+      response.signature = toB64(r.signature);
+      response.userHandle = r.userHandle ? toB64(r.userHandle) : null;
+    }
+    return { id: cred.id, type: cred.type, response };
+  }
+
+  async function passkey(el) {
+    const handler = el.getAttribute("data-rw-on-passkey");
+    let value;
+    try {
+      const { mode, options: o } = JSON.parse(el.getAttribute("data-rw-passkey"));
+      if (!window.PublicKeyCredential) throw Object.assign(new Error("no passkeys in this browser"), { name: "NotSupportedError" });
+      o.challenge = fromB64(o.challenge);
+      if (o.user) o.user.id = fromB64(o.user.id);
+      for (const c of [...(o.excludeCredentials || []), ...(o.allowCredentials || [])]) c.id = fromB64(c.id);
+      const cred = mode === "create"
+        ? await navigator.credentials.create({ publicKey: o })
+        : await navigator.credentials.get({ publicKey: o });
+      value = credentialJSON(cred);
+    } catch (err) {
+      value = { error: (err && err.name) || "Error", message: String((err && err.message) || err) };
+    }
+    if (handler && el.isConnected) {
+      queue.push({ handler, name: "passkey", el, payload: { value }, snapshot: null });
+      pump();
+    }
+  }
+
+  // ---- web push --------------------------------------------------------------------------------
+  // A subscribe button (Notifier.subscribe_button) asks for permission within the click, subscribes this
+  // device with the server's key through the app's service worker (Pwa), and sends the subscription to its
+  // on_subscribe handler; a refusal sends {error: "NotAllowedError"}.
+  async function subscribePush(el) {
+    const handler = el.getAttribute("data-rw-on-subscribe");
+    let value;
+    try {
+      const { key } = JSON.parse(el.getAttribute("data-rw-push"));
+      if (!("serviceWorker" in navigator) || !window.PushManager || !window.Notification) {
+        throw Object.assign(new Error("no web push in this browser"), { name: "NotSupportedError" });
+      }
+      const permission = await window.Notification.requestPermission();
+      if (permission !== "granted") throw Object.assign(new Error(permission), { name: "NotAllowedError" });
+      const registration = await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64(key) });
+      value = subscription.toJSON();
+    } catch (err) {
+      value = { error: (err && err.name) || "Error", message: String((err && err.message) || err) };
+    }
+    if (handler && el.isConnected) {
+      queue.push({ handler, name: "subscribe", el, payload: { value }, snapshot: null });
+      pump();
+    }
+  }
+
+  document.addEventListener("click", (e) => {
+    const target = e.target instanceof Element ? e.target : null;
+    const key = target ? target.closest("[data-rw-passkey]") : null;
+    if (key && !key.disabled) { e.preventDefault(); passkey(key); return; }
+    const push = target ? target.closest("[data-rw-push]") : null;
+    if (push && !push.disabled) { e.preventDefault(); subscribePush(push); }
+  });
+
+  // ---- file uploads --------------------------------------------------------------------------
+  // A FileInput's files go one at a time through the event queue, so the page's events stay in order and each
+  // file's handler runs on the page as the browser shows it. The checks here only spare a file the server would
+  // refuse; the server makes them again. The three tables are rational.filetypes' own (a test compares them).
+  const ACTIVE_TYPES = ["text/html", "application/xhtml+xml", "image/svg+xml"];  // never taken by a wildcard
+  const TYPE_ALIASES = {
+    "image/jpg": "image/jpeg", "image/pjpeg": "image/jpeg", "image/x-icon": "image/vnd.microsoft.icon",
+    "audio/x-wav": "audio/wav", "audio/wave": "audio/wav", "audio/vnd.wave": "audio/wav", "audio/mp3": "audio/mpeg",
+    "audio/x-flac": "audio/flac", "audio/x-m4a": "audio/mp4", "application/x-gzip": "application/gzip",
+    "application/x-zip-compressed": "application/zip", "application/x-zip": "application/zip",
+    "application/x-rar-compressed": "application/vnd.rar", "application/csv": "text/csv",
+    "application/x-csv": "text/csv", "text/x-csv": "text/csv", "text/comma-separated-values": "text/csv",
+    "text/x-markdown": "text/markdown", "text/xml": "application/xml", "text/rtf": "application/rtf",
+    "application/javascript": "text/javascript", "application/x-yaml": "application/yaml",
+    "text/yaml": "application/yaml",
+  };
+  // What browsers declare for files of another type: a CSV, on Windows, as an Excel file.
+  const MISREPORTED = {
+    "text/csv": ["application/vnd.ms-excel", "text/plain"], "text/tab-separated-values": ["text/plain"],
+    "text/markdown": ["text/plain"],
+  };
+
+  document.addEventListener("change", (e) => {
+    const input = e.target;
+    if (!(input instanceof HTMLInputElement) || input.type !== "file" || !input.hasAttribute("data-rw-on-upload")) return;
+    const list = document.getElementById(`${input.id}-files`);
+    for (const row of list ? Array.from(list.children) : []) {
+      if (row.dataset.rwStatus === "done" || row.dataset.rwStatus === "error") row.remove();
+    }
+    flushPendingInputs();  // what was typed before the file was chosen reaches the server first
+    for (const file of Array.from(input.files || [])) {
+      const item = { name: "upload", el: input, file, row: fileRow(list, file), payload: null, snapshot: null };
+      const refusal = refuseFile(input, list, file);
+      uploadStatus(item, refusal ? "error" : "queued", refusal);
+      if (!refusal) queue.push(item);
+    }
+    pump();
+  });
+
+  // Why the server would refuse this file, as {code, message}; null if it would not.
+  function refuseFile(input, list, file) {
+    let rule = {};
+    try { rule = JSON.parse(input.getAttribute("data-rw-upload")) || {}; } catch { /* the server's rule still applies */ }
+    const most = M.upload_max || Infinity;
+    const cap = rule.max > 0 ? Math.min(rule.max, most) : most;
+    if (file.size > cap) {
+      return { code: "too_large", message: fill(list?.getAttribute("data-rw-too-large") || "", { size: sizeText(cap) }) };
+    }
+    const type = TYPE_ALIASES[file.type.toLowerCase()] || file.type.toLowerCase();
+    if (type && !typeAccepted(type, Array.isArray(rule.accept) ? rule.accept : [])) {
+      return { code: "unsupported_type", message: fill(list?.getAttribute("data-rw-wrong-type") || "", { type }) };
+    }
+    return null;  // a file of no known type is the server's to judge, by its first bytes
+  }
+
+  function typeAccepted(type, accept) {
+    if (!accept.length || accept.includes(type) || type === "application/octet-stream") return true;
+    if (!ACTIVE_TYPES.includes(type) && accept.includes(`${type.split("/")[0]}/*`)) return true;
+    return accept.some((pattern) => (MISREPORTED[pattern] || []).includes(type));
+  }
+
+  function sizeText(count) {
+    for (const [unit, step] of [["GiB", 2 ** 30], ["MiB", 2 ** 20], ["KiB", 2 ** 10]]) {
+      if (count >= step) return `${(count / step).toFixed(1).replace(/\.0$/, "")} ${unit}`;
+    }
+    return `${count} bytes`;
+  }
+
+  // A line under the input: the file's name, a progress bar, and room for the reason it was refused.
+  function fileRow(list, file) {
+    if (!list) return null;
+    const row = document.createElement("li");
+    const name = document.createElement("span");
+    const bar = document.createElement("progress");
+    const note = document.createElement("span");
+    name.textContent = file.name;
+    bar.max = 1;
+    bar.value = 0;
+    bar.setAttribute("aria-label", file.name);
+    row.append(name, " ", bar, " ", note);
+    list.append(row);
+    return row;
+  }
+
+  // Where a file is (queued, uploading, done or error), on its line and as an rw:upload event on its input.
+  function uploadStatus(item, status, error = null, loaded = status === "done" ? item.file.size : 0) {
+    const { file, row } = item;
+    if (row) {
+      row.dataset.rwStatus = status;
+      const bar = row.querySelector("progress");
+      if (bar && status === "error") bar.remove();
+      else if (bar) bar.value = file.size ? Math.min(1, loaded / file.size) : Number(status === "done");
+      // A handler's FieldError says what is wrong with the file in its details; other errors in their message.
+      if (error) row.lastElementChild.textContent = error.details?.length ? error.details.map((d) => d.message).join(" ") : error.message;
+    }
+    emit(item.el, "rw:upload", { name: file.name, size: file.size, type: file.type, status, loaded, error });
   }
 
   // ---- server push -------------------------------------------------------------------------
@@ -218,12 +696,16 @@
     }
   }
 
-  function apply(data) {
+  // cause: the event whose response this is (for the devtools); none for a batch the server pushed.
+  function apply(data, cause) {
     if (typeof data.seq === "number" && data.seq > lastSeq) lastSeq = data.seq;
     load(data.load);
     if (typeof data.rev === "number") rev = data.rev;
     if (data.csrf) M.csrf = data.csrf;
+    if (data.css_reset) dropCss();  // data.css is then every rule the page uses, and its patch is the whole page
     if (data.css && data.css.length) insertCss(data.css);
+    // Moving an element (a reordered row) takes the focus off it: give it back if it is still in the page.
+    const focused = document.activeElement;
     for (const p of data.patches || []) {
       const el = document.querySelector(`[data-rw-c="${CSS.escape(p.id)}"]`);
       if (!el) continue;
@@ -233,6 +715,10 @@
       tpl.innerHTML = p.html;
       const next = tpl.content.firstElementChild;
       if (next) morph(el, next);
+    }
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (lost && focused && focused !== document.body && focused.isConnected) {
+      focused.focus({ preventScroll: true });
     }
     for (const a of data.actions || []) {
       if (a.op === "navigate") {
@@ -251,6 +737,12 @@
       else if (a.op === "js") runOps(a.ops, document.body);
     }
     emit(document, "rw:updated", { rev });
+    if (window.rational._trace) window.rational._trace(data, cause || null);  // the devtools, in --dev
+  }
+
+  function dropCss() {
+    const sheet = document.getElementById("rw-styles").sheet;
+    while (sheet.cssRules.length) sheet.deleteRule(sheet.cssRules.length - 1);
   }
 
   function insertCss(rules) {
@@ -266,13 +758,14 @@
 
   // ---- errors ------------------------------------------------------------------------------
   function showError(error, el) {
-    const form = el && el.closest("form");
+    const form = el && el.closest("form, [data-rw-field]");  // a control outside a form has its own wrapper
     if (error.code === "validation_error" && form) {
       clearErrors(form);
       let first = null;
       for (const d of error.details || []) {
         const name = String(d.field).split(".")[0];
-        const field = form.querySelector(`[name="${CSS.escape(name)}"]`);
+        let field = form.querySelector(`[name="${CSS.escape(name)}"]`);
+        if (field && field.type === "hidden") field = field.closest("[data-rw-combobox]")?.querySelector("[role=combobox]") ?? null;
         const slot = form.querySelector(`[data-rw-error-for="${CSS.escape(name)}"]`);
         if (field) { field.setAttribute("aria-invalid", "true"); first = first || field; }
         if (slot) { slot.textContent = d.message; slot.hidden = false; }
@@ -341,7 +834,9 @@
   }
 
   function same(a, b) {
-    return a.nodeType === b.nodeType && a.nodeName === b.nodeName && keyOf(a) === keyOf(b);
+    if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName || keyOf(a) !== keyOf(b)) return false;
+    // A client component of another kind in the same place is a new component, not new props for the old one.
+    return a.localName !== "rw-island" || a.getAttribute("data-rw-island") === b.getAttribute("data-rw-island");
   }
 
   function morph(from, to) {
@@ -358,6 +853,9 @@
       if (document.activeElement !== from && from.value !== to.value) from.value = to.value;
       return;
     }
+    // An element a client component reaches through a Ref, with no children in render(): what its code
+    // (or a library it handed the element to) puts inside is the code's.
+    if (to.hasAttribute("data-rw-ref") && !to.hasChildNodes()) return;
     morphChildren(from, to);
     syncFormState(from, to);
   }
@@ -370,17 +868,24 @@
 
   function syncAttributes(from, to) {
     const focused = document.activeElement === from;
+    // An element reached through a Ref keeps the attributes its code added: only those render() set are
+    // removed when render() stops setting them (all of them, the first time: no code has run yet).
+    const ref = to.hasAttribute("data-rw-ref");
+    const managed = ref ? from.__rwAttrs : undefined;
     for (const { name } of Array.from(from.attributes)) {
-      if (!to.hasAttribute(name) && !(focused && name === "value")) from.removeAttribute(name);
+      if (to.hasAttribute(name) || (focused && name === "value") || (managed && !managed.has(name))) continue;
+      from.removeAttribute(name);
     }
     for (const { name, value } of Array.from(to.attributes)) {
       if (focused && name === "value") continue;
       if (from.getAttribute(name) !== value) from.setAttribute(name, value);
     }
+    if (ref) from.__rwAttrs = new Set(Array.from(to.attributes, (a) => a.name));
   }
 
   function syncFormState(from, to) {
     if (from instanceof HTMLInputElement) {
+      if (from.type === "file") return;  // the chosen files are the browser's: the server never has them
       if (from.type === "checkbox" || from.type === "radio") from.checked = to.hasAttribute("checked");
       else if (document.activeElement !== from) {
         const v = to.getAttribute("value") ?? "";
@@ -551,6 +1056,140 @@
     }
   });
 
+  // ---- combobox ------------------------------------------------------------------------------------
+  // WAI-ARIA Authoring Practices: editable combobox with list autocomplete and a listbox popup. Focus stays
+  // in the text box; aria-activedescendant names the highlighted option. A static list is filtered here; a
+  // list from the server (data-rw-remote) arrives in a patch and is shown as it is.
+  const fold = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
+
+  function cbParts(cb) {
+    return {
+      input: cb.querySelector("[role=combobox]"),
+      hidden: cb.querySelector("input[type=hidden]"),
+      list: cb.querySelector("[role=listbox]"),
+      status: cb.querySelector("[role=status]"),
+    };
+  }
+
+  const cbOptions = (cb) => Array.from(cb.querySelectorAll("[role=option]")).filter((o) => !o.hidden);
+
+  function cbHighlight(cb, option) {
+    const { input, list } = cbParts(cb);
+    for (const o of list.querySelectorAll("[role=option]")) o.setAttribute("aria-selected", o === option ? "true" : "false");
+    if (option) {
+      input.setAttribute("aria-activedescendant", option.id);
+      option.scrollIntoView({ block: "nearest" });
+    } else {
+      input.removeAttribute("aria-activedescendant");
+    }
+  }
+
+  // Filter (a static list, once the user has typed), then show the list if it has options and `open`.
+  function cbRefresh(cb, open) {
+    const { input, list, status } = cbParts(cb);
+    const query = cb.rwTyped && !cb.hasAttribute("data-rw-remote") ? fold(input.value) : "";
+    for (const o of list.querySelectorAll("[role=option]")) o.hidden = query !== "" && !fold(o.textContent).includes(query);
+    const count = cbOptions(cb).length;
+    const shown = open && count > 0;
+    cb.rwOpen = open;
+    list.hidden = !shown;
+    input.setAttribute("aria-expanded", shown ? "true" : "false");
+    if (!shown) cbHighlight(cb, null);
+    const more = cb.getAttribute("data-rw-more");
+    status.textContent = !open ? "" : count === 0 ? "No results"
+      : `${count} ${count === 1 ? "result" : "results"} available` + (more ? `. Showing the first ${more}; keep typing to narrow them` : "");
+  }
+
+  function cbChoose(cb, option) {
+    const { input, hidden } = cbParts(cb);
+    const value = option.getAttribute("data-value");
+    cb.rwTyped = false;
+    if (hidden) {
+      input.value = option.textContent;
+      hidden.setAttribute("data-label", option.textContent);
+      if (hidden.value !== value) {
+        hidden.value = value;
+        hidden.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    } else {
+      input.value = value;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    cbRefresh(cb, false);
+  }
+
+  // The box lost focus: a strict combobox ends on a chosen option, or on none.
+  function cbLeave(cb) {
+    const { input, hidden, list } = cbParts(cb);
+    cbRefresh(cb, false);
+    cb.rwTyped = false;
+    if (!hidden) return;
+    const text = input.value.trim();
+    if (text === "") {
+      input.value = "";
+      if (hidden.value !== "") { hidden.value = ""; hidden.setAttribute("data-label", ""); hidden.dispatchEvent(new Event("change", { bubbles: true })); }
+      return;
+    }
+    const match = Array.from(list.querySelectorAll("[role=option]")).find((o) => fold(o.textContent) === fold(text));
+    if (match) cbChoose(cb, match); else input.value = hidden.getAttribute("data-label") ?? "";
+  }
+
+  function cbKey(e, cb) {
+    const { list } = cbParts(cb);
+    const options = cbOptions(cb);
+    const at = options.findIndex((o) => o.getAttribute("aria-selected") === "true");
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const wasOpen = !list.hidden;
+      if (!wasOpen) cbRefresh(cb, true);
+      if (e.altKey && e.key === "ArrowDown") return;  // Alt+Down only opens
+      const now = cbOptions(cb);
+      if (!now.length) return;
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      const next = !wasOpen ? (step === 1 ? 0 : now.length - 1) : (at < 0 ? (step === 1 ? 0 : now.length - 1) : (at + step + now.length) % now.length);
+      cbHighlight(cb, now[next]);
+    } else if (e.key === "Enter" && !list.hidden && at >= 0) {
+      e.preventDefault();  // choosing is not submitting the form
+      cbChoose(cb, options[at]);
+    } else if (e.key === "Escape" && !list.hidden) {
+      e.preventDefault();  // closes the list, not the dialog around it
+      cbRefresh(cb, false);
+    } else if (e.key === "Tab") {
+      cbRefresh(cb, false);
+    }
+  }
+
+  const comboboxOf = (el) => (el instanceof Element ? el.closest("[data-rw-combobox]") : null);
+
+  document.addEventListener("input", (e) => {
+    const cb = e.target instanceof Element && e.target.matches("[role=combobox]") ? comboboxOf(e.target) : null;
+    if (cb) { cb.rwTyped = true; cbRefresh(cb, true); }
+  });
+  document.addEventListener("keydown", (e) => {
+    const cb = e.target instanceof Element && e.target.matches("[role=combobox]") ? comboboxOf(e.target) : null;
+    if (cb && !e.isComposing) cbKey(e, cb);
+  });
+  document.addEventListener("mousedown", (e) => {
+    if (e.target instanceof Element && e.target.closest("[role=listbox]") && comboboxOf(e.target)) e.preventDefault();  // keep focus in the box
+  });
+  document.addEventListener("click", (e) => {
+    const target = e.target instanceof Element ? e.target : null;
+    const cb = comboboxOf(target);
+    if (!cb) return;
+    const option = target.closest("[role=option]");
+    if (option) cbChoose(cb, option);
+    else if (target.matches("[role=combobox]") && cbParts(cb).list.hidden) cbRefresh(cb, true);
+  });
+  document.addEventListener("focusout", (e) => {
+    const cb = comboboxOf(e.target);
+    if (cb && !(e.relatedTarget instanceof Element && cb.contains(e.relatedTarget))) cbLeave(cb);
+  });
+  // A patch puts the server's attributes back: show again what the user had open.
+  document.addEventListener("rw:updated", () => {
+    const cb = comboboxOf(document.activeElement);
+    if (cb) cbRefresh(cb, Boolean(cb.rwOpen));
+  });
+
   // ---- client-side navigation (App(client_nav=True)) ---------------------------------------
   function go(url) {
     if (M.nav) navigate(url, true); else location.assign(url);
@@ -605,6 +1244,8 @@
     held.length = 0;
     for (const t of timers.values()) clearTimeout(t);
     timers.clear();
+    for (const st of streams) clearTimeout(st.timer);
+    streams.clear();
     M = next;
     rev = M.rev;
     lastSeq = M.seq || 0;
@@ -644,6 +1285,8 @@
     _runOps: runOps,
     _go: (url) => { if (isSameOrigin(url)) go(url.startsWith("/") ? (M.base || "") + url : url); },
     get _debug() { return Boolean(M.debug); },
+    get _page() { return M.page; },
+    _trace: null,
     get _base() { return M.base || ""; },
     /** Call a @remote method: rational.call("todo", "add", {title: "x"}) -> POST /api/todo/add.
      *  Options: {verb: "GET"} for @remote(method="GET"), whose arguments travel as the query string;

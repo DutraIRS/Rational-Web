@@ -37,7 +37,7 @@ import anyio.to_thread
 from pydantic import BaseModel, field_validator
 
 from . import _http
-from .component import Component
+from .component import Component, Page
 from .rendering.html import escape_attr, escape_text, to_html
 from .rendering.nodes import Node
 from .styling.compiler import StyleSheet
@@ -47,6 +47,7 @@ from .styling.theme import get_theme
 if TYPE_CHECKING:
     from .app import App
     from .jobs import Jobs
+    from .styling.compiler import StyleCompiler
 
 log = logging.getLogger("rational.mail")
 
@@ -93,7 +94,11 @@ class Email(BaseModel):
 
 
 class MailBackend(Protocol):
-    async def send(self, email: Email) -> None: ...
+    """Something that can send an ``Email``."""
+
+    async def send(self, email: Email) -> None:
+        """Send the email."""
+        ...
 
 
 _LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
@@ -130,6 +135,7 @@ class SMTP:
         self.timeout = timeout
 
     async def send(self, email: Email) -> None:
+        """Send the email over SMTP, in a worker thread."""
         await anyio.to_thread.run_sync(self._send, email)
 
     def _send(self, email: Email) -> None:
@@ -156,6 +162,7 @@ class Resend:
         self.api_key = api_key
 
     async def send(self, email: Email) -> None:
+        """Send the email through the Resend API."""
         body: dict[str, Any] = {"from": email.sender, "to": email.to, "subject": email.subject}
         body |= {"html": email.html, "text": email.text}
         if email.cc:
@@ -176,6 +183,7 @@ class Postmark:
         self.stream = stream
 
     async def send(self, email: Email) -> None:
+        """Send the email through the Postmark API."""
         body: dict[str, Any] = {"From": email.sender, "To": ", ".join(email.to), "Subject": email.subject}
         body |= {"HtmlBody": email.html, "TextBody": email.text, "MessageStream": self.stream}
         if email.cc:
@@ -194,6 +202,7 @@ class Console:
     instant = True  # nothing to wait for
 
     async def send(self, email: Email) -> None:
+        """Log the email instead of sending it."""
         log.warning("email to %s: %s\n\n%s", ", ".join(email.to), email.subject, email.text)
 
 
@@ -206,6 +215,7 @@ class Memory:
         self.outbox: list[Email] = []
 
     async def send(self, email: Email) -> None:
+        """Add the email to ``outbox``."""
         self.outbox.append(email)
 
 
@@ -277,7 +287,7 @@ class Mailer:
 class _InlineSheet(StyleSheet):
     """Remembers each class's plain declarations, to write them into ``style`` attributes."""
 
-    def __init__(self, sheet_compiler: Any) -> None:
+    def __init__(self, sheet_compiler: StyleCompiler) -> None:
         super().__init__(sheet_compiler)
         self.declarations: dict[str, str] = {}
 
@@ -290,12 +300,12 @@ class _InlineSheet(StyleSheet):
 _VAR = re.compile(r"var\(--rw-([a-z0-9-]+)(?:,[^()]*)?\)")
 
 
-class _Tree(Component):
-    """Lets a plain element tree (``Column(...)``) render like a component."""
+class _Tree(Page):
+    """Renders an email's body, a component or a plain element tree (``Column(...)``), as a page."""
 
-    tree: Any
+    tree: Component | Node
 
-    def render(self) -> Any:
+    def render(self) -> Component | Node:
         return self.tree
 
 
@@ -305,8 +315,7 @@ async def render_email(app: App, body: Component | Node, subject: str) -> str:
     from .runtime import PageRuntime
 
     sheet = _InlineSheet(app.compiler)
-    component = body if isinstance(body, Component) else _Tree(tree=body)
-    runtime = PageRuntime(component, Context(app), sheet)  # type: ignore[arg-type]  # any component renders
+    runtime = PageRuntime(_Tree(tree=body), Context(app), sheet)
     tokens: dict[str, str] = {}
     for name, value in re.findall(r"--rw-([a-z0-9-]+):([^;}]+)", (app.theme or get_theme("modern")).css("light")):
         tokens.setdefault(name, value.strip())  # the light values: the first definition of each token

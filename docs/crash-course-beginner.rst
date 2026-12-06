@@ -90,7 +90,7 @@ Forms work the same way, and their input is checked before your code sees it:
    #     Form(Input("Your name", name="name"), Button("Join", type="submit"),
    #          on_submit=self.join)
    async def join(self, form: JoinForm):
-       ...   # form.name is a valid, trimmed string — or the user saw a message already
+       ...   # form.name is 1 to 40 characters long — or the user saw a message already
 
 Concept 3 — Remembering things: the database
 ---------------------------------------------
@@ -157,7 +157,7 @@ composed with ``|``:
 
    Card(..., style=CARD)
 
-Named sizes (``"md"``, ``"lg"``), theme colours, ``viewport={"narrow": ...}`` for phones — the
+Named sizes (``"md"``, ``"lg"``), theme colours, ``viewport={"mobile": ...}`` for phones — the
 framework compiles clean CSS from it and reuses what it has already emitted. Start with the
 default theme; restyle later by changing values, not by learning a stylesheet language first.
 
@@ -167,7 +167,7 @@ Your first app, in one file
 .. code-block:: python
 
    # app.py — run with: python app.py --dev
-   from rational import App, Button, Card, Column, Heading, Input, Page, State, Text
+   from rational import App, Button, Card, Container, Heading, Input, Page, State, Text
 
    app = App(title="Notes")
 
@@ -175,18 +175,24 @@ Your first app, in one file
    @app.page("/")
    class Home(Page):
        notes = State(factory=list)
+       draft = State("")
 
-       def add(self, value: str):          # wired to the input; runs on the server
-           self.notes = [*self.notes, value]
+       def edit(self, value: str):         # wired to the input; runs on the server as you type
+           self.draft = value
+
+       def add(self):                      # wired to the button
+           if self.draft.strip():
+               self.notes = [*self.notes, self.draft.strip()]
+               self.draft = ""
 
        def render(self):
-           return Column(
+           return Container(
                Heading("My notes", level=1),
                Card(
-                   Input("New note", on_input=lambda v: None),   # display only, see below
-                   Button("Add", on_click=lambda: self.add("first note")),
+                   Input("New note", value=self.draft, on_input=self.edit),
+                   Button("Add", on_click=self.add),
                ),
-               *[Text(n) for n in self.notes],
+               *[Text(note) for note in self.notes],
                max_width=560,
            )
 

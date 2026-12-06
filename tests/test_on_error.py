@@ -73,7 +73,7 @@ def test_remote_errors_reach_the_hooks():
     client = TestClient(app)
     answer = client.http.post("/api/greeter/fail", json={})
     assert answer.status_code == 500 and answer.json()["error"]["code"] == "internal"
-    info = [i for i in reported if i.kind == "remote"][0]
+    info = next(i for i in reported if i.kind == "remote")
     assert info.extra == {"service": "Greeter", "method": "fail"}
     assert "remote exploded" in str(info.exc)
 
@@ -83,7 +83,7 @@ def test_event_errors_reach_the_hooks():
     client = TestClient(app)
     view = client.open("/event")
     view.click("go", check=False)
-    info = [i for i in reported if i.kind == "event"][0]
+    info = next(i for i in reported if i.kind == "event")
     assert isinstance(info.exc, ValueError) and "event exploded" in str(info.exc)
     assert info.extra.get("handler")
 
@@ -110,16 +110,23 @@ def test_job_failures_reach_the_hooks():
             await jobs.stop()
 
     anyio.run(run)
-    info = [i for i in reported if i.kind == "job"][0]
+    info = next(i for i in reported if i.kind == "job")
     assert "job exploded" in str(info.exc)
     assert info.extra["job"].endswith("explode") and info.extra["final"] is True and info.request is None
 
 
 def test_hooks_get_the_context_of_what_failed():
     app, reported = make_app()
+    same_request = []
+
+    @app.on_error
+    def compare(info: ErrorInfo):  # while the hook runs: the context lets go of the request afterwards
+        same_request.append(info.context is not None and info.context.request is info.request is not None)
+
     client = TestClient(app)
     client.open("/event").click("go", check=False)
-    assert reported[-1].context.request is reported[-1].request is not None
+    assert same_request == [True]
+    assert reported[-1].context.request.url == reported[-1].request.url
     client.http.post("/api/greeter/fail", json={})
     assert reported[-1].context is not None
 

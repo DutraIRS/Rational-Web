@@ -14,14 +14,19 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from html.parser import HTMLParser
-from typing import Any
+from typing import TYPE_CHECKING, Any, Self
 
 from starlette.testclient import TestClient as _StarletteClient
 
 from .rendering.html import VOID_TAGS
 
+if TYPE_CHECKING:
+    from .app import App
+
 
 class El:
+    """An element of the lightweight DOM of a test page: its ``tag``, ``attrs``, ``parent`` and ``children``."""
+
     def __init__(self, tag: str, attrs: dict[str, str], parent: El | None = None) -> None:
         self.tag = tag
         self.attrs = attrs
@@ -30,6 +35,7 @@ class El:
 
     @property
     def text(self) -> str:
+        """The element's text with whitespace collapsed, leaving out ``script``, ``style`` and ``title``."""
         parts = [
             c if isinstance(c, str) else c.text
             for c in self.children
@@ -38,12 +44,14 @@ class El:
         return " ".join(" ".join(parts).split())
 
     def iter(self) -> Iterator[El]:
+        """Every element below this one, in document order."""
         for child in self.children:
             if isinstance(child, El):
                 yield child
                 yield from child.iter()
 
     def find_all(self, tag: str | None = None, **attrs: str) -> list[El]:
+        """The elements below this one with this tag (any if ``None``) and attributes; ``_`` in a name is ``-``."""
         out = []
         for el in self.iter():
             if tag is not None and el.tag != tag:
@@ -53,6 +61,7 @@ class El:
         return out
 
     def get(self, name: str) -> str | None:
+        """The value of the attribute ``name``, or ``None`` if it is not set."""
         return self.attrs.get(name)
 
     def __repr__(self) -> str:
@@ -83,6 +92,7 @@ class _Parser(HTMLParser):
 
 
 def parse(html: str) -> El:
+    """Parse HTML into a tree of ``El`` and return its root."""
     parser = _Parser()
     parser.feed(html)
     parser.close()
@@ -90,10 +100,12 @@ def parse(html: str) -> El:
 
 
 class EventFailedError(AssertionError):
-    pass
+    """The server refused an event or an upload, or the page cannot take events."""
 
 
 class PageView:
+    """A page opened by ``TestClient.open``: its DOM, and the events a visitor can send to it."""
+
     def __init__(self, client: TestClient, path: str, response: Any) -> None:
         self.client = client
         self.path = path
@@ -107,11 +119,13 @@ class PageView:
 
     @property
     def text(self) -> str:
+        """The visible text of the page's body."""
         body = self.dom.find_all("body")
         return (body[0] if body else self.dom).text
 
     @property
     def html(self) -> str:
+        """The page's HTML as it is now, with the patches applied."""
         return _serialize(self.dom)
 
     # -- finding -----------------------------------------------------------------------------
@@ -128,6 +142,10 @@ class PageView:
         return best
 
     def field(self, label: str) -> El:
+        """The form control labelled ``label``.
+
+        Raises ``LookupError`` if there is none.
+        """
         for lab in self.dom.find_all("label"):
             if label in lab.text and lab.get("for"):
                 found = self.dom.find_all(id=lab.get("for") or "")
@@ -138,9 +156,17 @@ class PageView:
     # -- interacting ---------------------------------------------------------------------------
 
     def click(self, text: str, *, check: bool = True) -> dict[str, Any]:
+        """Click the element named ``text`` and return the server's reply.
+
+        A refused event raises ``EventFailedError`` unless ``check=False``.
+        """
         return self.fire(self.find(text, "click").attrs["data-rw-on-click"], {}, check=check)
 
     def input(self, label: str, value: Any, event: str = "input") -> dict[str, Any]:
+        """Send ``event`` (``input`` by default) for the control labelled ``label``, with ``value``.
+
+        Raises ``LookupError`` if the control has no handler for it.
+        """
         el = self.field(label)
         handler = el.get(f"data-rw-on-{event}")
         if handler is None:
@@ -148,6 +174,10 @@ class PageView:
         return self.fire(handler, {"value": value})
 
     def submit(self, data: dict[str, Any], *, button: str | None = None, check: bool = True) -> dict[str, Any]:
+        """Submit the form that has an ``on_submit`` handler, with ``data`` over its hidden fields.
+
+        ``button`` picks the form by its text. Raises ``LookupError`` if there is no such form.
+        """
         forms = [f for f in self.dom.find_all("form") if "data-rw-on-submit" in f.attrs]
         if button is not None:
             forms = [f for f in forms if button in f.text]
@@ -162,6 +192,10 @@ class PageView:
         return self.fire(forms[0].attrs["data-rw-on-submit"], {"form": {**hidden, **data}}, check=check)
 
     def fire(self, handler: str, payload: dict[str, Any], *, check: bool = True) -> dict[str, Any]:
+        """Send an event for ``handler`` with ``payload`` through the real endpoint, and apply the reply's patches.
+
+        Returns the reply. A refused event raises ``EventFailedError`` unless ``check=False``.
+        """
         if self.manifest is None:
             raise EventFailedError("page is not interactive")
         response = self.client.http.post(
@@ -175,6 +209,35 @@ class PageView:
             },
             headers={"X-RW-CSRF": self.manifest["csrf"]},
         )
+        return self._take(response, check=check)
+
+    def upload(
+        self, label: str, name: str, data: bytes, content_type: str | None = None, *, check: bool = True
+    ) -> dict[str, Any]:
+        """Upload ``data`` as a file called ``name`` through the file input labelled ``label``, the way the
+        browser does: the handler receives an :class:`~rational.storage.UploadedFile`, and the reply's patches
+        are applied. ``content_type`` is what the browser would say the file is (``None``: it says nothing).
+
+        Raises:
+            LookupError: the page has no such file input.
+            EventFailedError: the upload was refused (unless ``check=False``, which returns the reply).
+        """
+        handler = self.field(label).get("data-rw-on-upload")
+        if handler is None:
+            raise LookupError(f"control {label!r} is not a file input with an on_upload handler")
+        if self.manifest is None or not self.manifest.get("upload"):
+            raise EventFailedError("page is not interactive, or the app has no storage")
+        response = self.client.http.post(
+            self.manifest["upload"],
+            params={"page": self.manifest["page"], "rev": self.manifest["rev"], "handler": handler, "name": name},
+            content=data,
+            headers={"X-RW-CSRF": self.manifest["csrf"], **({"Content-Type": content_type} if content_type else {})},
+        )
+        return self._take(response, check=check)
+
+    def _take(self, response: Any, *, check: bool) -> dict[str, Any]:
+        if self.manifest is None:
+            raise EventFailedError("page is not interactive")
         data: dict[str, Any] = response.json()
         self.last = data
         self.manifest["rev"] = data.get("rev", self.manifest["rev"])
@@ -229,21 +292,36 @@ class PageView:
 
 
 class TestClient:
+    """Opens the pages of an app in this process, without a browser. Works as a context manager."""
+
     __test__ = False  # not a pytest test class
 
-    def __init__(self, app: Any) -> None:
+    def __init__(self, app: App, *, address: str | None = None) -> None:
+        """``address``: the IP address the requests come from, to test what is limited per address."""
         self.app = app
-        self.http = _StarletteClient(app)
+        self.http = _StarletteClient(app if address is None else _from_address(app, address))
 
-    def __enter__(self) -> TestClient:
+    def __enter__(self) -> Self:
         self.http.__enter__()
         return self
 
-    def __exit__(self, *exc: Any) -> None:
+    def __exit__(self, *exc: object) -> None:
         self.http.__exit__(*exc)
 
     def open(self, path: str) -> PageView:
+        """Request ``path`` as a browser would, and return it as a ``PageView``."""
         return PageView(self, path, self.http.get(path, headers={"accept": "text/html"}))
+
+
+def _from_address(app: App, address: str) -> Any:
+    """``app`` as the ASGI application it is, with every connection coming from ``address``."""
+
+    async def asgi(scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if "client" in scope:  # a request or a WebSocket; not the lifespan
+            scope = {**scope, "client": (address, 50000)}
+        await app(scope, receive, send)
+
+    return asgi
 
 
 def _serialize(el: El) -> str:

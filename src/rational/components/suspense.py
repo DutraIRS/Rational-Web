@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import inspect
 import logging
 from collections.abc import Callable
 from typing import Any, ClassVar
 
 from ..component import Component
+from ..concurrency import maybe_await
+from ..messages import render_text
 from ..rendering import h
 from ..state import State
 from ..styling import Style
@@ -47,13 +48,12 @@ class Suspense(Component):
     content = State(None)
 
     def mount(self) -> None:
+        """Start loading the content in the background."""
         self.run_task(self._fetch)
 
     async def _fetch(self) -> None:
         try:
-            value = self.load()
-            if inspect.isawaitable(value):
-                value = await value
+            value = await maybe_await(self.load())
         except Exception:
             log.exception("Suspense: load failed")
             self.phase = "failed"
@@ -62,8 +62,11 @@ class Suspense(Component):
         self.phase = "ready"
 
     def render(self) -> Any:
+        """The fallback while loading, the content when it is ready, the error if loading failed."""
         if self.phase == "ready":
             return h("div", self.content, data_rw_suspense="ready")
         if self.phase == "failed":
-            return h("div", self.error or Text("Could not load this section."), role="alert", data_rw_suspense="failed")
+            return h(
+                "div", self.error or Text(render_text("rw.suspense.failed")), role="alert", data_rw_suspense="failed"
+            )
         return h("div", self.fallback, aria_busy="true", data_rw_suspense="loading")

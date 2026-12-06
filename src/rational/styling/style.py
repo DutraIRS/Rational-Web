@@ -30,6 +30,8 @@ MAPPING_FIELDS = ("viewport", "container", "raw")
 
 @dataclass(frozen=True, eq=True, repr=False)
 class Style:
+    """An immutable bundle of CSS declarations. ``None`` leaves a property unspecified; in ``a | b``, ``b`` wins."""
+
     # layout
     display: str | None = None
     layout: Literal["vertical", "horizontal"] | None = None
@@ -141,9 +143,11 @@ class Style:
             if isinstance(value, str) and UNSAFE_VALUE.search(value):
                 raise StyleError(f"unsafe characters in {name}={value!r}")
             if name in MAPPING_FIELDS:
-                value = MappingProxyType(dict(value))
-                object.__setattr__(self, name, value)
-            items.append((name, value))
+                frozen = MappingProxyType(dict(value))
+                object.__setattr__(self, name, frozen)
+                items.append((name, frozen))
+            else:
+                items.append((name, value))
         for prop, raw_value in (self.raw or {}).items():
             if not RAW_PROPERTY.match(prop):
                 raise StyleError(f"invalid raw CSS property {prop!r}")
@@ -221,6 +225,7 @@ def _key_of(value: Any) -> Any:
 
 
 def merge(*styles: Style | None) -> Style | None:
+    """Merge styles from left to right, later ones winning. ``None`` items are skipped; ``None`` if nothing is left."""
     out: Style | None = None
     for s in styles:
         if s is not None:

@@ -7,15 +7,21 @@ import ast
 from .base import js_name
 from .calls import Calls
 from .expressions import Expressions
+from .foreign import ForeignCode
 from .markup import Markup
 from .source import bound_names, loop_targets
 from .statements import Statements
 
 
-class FunctionCompiler(Statements, Expressions, Calls, Markup):
+class FunctionCompiler(Statements, Expressions, Calls, Markup, ForeignCode):
     """Compiles one method or helper function to a JavaScript function declaration."""
 
     def compile(self) -> str:
+        """Compile the function to JavaScript source.
+
+        Raises ``ClientCompileError`` for parameters other than plain positional ones, for a method without ``self``,
+        and for a ``for`` variable that is also assigned elsewhere or reuses a parameter's name.
+        """
         args = self.node.args
         if args.vararg or args.kwarg or args.posonlyargs or args.kwonlyargs:
             raise self.error(self.node, "client code supports plain positional parameters only (no *, ** or /)")
@@ -35,6 +41,7 @@ class FunctionCompiler(Statements, Expressions, Calls, Markup):
             )
         if self.loop_names & self.params:
             raise self.error(self.node, "a for-loop variable cannot reuse a parameter's name")
+        self.foreign_names = self.find_foreign_locals()
         js_params = ["$c"]
         for name, default in zip(params, defaults, strict=True):
             js_params.append(js_name(name) + ("" if default is None else f" = {self.constant(default)}"))

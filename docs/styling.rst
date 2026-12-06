@@ -106,6 +106,10 @@ Typed ``Style`` stays the default, but you can bring a CSS framework or your own
   is for prototypes only: it is unpinned, compiles in the browser and needs inline styles, so it is rejected
   with ``csp=True``.
 * The Rational theme and base CSS still load, so built-in components keep working next to framework classes.
+  With ``bootstrap()``, Bootstrap's page colours (its ``--bs-body-bg``, ``--bs-body-color``, borders and
+  muted text) follow the theme, in light, dark and system mode; its buttons, alerts and utility classes keep
+  their own colours. The built-in components are checked with both adapters, under every theme in light and
+  dark.
 
 Layout primitives
 -----------------

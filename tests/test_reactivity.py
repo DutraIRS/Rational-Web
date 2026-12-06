@@ -360,8 +360,8 @@ def test_wrappers_of_one_decorator_keep_their_own_annotations():
     assert isinstance(bind_payload(second, "submit", {"form": {"b": "x"}})[0], Form2)
 
 
-def test_an_annotation_that_cannot_be_resolved_is_reported(caplog):
+def test_an_annotation_that_cannot_be_resolved_is_refused():
     namespace: dict = {}
     exec("def handler(form: 'NoSuchModel'): ...", namespace)
-    assert bind_payload(namespace["handler"], "submit", {"form": {"a": 1}}) == [{"a": 1}]
-    assert "cannot be resolved" in caplog.text
+    with pytest.raises(TypeError, match="cannot be resolved"):
+        bind_payload(namespace["handler"], "submit", {"form": {"a": 1}})

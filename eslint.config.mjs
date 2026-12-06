@@ -21,10 +21,10 @@ const recommended = [
 
 // The browser APIs the runtime uses; anything else is reported by no-undef.
 const browser = [
-  "AbortController", "CSS", "CustomEvent", "DOMParser", "Element", "Event", "EventSource", "FormData",
+  "AbortController", "CSS", "atob", "btoa", "CustomEvent", "DOMParser", "Element", "Event", "EventSource", "FormData",
   "HTMLInputElement", "HTMLOptionElement", "HTMLSelectElement", "HTMLTextAreaElement", "URL", "URLSearchParams",
-  "WebSocket", "clearTimeout", "console", "document", "fetch", "history", "location", "matchMedia", "navigator",
-  "queueMicrotask", "setTimeout", "window",
+  "WebSocket", "XMLHttpRequest", "clearInterval", "clearTimeout", "console", "document", "fetch", "history", "location", "matchMedia", "navigator",
+  "performance", "queueMicrotask", "sessionStorage", "setInterval", "setTimeout", "window",
 ];
 
 export default [
@@ -41,5 +41,10 @@ export default [
       "no-var": "error",
       "prefer-const": "error",
     },
+  },
+  {
+    // The service worker (Pwa): it runs outside any page, with the worker's globals.
+    files: ["src/rational/static/sw.js"],
+    languageOptions: { globals: { caches: "readonly", self: "readonly" } },
   },
 ];

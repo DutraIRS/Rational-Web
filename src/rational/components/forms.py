@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from .._tracking import dom_id
+from ..filetypes import TypeRules, UploadRule
+from ..messages import render_text
 from ..rendering.builder import EventValue, h
 from ..rendering.nodes import Node
 from ..styling.style import Style, merge
@@ -56,7 +59,7 @@ def _name_from(label: str) -> str:
     return _NAME_RE.sub("_", label.strip().lower()).strip("_") or "field"
 
 
-def Form(  # noqa: N802
+def Form(
     *children: Any,
     on_submit: EventValue = None,
     style: Style | None = None,
@@ -81,7 +84,9 @@ def _field(
     hide_label: bool,
     style: Style | None,
     key: str | int | None,
+    standalone: bool = False,
 ) -> Node:
+    """``standalone``: the control is not in a ``<form>``, so the browser shows its errors in this wrapper."""
     label_node = h(
         "label",
         label,
@@ -89,10 +94,18 @@ def _field(
         class_="rw-sr-only" if hide_label else None,
         style=None if hide_label else LABEL,
     )
-    return h("div", label_node, control, *_messages(control_id, name, help, error), key=key, style=merge(FIELD, style))
+    return h(
+        "div",
+        label_node,
+        control,
+        *_messages(control_id, name, help, error),
+        data_rw_field=True if standalone else None,
+        key=key,
+        style=merge(FIELD, style),
+    )
 
 
-def _messages(control_id: str, name: str, help: str | None, error: str | None) -> list[Node]:  # noqa: A002
+def _messages(control_id: str, name: str, help: str | None, error: str | None) -> list[Node]:
     """The help text, if any, and the error slot that the runtime fills when validation fails."""
     slot = h(
         "p",
@@ -115,17 +128,17 @@ def _a11y(control_id: str, help: str | None, error: str | None) -> dict[str, str
     }
 
 
-def Input(  # noqa: N802
+def Input(
     label: str,
     *,
     name: str | None = None,
-    value: str | int | float | None = None,
-    type: str = "text",  # noqa: A002
+    value: str | float | None = None,
+    type: str = "text",
     placeholder: str | None = None,
     required: bool = False,
     disabled: bool = False,
     autocomplete: str | None = None,
-    help: str | None = None,  # noqa: A002
+    help: str | None = None,
     error: str | None = None,
     hide_label: bool = False,
     on_input: EventValue = None,
@@ -161,7 +174,7 @@ def Input(  # noqa: N802
     return _field(label, control_id, name, control, help=help, error=error, hide_label=hide_label, style=style, key=key)
 
 
-def Textarea(  # noqa: N802
+def Textarea(
     label: str,
     *,
     name: str | None = None,
@@ -169,7 +182,7 @@ def Textarea(  # noqa: N802
     rows: int = 4,
     placeholder: str | None = None,
     required: bool = False,
-    help: str | None = None,  # noqa: A002
+    help: str | None = None,
     error: str | None = None,
     hide_label: bool = False,
     on_input: EventValue = None,
@@ -179,6 +192,7 @@ def Textarea(  # noqa: N802
     key: str | int | None = None,
     **attrs: Any,
 ) -> Node:
+    """A labelled multi-line text field, with optional help and error text. ``bind`` ties it to a ``State``."""
     if bind is not None:
         value, on_input = _bound(bind, on_input, "on_input")
     name = name or _name_from(label)
@@ -200,14 +214,14 @@ def Textarea(  # noqa: N802
     return _field(label, control_id, name, control, help=help, error=error, hide_label=hide_label, style=style, key=key)
 
 
-def Select(  # noqa: N802
+def Select(
     label: str,
     options: Sequence[str | tuple[str, str]],
     *,
     name: str | None = None,
     value: str | None = None,
     required: bool = False,
-    help: str | None = None,  # noqa: A002
+    help: str | None = None,
     error: str | None = None,
     hide_label: bool = False,
     on_change: EventValue = None,
@@ -239,13 +253,13 @@ def Select(  # noqa: N802
     return _field(label, control_id, name, control, help=help, error=error, hide_label=hide_label, style=style, key=key)
 
 
-def Checkbox(  # noqa: N802
+def Checkbox(
     label: str,
     *,
     name: str | None = None,
     checked: bool = False,
     disabled: bool = False,
-    help: str | None = None,  # noqa: A002
+    help: str | None = None,
     error: str | None = None,
     on_change: EventValue = None,
     bind: Binding | None = None,
@@ -273,3 +287,94 @@ def Checkbox(  # noqa: N802
     )
     row = h("label", box, h("span", label), for_=control_id, style=CHECK_ROW)
     return h("div", row, *_messages(control_id, name, help, error), key=key, style=merge(FIELD, style))
+
+
+UPLOADS = Style(layout="vertical", gap=4, list_style="none", margin=0, padding=0, font_size="sm")
+
+
+def FileInput(
+    label: str,
+    *,
+    on_upload: EventValue,
+    name: str | None = None,
+    accept: Sequence[str] | str | None = None,
+    max_size: int | None = None,
+    multiple: bool = False,
+    required: bool = False,
+    disabled: bool = False,
+    help: str | None = None,
+    error: str | None = None,
+    hide_label: bool = False,
+    style: Style | None = None,
+    key: str | int | None = None,
+    **attrs: Any,
+) -> Node:
+    """A labelled file input that uploads each chosen file at once, to the app's storage.
+
+    ``on_upload`` receives an :class:`~rational.storage.UploadedFile` for each file, after the server has
+    checked it and stored it; it is called once per file, so ``multiple=True`` needs nothing more. If the
+    handler raises, the file is deleted again.
+
+    ``accept``: the types the input takes, as in HTML (``"image/*"``, ``"application/pdf"``, ``".csv"``, or
+    a list). ``max_size``: the most bytes one file may have (never more than ``Limits.max_upload_bytes``).
+    The browser checks both before it sends a file, and the server checks them again against the file's
+    first bytes: never rely on the browser's check.
+
+    Each file gets a line under the input with its name and a progress bar, which ends with a check mark or
+    with the reason it was refused. The same steps arrive as ``rw:upload`` events on the input, for your own
+    display. Inside a ``Form``, an upload does not wait for the submit: keep the file's ``key`` in state and
+    submit that.
+
+    Raises:
+        ValueError: ``accept`` is not a list of types or known extensions, or ``max_size`` is not positive.
+        TypeError: ``on_upload`` is not a handler.
+    """
+    if not callable(on_upload) and not isinstance(on_upload, list):
+        raise TypeError("FileInput needs on_upload=a handler that takes an UploadedFile")
+    if max_size is not None and max_size < 1:
+        raise ValueError("max_size must be a positive number of bytes")
+    types = TypeRules.parse(accept)
+    entries = [accept] if isinstance(accept, str) else list(accept or ())
+    name = name or _name_from(label)
+    control_id = dom_id(name)
+    control = h(
+        "input",
+        id=control_id,
+        name=name,
+        type="file",
+        accept=",".join(entries) or None,
+        multiple=multiple,
+        required=required,
+        disabled=disabled,
+        data_rw_upload=UploadRule(types, max_size).to_attr(),
+        **_a11y(control_id, help, error),
+        on_upload=on_upload,
+        style=CONTROL,
+        **attrs,
+    )
+    # The runtime fills this list in; a re-render must not wipe it. It carries the browser's own refusals, in
+    # the visitor's language, for the runtime to fill in.
+    progress = h(
+        "ul",
+        id=f"{control_id}-files",
+        data_rw_upload_list=True,
+        data_rw_ignore=True,
+        data_rw_too_large=render_text("rw.upload.too_large", size="{size}"),
+        data_rw_wrong_type=render_text("rw.upload.type_not_accepted", type="{type}"),
+        aria_live="polite",
+        style=UPLOADS,
+    )
+    # Standalone: an upload is not a submit, so the browser shows a handler's FieldError in this wrapper.
+    node = _field(
+        label,
+        control_id,
+        name,
+        control,
+        help=help,
+        error=error,
+        hide_label=hide_label,
+        style=style,
+        key=key,
+        standalone=True,
+    )
+    return replace(node, children=(*node.children[:2], progress, *node.children[2:]))  # after label and control

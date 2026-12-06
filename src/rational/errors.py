@@ -5,8 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from .messages import Message
+
 if TYPE_CHECKING:
     from fastapi import Request
+
+    from .context import Context
 
 
 @dataclass(frozen=True)
@@ -23,7 +27,7 @@ class ErrorInfo:
     exc: BaseException
     kind: str
     request: Request | None = None
-    context: Any = None
+    context: Context | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -46,9 +50,11 @@ class RationalError(Exception):
         self.details = details
 
     def default_message(self) -> str:
-        return "Request failed"
+        """The message used when none was given."""
+        return Message("rw.error.request_failed")
 
     def to_json(self) -> dict[str, Any]:
+        """The error as the JSON object sent to the browser: ``code``, ``message`` and ``details`` if set."""
         out: dict[str, Any] = {"code": self.code, "message": self.message}
         if self.details is not None:
             out["details"] = self.details
@@ -67,7 +73,8 @@ class InvalidInput(RationalError):
     code = "validation_error"
 
     def default_message(self) -> str:
-        return "Please correct the highlighted fields"
+        """The general message used when none was given."""
+        return Message("rw.validation.summary")
 
 
 class FieldError(InvalidInput):
@@ -85,30 +92,39 @@ class FieldError(InvalidInput):
 
 
 class Unauthorized(RationalError):
+    """Nobody is signed in (HTTP 401)."""
+
     status = 401
     code = "unauthorized"
 
     def default_message(self) -> str:
-        return "Authentication required"
+        """The message used when none was given."""
+        return Message("rw.error.unauthorized")
 
 
 class Forbidden(RationalError):
+    """The user may not do this (HTTP 403)."""
+
     status = 403
     code = "forbidden"
 
     def default_message(self) -> str:
-        return "Not allowed"
+        """The message used when none was given."""
+        return Message("rw.error.forbidden")
 
 
 class NotFound(RationalError):
+    """What was asked for does not exist (HTTP 404)."""
+
     status = 404
     code = "not_found"
 
     def default_message(self) -> str:
-        return "Not found"
+        """The message used when none was given."""
+        return Message("rw.error.not_found")
 
 
-class Redirect(Exception):  # noqa: N818 - control flow, not an error
+class Redirect(Exception):
     """Raise during a page render or an event to send the browser elsewhere.
 
     ``url`` is a path on this site or an ``http(s)`` URL. Never pass a value taken from the request
@@ -127,3 +143,7 @@ class Redirect(Exception):  # noqa: N818 - control flow, not an error
 def redirect(url: str) -> Redirect:
     """``raise redirect("/login")``"""
     return Redirect(url)
+
+
+# Raised on purpose to answer the request another way: an ErrorBoundary lets them through.
+PASS_THROUGH: tuple[type[Exception], ...] = (Redirect, NotFound, Forbidden, Unauthorized)

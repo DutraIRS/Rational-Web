@@ -8,7 +8,7 @@ from views.components import PostList, Shell
 router = Router()
 
 
-def Stat(value: int, label: str):  # noqa: N802 - a function component
+def Stat(value: int, label: str):
     return Column(Text(str(value), weight=800, size="lg"), Text(label, muted=True, size="sm"), gap=0)
 
 

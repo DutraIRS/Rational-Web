@@ -34,8 +34,8 @@ one consistent, typed, inspectable API. It is built on FastAPI, Pydantic and SQL
        app.run()   # python app.py --dev   |   python app.py --prod
 
 * **Server-rendered first.** Every page is real HTML before any script runs. Static pages ship no
-  JavaScript at all; interactive pages load an ~9 KiB runtime, and pages
-  with client components ~10 KiB more.
+  JavaScript at all (unless you turn on client-side navigation); interactive pages load a ~19 KiB runtime, and pages
+  with client components ~11 KiB more.
 * **Explicit boundaries.** Event handlers run on the server; only ``@remote`` methods form an
   HTTP API, documented in Swagger UI. Nothing is callable from the browser by accident.
 * **Typed boundaries.** Path parameters, event payloads and API bodies are validated from your
@@ -48,19 +48,24 @@ one consistent, typed, inspectable API. It is built on FastAPI, Pydantic and SQL
 Where to start
 --------------
 
-Not sure where *you* should start?
+There is one path through these docs. Follow it in this order:
+
+1. :doc:`quickstart`: install Rational Web and run a first page, in five minutes.
+2. :doc:`tutorial/index`: build a guestbook in eight steps, from one file to a tested, deployed project.
+3. The **Guide**: one page for each part of the framework, such as :doc:`components`, :doc:`events`,
+   :doc:`styling`, :doc:`services` and :doc:`running`. Read the ones you need, when you need them.
+4. The **Reference**: every argument of ``App`` (:doc:`app`), every command and flag (:doc:`cli`), the
+   generated :doc:`api`, and :doc:`upgrading` when a new release comes out.
+
+Side doors, for when the path does not fit you:
 
 * Coming from React, Vue or a Django-style stack: :doc:`crash-course-fullstack` maps what you
   know onto Rational Web in ten minutes.
 * You know Python but are new to web development: :doc:`crash-course-beginner` teaches the four
   concepts you need, in Python terms.
-
-:doc:`tutorial/index`
-   Build a guestbook step by step, from one file to a tested, deployed project.
-:doc:`examples/index`
-   Ten complete applications, from a CV site to a marketplace, explained file by file.
-:doc:`quickstart`
-   The five-minute version.
+* You learn from finished programs: :doc:`examples/index` has ten complete applications, from a CV site to a
+  marketplace, explained file by file.
+* You have one task or one error: the :doc:`How-to guides <howto/signin>` and :doc:`troubleshooting`.
 
 .. toctree::
    :maxdepth: 2
@@ -76,18 +81,37 @@ Not sure where *you* should start?
    :maxdepth: 2
    :caption: Guide
 
+   how-it-works
    components
+   events
+   more-components
    client-components
    styling
    services
    batteries
    projects
    running
+   health-and-metrics
+   caching
+   content
+   pwa
+   uploads
    serverless
    concurrency
    i18n
    security
+   roles
    testing
+
+.. toctree::
+   :maxdepth: 2
+   :caption: How-to guides
+
+   howto/signin
+   howto/routing
+   howto/proxy
+   howto/workers
+   troubleshooting
 
 .. toctree::
    :maxdepth: 2
@@ -100,4 +124,7 @@ Not sure where *you* should start?
    :maxdepth: 2
    :caption: Reference
 
+   app
+   cli
    api
+   upgrading

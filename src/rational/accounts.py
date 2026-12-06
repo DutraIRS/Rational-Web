@@ -36,14 +36,17 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import urlencode
 
 from .components.basic import ButtonLink, Heading, Text
 from .components.layout import Column
 from .errors import FieldError
-from .jobs import JobStore, MemoryJobStore
+from .jobs import MemoryJobStore, RedisJobStore
+from .messages import Message
 from .security import InvalidToken, Signer, ahash_password
+from .stores import KeyValueStore, MemorySessionDriver, PersistentSessionStore, claim_once
 
 if TYPE_CHECKING:
     from .app import App
@@ -51,11 +54,14 @@ if TYPE_CHECKING:
     from .rendering.nodes import Node
 
 
-class Accounts:
+class Accounts(ABC):
     """Password recovery, email verification and sign-in links for your users.
 
-    ``store`` remembers used sign-in links and recent messages: pass ``jobs.store`` (Redis) when the
-    app runs on several workers.
+    Subclass it and write :meth:`find` and :meth:`get` for your user model; :meth:`save_password` too
+    for password resets, and :meth:`mark_verified` for email verification.
+
+    ``store`` remembers used sign-in links and recent messages, so a link works once on every worker. It
+    defaults to the app's persistent session store's, and to this process's memory without one.
     """
 
     reset_path: ClassVar[str] = "/reset-password"
@@ -68,44 +74,65 @@ class Accounts:
     min_password_length: ClassVar[int] = 8
 
     def __init__(
-        self, app: App, mailer: Mailer, *, base_url: str, secret: str | None = None, store: JobStore | None = None
+        self,
+        app: App,
+        mailer: Mailer,
+        *,
+        base_url: str,
+        secret: str | None = None,
+        store: KeyValueStore | None = None,
     ) -> None:
+        if isinstance(store, (MemoryJobStore, RedisJobStore)):
+            raise TypeError(
+                "Accounts(store=...) takes a key-value store, such as RedisSessionDriver(url=...), not a job "
+                "store; leave it out to use the app's persistent session store"
+            )
+        if store is None:
+            sessions = app.sessions
+            store = sessions.driver if isinstance(sessions, PersistentSessionStore) else MemorySessionDriver()
         self.app = app
         self.mailer = mailer
         self.base_url = base_url.rstrip("/")
         self._secret = secret
-        self.store: JobStore = MemoryJobStore() if store is None else store
+        self.store: KeyValueStore = store
+
+    async def _once(self, key: str, ttl: float) -> bool:
+        return await claim_once(self.store, f"rational:accounts:{key}", ttl)
 
     # -- your user model ----------------------------------------------------------------------------
 
+    @abstractmethod
     async def find(self, email: str) -> Any | None:
         """The user with this email address, or ``None``."""
-        raise NotImplementedError
 
+    @abstractmethod
     async def get(self, user_id: str) -> Any | None:
         """The user with this id (as text), or ``None``."""
-        raise NotImplementedError
 
     async def save_password(self, user: Any, password_hash: str) -> None:
-        """Store a new password hash (from :func:`~rational.security.hash_password`)."""
-        raise NotImplementedError
+        """Store a new password hash (from :func:`~rational.security.hash_password`). Needed for resets."""
+        raise NotImplementedError(f"{type(self).__name__}.save_password is needed to reset passwords")
 
     async def mark_verified(self, user: Any) -> None:
-        """Record that the user controls their email address."""
-        raise NotImplementedError
+        """Record that the user controls their email address. Needed for verification links."""
+        raise NotImplementedError(f"{type(self).__name__}.mark_verified is needed to verify addresses")
 
     def user_id(self, user: Any) -> str:
+        """The id of ``user`` as text: ``user.id`` by default."""
         return str(user.id)
 
     def email_of(self, user: Any) -> str:
+        """The email address of ``user``: ``user.email`` by default."""
         return str(user.email)
 
     def password_of(self, user: Any) -> str:
+        """The stored password hash of ``user``: ``user.password`` by default."""
         return str(user.password)
 
     # -- the messages: override to change the wording or translate ----------------------------------
 
     def reset_message(self, user: Any, link: str) -> tuple[str, Node]:
+        """The subject and body of the password reset email; ``link`` is the one-time reset URL."""
         return "Reset your password", Column(
             Heading("Reset your password", level=2),
             Text("Someone asked to reset the password of this account. If it was you, choose a new one:"),
@@ -115,6 +142,7 @@ class Accounts:
         )
 
     def verify_message(self, user: Any, link: str) -> tuple[str, Node]:
+        """The subject and body of the address confirmation email; ``link`` confirms the address."""
         return "Confirm your email address", Column(
             Heading("Confirm your email address", level=2),
             ButtonLink("Confirm my address", href=link),
@@ -123,6 +151,7 @@ class Accounts:
         )
 
     def sign_in_message(self, user: Any, link: str) -> tuple[str, Node]:
+        """The subject and body of the sign-in link email; ``link`` signs the user in once."""
         return "Your sign-in link", Column(
             Heading("Sign in", level=2),
             ButtonLink("Sign in", href=link),
@@ -142,14 +171,14 @@ class Accounts:
     async def reset(self, token: str, password: str) -> Any:
         """Set a new password from a reset link and return the user. Raises ``InvalidToken`` or ``FieldError``."""
         if len(password) < self.min_password_length:
-            raise FieldError("password", f"Use at least {self.min_password_length} characters")
+            raise FieldError("password", Message("rw.accounts.password_too_short", count=self.min_password_length))
         user = await self._check("reset", token, self.reset_ttl, self.password_of)
         await self.save_password(user, await ahash_password(password))
         return user
 
     async def send_verification(self, user: Any) -> None:
         """Email a link that confirms the user's address."""
-        if await self.store.once(f"verify:{self.email_of(user).lower()}", self.resend_after):
+        if await self._once(f"verify:{self.email_of(user).lower()}", self.resend_after):
             link = self._link(self.verify_path, "verify", user, self.email_of(user))
             await self._send(user, self.verify_message(user, link))
 
@@ -172,7 +201,7 @@ class Accounts:
         Sign them in yourself: ``self.context.session.login(accounts.user_id(user))``.
         """
         user = await self._check("sign_in", token, self.sign_in_ttl, lambda _: "")
-        if not await self.store.once(f"used:{token.rpartition('.')[2]}", self.sign_in_ttl):
+        if not await self._once(f"used:{token.rpartition('.')[2]}", self.sign_in_ttl):
             raise InvalidToken("already used")
         return user
 
@@ -199,7 +228,7 @@ class Accounts:
         return user
 
     async def _recipient(self, purpose: str, email: str) -> Any | None:
-        if not await self.store.once(f"{purpose}:{email.strip().lower()}", self.resend_after):
+        if not await self._once(f"{purpose}:{email.strip().lower()}", self.resend_after):
             return None  # sent a moment ago: do not flood the inbox
         return await self.find(email.strip())
 
@@ -207,6 +236,6 @@ class Accounts:
         subject, body = message
         sending = self.mailer.send(self.email_of(user), subject, body)
         if self.mailer.waits:
-            self.app._spawn(sending)  # how long a mail server takes must not tell who has an account
+            self.app.background.spawn(sending)  # how long a mail server takes must not tell who has an account
         else:
             await sending

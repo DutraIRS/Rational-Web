@@ -8,7 +8,7 @@ import pytest
 
 pytest.importorskip("alembic")
 
-from rational.cli import main  # noqa: E402
+from rational.cli import main
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 

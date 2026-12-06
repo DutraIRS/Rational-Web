@@ -9,10 +9,11 @@ from types import FunctionType
 from typing import TYPE_CHECKING, Any, cast
 
 from ...component import Component
-from ...state import MISSING, State, computed
+from ...state import MISSING, State, computed, json_plain
 from ...styling.style import Style
+from ..browser import Ref
 from ..templates import has_placeholder
-from .base import ClientCompileError, ClientModule, json_value, module_key
+from .base import ClientCompileError, ClientModule, module_key
 from .function import FunctionCompiler
 
 if TYPE_CHECKING:
@@ -49,6 +50,13 @@ class ModuleCompiler:
             for name, value in vars(klass).items()
             if isinstance(value, computed)
         }
+        self.refs = {
+            name: value
+            for klass in reversed(cls.__mro__)
+            for name, value in vars(klass).items()
+            if isinstance(value, Ref)
+        }
+        self.origins: set[str] = set()  # other sites the compiled code loads JavaScript modules from
         self.computed_names: dict[str, str] = {}
         self.functions: dict[str, str] = {}  # js name -> source, in first-use order
         self.method_names: dict[str, str] = {}
@@ -67,7 +75,7 @@ class ModuleCompiler:
                             "keep the search state in the server component around this one"
                         )
                     initial = value.default if value.factory is None else value.factory()
-                    if initial is MISSING or not json_value(initial):
+                    if initial is MISSING or not json_plain(initial):
                         raise ClientCompileError(
                             f"{self.cls.__name__}.{name}: client component state must start as JSON data "
                             f"(numbers, strings, booleans, None, lists and dicts), not {initial!r}"
@@ -82,9 +90,8 @@ class ModuleCompiler:
         for klass in reversed(self.cls.__mro__):
             if not (isinstance(klass, type) and issubclass(klass, ClientComponent)) or klass is ClientComponent:
                 continue
-            for name, value in vars(klass).items():
-                if isinstance(value, FunctionType) and not name.startswith("__"):
-                    out[name] = value
+            methods = vars(klass).items()
+            out.update({n: f for n, f in methods if isinstance(f, FunctionType) and not n.startswith("__")})
         return out
 
     # -- functions --------------------------------------------------------------------------------
@@ -130,6 +137,10 @@ class ModuleCompiler:
         return js
 
     def style_class(self, style: Style) -> str:
+        """The CSS class name of a constant ``Style``, kept so that its rules are shipped with the module.
+
+        Raises ``ClientCompileError`` if the style depends on a value only known in the browser.
+        """
         compiled = self.style_compiler.compile(style)
         if any(has_placeholder(rule) for rule in compiled.rules) or has_placeholder(compiled.class_name):
             raise ClientCompileError("a style depends on a value only known in the browser; styles must be constant")
@@ -137,6 +148,11 @@ class ModuleCompiler:
         return compiled.class_name
 
     def build(self) -> ClientModule:
+        """Compile the whole class into a ``ClientModule``.
+
+        Raises ``ClientCompileError`` if the class has no ``render()``. A ``mount()`` that cannot run in the browser
+        does not fail the build: the reason is kept in ``mount_error``.
+        """
         if "render" not in self.methods:
             raise ClientCompileError(f"{self.cls.__name__} has no render() method")
         render = self.method("render")
@@ -160,4 +176,12 @@ class ModuleCompiler:
         if has_placeholder(js) or "\\ue000" in js or "\\ue001" in js:  # raw, or escaped by json.dumps
             raise ClientCompileError(f"{self.cls.__name__}: a value only known in the browser was mangled")
         digest = hashlib.sha256(js.encode()).hexdigest()[:12]
-        return ClientModule(self.key, js, tuple(self.styles.values()), digest, mount_error, tuple(self.children))
+        return ClientModule(
+            self.key,
+            js,
+            tuple(self.styles.values()),
+            digest,
+            mount_error,
+            tuple(self.children),
+            tuple(sorted(self.origins)),
+        )

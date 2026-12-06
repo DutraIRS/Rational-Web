@@ -64,7 +64,7 @@ def sign(payload: bytes, secret: str, timestamp: int | None = None) -> str:
 def test_checkout_url_creates_the_session_on_click(monkeypatch):
     fake = FakeStripe()
     monkeypatch.setattr(_http, "request", fake)
-    app, stripe, client, _ = stripe_app(fake, base_url="https://shop.example")
+    _app, stripe, client, _ = stripe_app(fake, base_url="https://shop.example")
     url = stripe.checkout_url(
         line_items=[{"price": "price_123", "quantity": 2}],
         mode="payment",
@@ -89,7 +89,7 @@ def test_checkout_url_creates_the_session_on_click(monkeypatch):
 def test_checkout_link_cannot_be_forged(monkeypatch):
     fake = FakeStripe()
     monkeypatch.setattr(_http, "request", fake)
-    app, stripe, client, _ = stripe_app(fake, base_url="https://shop.example")
+    _app, stripe, client, _ = stripe_app(fake, base_url="https://shop.example")
     assert client.http.get("/stripe/checkout?c=forged", follow_redirects=False).status_code == 404
     assert client.http.get("/stripe/checkout", follow_redirects=False).status_code == 404
     url = stripe.checkout_url(mode="payment", success_url="/done", cancel_url="/u")
@@ -101,7 +101,7 @@ def test_checkout_link_cannot_be_forged(monkeypatch):
 def test_webhooks_are_verified_before_the_handler_runs(monkeypatch):
     fake = FakeStripe()
     monkeypatch.setattr(_http, "request", fake)
-    app, stripe, client, events = stripe_app(fake)
+    _app, _stripe, client, events = stripe_app(fake)
     payload = json.dumps(
         {"id": "evt_1", "type": "checkout.session.completed", "data": {"object": {"id": "cs_1"}}}
     ).encode()
@@ -128,7 +128,7 @@ def test_webhooks_are_verified_before_the_handler_runs(monkeypatch):
 def test_portal_customer_and_api_errors(monkeypatch):
     fake = FakeStripe()
     monkeypatch.setattr(_http, "request", fake)
-    app, stripe, client, _ = stripe_app(fake)
+    _app, stripe, _client, _ = stripe_app(fake)
 
     from asyncio import run
 
@@ -171,7 +171,7 @@ def test_webhooks_need_a_secret_and_accept_any_current_signature(monkeypatch):
     assert forged.status_code == 503  # an empty secret would let anyone sign events
     assert unconfigured.handlers == []
 
-    _, stripe, client, events = stripe_app(fake)
+    _, _stripe, client, events = stripe_app(fake)
     rolled = sign(payload, "whsec_old") + "," + sign(payload, "whsec_1").split(",")[1]  # two v1 while rolling
     assert client.http.post("/stripe/webhook", content=payload, headers={"Stripe-Signature": rolled}).status_code == 200
     assert events == [json.loads(payload)]
@@ -277,7 +277,7 @@ def test_an_answer_without_a_url_shows_the_error_page(monkeypatch):
 
 
 def test_a_signature_with_non_ascii_characters_is_refused_not_a_crash():
-    _app, stripe, client, events = stripe_app(None)
+    _app, _stripe, client, events = stripe_app(None)
     payload = b'{"type":"x"}'
     header = f"t={int(time.time())},v1=é".encode()
     reply = client.http.post("/stripe/webhook", content=payload, headers={"Stripe-Signature": header})
@@ -315,7 +315,7 @@ def test_a_bound_link_works_only_in_the_visitors_session(monkeypatch):
 def test_links_are_checked_before_calling_stripe(monkeypatch):
     fake = FakeStripe()
     monkeypatch.setattr(_http, "request", fake)
-    app, stripe, client, _ = stripe_app(fake)
+    _app, stripe, client, _ = stripe_app(fake)
     with pytest.raises(TypeError, match="customer"):
         stripe.checkout_url(customer="cus_1", mode="payment")  # would work for anyone holding it
     with pytest.raises(ValueError, match="base_url"):

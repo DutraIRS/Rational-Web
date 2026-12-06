@@ -16,13 +16,18 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import time
-from collections.abc import Awaitable, Callable
-from typing import Any, NamedTuple, Protocol
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
 from .limits import NEW_VISITOR_TTL
+from .redisclient import RedisBacked
 from .session import Session, SessionStore, hashed_id
-from .state import values_equal
+from .state import json_plain, values_equal
+
+if TYPE_CHECKING:
+    from .backend.database import Database
 
 log = logging.getLogger("rational.session")
 
@@ -41,15 +46,11 @@ return 1
 """
 
 
-def json_plain(value: Any) -> bool:
-    """True if ``value`` survives a JSON round trip unchanged."""
-    try:
-        return bool(json.loads(json.dumps(value)) == value)
-    except (TypeError, ValueError):
-        return False
-
-
 def json_serialize(payload: dict[str, Any]) -> bytes:
+    """Session data as JSON bytes.
+
+    Raises ``TypeError`` if it is not JSON-serializable.
+    """
     try:
         return json.dumps(payload, separators=(",", ":")).encode()
     except TypeError as e:
@@ -60,23 +61,55 @@ def json_serialize(payload: dict[str, Any]) -> bytes:
 
 
 def json_deserialize(raw: bytes) -> dict[str, Any]:
+    """Session data from JSON bytes.
+
+    Raises ``ValueError`` if they do not hold a JSON object.
+    """
     value = json.loads(raw)
     if not isinstance(value, dict):
         raise ValueError("session payload is not an object")
     return value
 
 
-class SessionDriver(Protocol):
-    """A tiny async key-value interface with expiry. Keys are strings, values bytes."""
+class KeyValueStore(Protocol):
+    """A small async key-value store with expiry. Keys are strings, values bytes, ``ttl`` whole seconds.
 
-    async def get(self, key: str) -> bytes | None: ...
-    async def set(self, key: str, value: bytes, ttl: int) -> None: ...
+    Sessions, page snapshots, rate limits and once-only claims (:func:`claim_once`) all fit in one. Every
+    worker that shares a store sees the same data: give each worker the same Redis or SQL store when the
+    app runs on several.
+    """
+
+    async def get(self, key: str) -> bytes | None:
+        """The value for ``key``, or ``None`` if there is none or it expired."""
+        ...
+
+    async def set(self, key: str, value: bytes, ttl: int) -> None:
+        """Keep ``value`` under ``key`` for ``ttl`` seconds."""
+        ...
+
     async def cas(self, key: str, expected: bytes | None, value: bytes, ttl: int) -> bool:
         """Atomically set ``key`` only if it currently holds ``expected`` (``None``: if it is absent)."""
         ...
 
-    async def touch(self, key: str, ttl: int) -> None: ...
-    async def delete(self, key: str) -> None: ...
+    async def touch(self, key: str, ttl: int) -> None:
+        """Give ``key`` a new expiry ``ttl`` seconds from now, if it exists."""
+        ...
+
+    async def delete(self, key: str) -> None:
+        """Remove ``key`` if it exists."""
+        ...
+
+    async def close(self) -> None:
+        """Let go of connections: the app is stopping. It may be called more than once."""
+        ...
+
+
+SessionDriver = KeyValueStore  # its earlier name
+
+
+async def claim_once(store: KeyValueStore, key: str, ttl: float) -> bool:
+    """True for the first caller of ``key`` within ``ttl`` seconds, among every worker that shares ``store``."""
+    return await store.cas(key, None, b"1", max(1, math.ceil(ttl)))
 
 
 class MemorySessionDriver:
@@ -94,6 +127,7 @@ class MemorySessionDriver:
             self._items = {k: v for k, v in self._items.items() if v[0] >= now}
 
     async def get(self, key: str) -> bytes | None:
+        """The value for ``key``, or ``None`` if there is none or it expired."""
         entry = self._items.get(key)
         if entry is None:
             return None
@@ -103,10 +137,12 @@ class MemorySessionDriver:
         return entry[1]
 
     async def set(self, key: str, value: bytes, ttl: int) -> None:
+        """Keep ``value`` under ``key`` for ``ttl`` seconds."""
         self._sweep()
         self._items[key] = (time.monotonic() + ttl, value)
 
     async def cas(self, key: str, expected: bytes | None, value: bytes, ttl: int) -> bool:
+        """Set ``key`` only if it currently holds ``expected`` (``None``: if it is absent or expired)."""
         if await self.get(key) != expected:
             return False
         self._sweep()
@@ -114,67 +150,54 @@ class MemorySessionDriver:
         return True
 
     async def touch(self, key: str, ttl: int) -> None:
+        """Give ``key`` a new expiry ``ttl`` seconds from now, if it exists."""
         entry = self._items.get(key)
-        if entry is not None:
-            self._items[key] = (time.monotonic() + ttl, entry[1])
+        if entry is None:
+            return
+        if entry[0] < time.monotonic():  # expired, not yet swept: gone, as in the SQL and Redis drivers
+            del self._items[key]
+            return
+        self._items[key] = (time.monotonic() + ttl, entry[1])
 
     async def delete(self, key: str) -> None:
+        """Remove ``key`` if it exists."""
         self._items.pop(key, None)
+
+    async def close(self) -> None:
+        """Nothing to release: the items live in this process."""
 
     def __len__(self) -> int:
         return len(self._items)
 
 
-def redis_from_url(url: str) -> Any:
-    """A ``redis.asyncio`` client whose pool checks each connection before lending it out.
-
-    A connection the server closed (it restarted) is then replaced before use instead of failing the
-    next command. redis-py 7+ skips that check while its "maintenance notifications" (a Redis Enterprise
-    feature) are on, as they are by default ("auto"), so they are turned off here. Raises ImportError
-    without the ``redis`` package.
-    """
-    from redis.asyncio import Redis
-
-    try:
-        from redis.maint_notifications import MaintNotificationsConfig
-    except ImportError:  # redis-py before 7 always checks
-        return Redis.from_url(url)
-    return Redis.from_url(url, maint_notifications_config=MaintNotificationsConfig(enabled=False))
-
-
-class RedisSessionDriver:
-    """Redis through ``redis.asyncio`` (``pip install redis``).
+class RedisSessionDriver(RedisBacked):
+    """Redis through ``redis.asyncio`` (``pip install "rational[redis]"``).
 
     Pass a URL (``"redis://localhost:6379/0"``) or an existing ``redis.asyncio.Redis`` client
     created without ``decode_responses``.
     """
 
-    def __init__(self, client: Any = None, *, url: str | None = None) -> None:
-        if client is None:
-            if url is None:
-                raise ValueError("pass a redis client or url=")
-            try:
-                client = redis_from_url(url)
-            except ImportError as e:
-                raise ImportError("RedisSessionDriver needs the 'redis' package: pip install redis") from e
-        self.client = client
-
     async def get(self, key: str) -> bytes | None:
+        """The value for ``key``, or ``None`` if there is none."""
         value = await self.client.get(key)
         return None if value is None else bytes(value)
 
     async def set(self, key: str, value: bytes, ttl: int) -> None:
+        """Keep ``value`` under ``key`` for ``ttl`` seconds."""
         await self.client.set(key, value, ex=ttl)
 
     async def cas(self, key: str, expected: bytes | None, value: bytes, ttl: int) -> bool:
+        """Set ``key`` only if it currently holds ``expected`` (``None``: if it is absent), in one Redis step."""
         absent = expected is None
         flag, compare = ("0", b"") if absent else ("1", expected)
         return bool(await self.client.eval(_CAS_SCRIPT, 1, key, flag, compare, ttl, value))
 
     async def touch(self, key: str, ttl: int) -> None:
+        """Give ``key`` a new expiry ``ttl`` seconds from now, if it exists."""
         await self.client.expire(key, ttl)
 
     async def delete(self, key: str) -> None:
+        """Remove ``key`` if it exists."""
         await self.client.delete(key)
 
 
@@ -187,13 +210,14 @@ class SQLSessionDriver:
     is a single guarded ``UPDATE``, so it holds across every worker and server.
     """
 
-    def __init__(self, database: Any, *, table: str = "rational_sessions") -> None:
+    def __init__(self, database: str | Database, *, table: str = "rational_sessions") -> None:
         try:
             from sqlalchemy import Column, Float, LargeBinary, MetaData, String, Table
         except ImportError as e:
             raise ImportError("SQLSessionDriver needs SQLAlchemy: pip install 'rational[db]'") from e
         from .backend.database import Database
 
+        self._owns_db = isinstance(database, str)  # a Database passed in belongs to whoever made it
         self.db = Database(database) if isinstance(database, str) else database
         self.table = Table(
             table,
@@ -225,6 +249,7 @@ class SQLSessionDriver:
             self._ready = True
 
     async def get(self, key: str) -> bytes | None:
+        """The value for ``key``, or ``None`` if there is none or its row expired."""
         from sqlalchemy import select
 
         await self._setup()
@@ -234,6 +259,7 @@ class SQLSessionDriver:
         return None if row is None else bytes(row[0])
 
     async def set(self, key: str, value: bytes, ttl: int) -> None:
+        """Keep ``value`` under ``key`` for ``ttl`` seconds: update its row, or insert one."""
         from sqlalchemy import insert, update
         from sqlalchemy.exc import IntegrityError
 
@@ -252,6 +278,7 @@ class SQLSessionDriver:
         await self._swept()
 
     async def cas(self, key: str, expected: bytes | None, value: bytes, ttl: int) -> bool:
+        """Set ``key`` only if it holds ``expected`` (``None``: if absent or expired), in one transaction."""
         from sqlalchemy import insert, update
         from sqlalchemy.exc import IntegrityError
 
@@ -277,6 +304,7 @@ class SQLSessionDriver:
         return True
 
     async def touch(self, key: str, ttl: int) -> None:
+        """Give ``key`` a new expiry ``ttl`` seconds from now, if its row exists and has not expired."""
         from sqlalchemy import update
 
         await self._setup()
@@ -285,11 +313,18 @@ class SQLSessionDriver:
             await conn.execute(update(t).where(t.c.key == key, t.c.expires > now).values(expires=now + ttl))
 
     async def delete(self, key: str) -> None:
+        """Remove the row of ``key`` if it exists."""
         from sqlalchemy import delete
 
         await self._setup()
         async with self.db.engine.begin() as conn:
             await conn.execute(delete(self.table).where(self.table.c.key == key))
+
+    async def close(self) -> None:
+        """Close the database's connections if it was created here (from a URL)."""
+        if self._owns_db:
+            self._owns_db = False
+            await self.db.dispose()
 
     async def _swept(self) -> None:
         """Delete expired rows now and then; nothing reads them, but they take space."""
@@ -316,14 +351,12 @@ def _merge(base: dict[str, Any], ours: dict[str, Any], theirs: dict[str, Any]) -
     merged = dict(theirs)
     for key in base.keys() - ours.keys():
         merged.pop(key, None)  # deleted here
-    for key, value in ours.items():
-        if key not in base or not values_equal(base[key], value):
-            merged[key] = value  # added or changed here
+    merged.update({k: v for k, v in ours.items() if k not in base or not values_equal(base[k], v)})  # changed here
     return merged
 
 
 class PersistentSessionStore(SessionStore):
-    """A ``SessionBackend`` that persists sessions through a ``SessionDriver``.
+    """A ``SessionBackend`` that persists sessions in a :class:`KeyValueStore` (its driver).
 
     Sessions are cached in process memory (up to ``max_local``), and each request reads its record
     from the driver (one round trip), so a change made on another worker is seen, and a logout
@@ -335,7 +368,7 @@ class PersistentSessionStore(SessionStore):
 
     def __init__(
         self,
-        driver: SessionDriver,
+        driver: KeyValueStore,
         *,
         ttl: float = 60 * 60 * 24,
         prefix: str = "rational:session:",
@@ -349,12 +382,16 @@ class PersistentSessionStore(SessionStore):
         self.prefix = prefix
         self.serialize = serialize
         self.deserialize = deserialize
-        self.on_saved: Callable[[Session], Awaitable[None]] | None = None  # set by App(bus=...)
+
+    async def close(self) -> None:
+        """Close the driver."""
+        await self.driver.close()
 
     def _key(self, sid: str) -> str:
         return self.prefix + hashed_id(sid)  # a copy of the store (a backup, say) holds no usable session ids
 
     async def load(self, sid: str | None) -> Session | None:
+        """The session with this id, or ``None`` if it ended or expired. Changes made by other workers are merged in."""
         if not sid:
             return None
         raw = await self.driver.get(self._key(sid))
@@ -395,6 +432,7 @@ class PersistentSessionStore(SessionStore):
         await super().rotate(session)
 
     async def save(self, session: Session) -> None:
+        """Write the session if it changed, merging in other workers' changes; else renew its expiry now and then."""
         if session.saved_revision == session.revision:
             if session.touched_at is None or time.monotonic() - session.touched_at > self.ttl / 4:
                 await self.driver.touch(self._key(session.id), self._ttl(session))  # reads keep a session alive too

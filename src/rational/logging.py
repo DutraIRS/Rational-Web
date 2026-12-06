@@ -7,7 +7,7 @@ import math
 import re
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from typing import Any
@@ -17,6 +17,26 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 _REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,128}\Z")
 _HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+\Z")
 _request_id: ContextVar[str | None] = ContextVar("rational_request_id", default=None)
+# Query parameters that carry a key: account links (?token=), OAuth's one-time code, bearer tokens in a URL.
+_SECRET_PARAMS = re.compile(r"([?&](?:token|code|access_token|id_token)=)[^&#\s]*", re.IGNORECASE)
+
+
+class _HideSecretsInAccessLog(std_logging.Filter):
+    """Blank the value of secret query parameters in the server's access log, which keeps the full URL."""
+
+    def filter(self, record: std_logging.LogRecord) -> bool:
+        args = record.args  # uvicorn's access log: (client, method, path with query, HTTP version, status)
+        if isinstance(args, tuple) and len(args) > 2 and "?" in str(args[2]):
+            record.args = (*args[:2], _SECRET_PARAMS.sub(r"\1[hidden]", str(args[2])), *args[3:])
+        return True
+
+
+_hide_secrets = _HideSecretsInAccessLog()
+
+
+def hide_secrets_in_access_log() -> None:
+    """Keep ``?token=`` links and OAuth codes out of uvicorn's access log (calling it again changes nothing)."""
+    std_logging.getLogger("uvicorn.access").addFilter(_hide_secrets)
 
 
 class Logging:
@@ -39,6 +59,8 @@ class Logging:
         self.slow_render_threshold_ms = slow_render_threshold_ms
         self._opentelemetry = False
         self._tracer: Any = None
+        # Called with the name and fields of every record, even when nothing logs it: metrics count from these.
+        self.observers: list[Callable[[str, Mapping[str, Any]], None]] = []
         self.configure()
 
     @property
@@ -85,7 +107,8 @@ class Logging:
             yield span
 
     def record(self, event: str, *, level: int = std_logging.INFO, **fields: Any) -> None:
-        """Emit one structured standard-library log record and span event."""
+        """Emit one structured standard-library log record and span event, and tell the observers."""
+        self._notify(event, fields)
         if not self._opentelemetry and not self.logger.isEnabledFor(level):
             return
         request_id = self.request_id
@@ -109,11 +132,31 @@ class Logging:
                     },
                 )
 
+    def _notify(self, event: str, fields: Mapping[str, Any]) -> None:
+        for observer in self.observers:
+            try:
+                observer(event, fields)
+            except Exception:
+                self.logger.exception("an observer of %s failed", event)
+
     def finish_span(self, span: Any, **attributes: Any) -> None:
+        """Set the attributes that are not ``None`` on ``span``. Does nothing if ``span`` is ``None``."""
         if span is not None:
             for name, value in attributes.items():
                 if value is not None:
                     span.set_attribute(name, value)
+
+
+def route_template(scope: Scope, root_path: str) -> str:
+    """The route a request matched, as written (``/users/{id}``, never ``/users/123``), once it has been handled.
+
+    A path the visitor made up must not become a label or a log field that groups requests: a request that
+    matched no route is ``unmatched``, and one answered by a mounted app (static files) is ``mount``.
+    """
+    path = getattr(scope.get("route"), "path", None)
+    if isinstance(path, str):
+        return path
+    return "mount" if scope.get("root_path", "") != root_path else "unmatched"
 
 
 class TelemetryMiddleware:
@@ -124,6 +167,7 @@ class TelemetryMiddleware:
         self.telemetry = telemetry
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """For an HTTP request: use or make a request ID, add it to the response, and record its span and log entry."""
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
@@ -138,6 +182,7 @@ class TelemetryMiddleware:
         state["rational_request_id"] = request_id
         token: Token[str | None] = _request_id.set(request_id)
         started = time.perf_counter()
+        root_path = scope.get("root_path", "")
         status_code = 500
         failed: BaseException | None = None
 
@@ -179,6 +224,7 @@ class TelemetryMiddleware:
                         level=std_logging.ERROR if failed is not None or status_code >= 500 else std_logging.INFO,
                         method=scope.get("method", ""),
                         path=scope.get("path", ""),
+                        route=route_template(scope, root_path),
                         status_code=status_code,
                         duration_ms=duration_ms,
                         error_type=type(failed).__name__ if failed is not None else None,

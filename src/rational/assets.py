@@ -50,6 +50,7 @@ class Asset:
 
 
 def as_asset(value: str | Asset) -> Asset:
+    """Turn a URL into an ``Asset``; an ``Asset`` is returned unchanged."""
     return value if isinstance(value, Asset) else Asset(value)
 
 
@@ -61,6 +62,22 @@ class Adapter:
     scripts: tuple[Asset, ...] = ()
     needs_inline_styles: bool = False  # incompatible with a strict CSP
     notes: str = field(default="", compare=False)
+    # Rules added to the theme's stylesheet (only when the app has a theme) to bring the framework's own
+    # colours in line with the theme's, in light and dark mode.
+    theme_css: str = ""
+
+
+# Bootstrap 5.3 draws the page from these variables, and its stylesheet loads after the theme's: without
+# this, a dark theme's light text would sit on Bootstrap's white page. ``html:root`` outranks Bootstrap's
+# ``:root`` and ``[data-bs-theme]``, so the theme decides the mode (system included) and buttons, alerts and
+# the utility classes keep Bootstrap's look.
+BOOTSTRAP_THEME_CSS = (
+    "html:root{--bs-body-bg:var(--rw-color-background);--bs-body-color:var(--rw-color-on-background);"
+    "--bs-emphasis-color:var(--rw-color-on-background);--bs-heading-color:inherit;"
+    "--bs-secondary-color:var(--rw-color-muted);--bs-tertiary-color:var(--rw-color-muted);"
+    "--bs-secondary-bg:var(--rw-color-surface-alt);--bs-tertiary-bg:var(--rw-color-surface-alt);"
+    "--bs-border-color:var(--rw-color-border)}"
+)
 
 
 def bootstrap(version: str = "5.3.3", *, js: bool = False, integrity: Sequence[str] | None = None) -> Adapter:
@@ -77,7 +94,7 @@ def bootstrap(version: str = "5.3.3", *, js: bool = False, integrity: Sequence[s
     base = f"https://cdn.jsdelivr.net/npm/bootstrap@{version}/dist"
     css = Asset(f"{base}/css/bootstrap.min.css", hashes[0], "anonymous")
     scripts = (Asset(f"{base}/js/bootstrap.bundle.min.js", hashes[1], "anonymous"),) if js else ()
-    return Adapter(stylesheets=(css,), scripts=scripts)
+    return Adapter(stylesheets=(css,), scripts=scripts, theme_css=BOOTSTRAP_THEME_CSS)
 
 
 def tailwind(css: str | None = None, *, play_cdn: bool = False) -> Adapter:
@@ -117,6 +134,8 @@ def cx(*parts: Any) -> str:
 
 
 def render_assets(styles: Sequence[Asset], scripts: Sequence[Asset], base: str = "", nonce: str | None = None) -> str:
+    """The ``<link>`` and ``<script>`` tags for these assets, with ``base`` put before root-relative URLs."""
+
     def href(asset: Asset) -> str:
         return escape_attr(base + asset.href if asset.href.startswith("/") else asset.href)
 

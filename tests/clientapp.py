@@ -9,13 +9,17 @@ from rational import (
     Checkbox,
     Column,
     Component,
+    Drag,
     Input,
+    KeyPress,
     Page,
+    Pointer,
     RemoteError,
     Row,
     State,
     Text,
     computed,
+    h,
     watch,
 )
 from rational.backend import Service, remote
@@ -271,9 +275,126 @@ class Signup(ClientComponent):
         )
 
 
+class Ticker(ClientComponent):
+    """A polling loop that catches errors, as many do: it must still stop once the component leaves the page."""
+
+    async def hydrated(self):
+        while True:
+            try:
+                await asyncio.sleep(0.02)
+                print("tick")
+            except Exception:
+                print("caught")
+
+    def render(self):
+        return Text("Ticking")
+
+
+class Poller(ClientComponent):
+    """A loop that asks the server again and again, with no sleep: it must stop once the component leaves."""
+
+    async def hydrated(self):
+        while True:
+            await self.remote(Todos.letters, word="poll")
+            print("polled")
+
+    def render(self):
+        return Text("Polling")
+
+
+class PollerShell(Component):
+    on = State(True)
+
+    def stop(self):
+        self.on = False
+
+    def render(self):
+        return Column(Button("Stop polling", on_click=self.stop), Poller() if self.on else Text("Stopped"))
+
+
+class TickerShell(Component):
+    on = State(True)
+
+    def stop(self):
+        self.on = False
+
+    def render(self):
+        return Column(Button("Stop ticking", on_click=self.stop), Ticker() if self.on else Text("Stopped"))
+
+
+class Swapper(Component):
+    """A server component that puts one client component or another in the same place."""
+
+    echo = State(False)
+
+    def swap(self):
+        self.echo = not self.echo
+
+    def render(self):
+        return Column(Button("Swap", on_click=self.swap), Echo() if self.echo else Counter(label="Swapped"))
+
+
+class Slow(ClientComponent):
+    note = State("loading")
+
+    async def mount(self):
+        await asyncio.sleep(0.3)
+        self.note = "loaded"
+
+    def render(self):
+        return Text(f"Slow {self.note}")
+
+
+class ClientSwapper(ClientComponent):
+    """The same in the browser: a parent client component swaps its child for one of another kind."""
+
+    slow = State(False)
+
+    def swap(self):
+        self.slow = not self.slow
+
+    def render(self):
+        return Column(Button("Client swap", on_click=self.swap), Slow() if self.slow else Counter(label="Quick"))
+
+
+class Gestures(ClientComponent):
+    """The newer events, handled in the browser: a handler that asks for a Pointer, KeyPress or Drag gets a dict."""
+
+    note = State("nothing yet")
+    over = State(False)
+
+    def pressed(self, p: Pointer):
+        self.note = f"pressed with {p['pointer_type']} button {p['button']}"
+
+    def hovered(self, over: bool):
+        self.over = over
+
+    def released(self, key: KeyPress):
+        self.note = f"released {key['key']}"
+
+    def dropped(self, d: Drag):
+        self.note = f"dropped {d['item']} keyboard={d['keyboard']}"
+
+    def render(self):
+        box = "margin:8px;padding:12px;border:1px solid"
+        return Column(
+            h("div", "Press here", id="press-pad", on_pointerdown=self.pressed, on_hover=self.hovered, style_=box),
+            h("input", id="type-here", aria_label="Type here", on_keyup=self.released),
+            h("div", "Card", id="card", drag="card", style_=box),
+            h("div", "Bin", id="bin", on_drop=self.dropped, style_=box),
+            Text(f"over={self.over}", id="over"),
+            Text(self.note, id="note"),
+        )
+
+
 def make_app():
     app = App()
     app.service(Todos)
+
+    @app.page("/gestures")
+    class GesturesPage(Page):
+        def render(self):
+            return Gestures()
 
     @app.page("/signup")
     class SignupPage(Page):
@@ -296,6 +417,21 @@ def make_app():
 
         def render(self):
             return TodoList()
+
+    @app.page("/ticker")
+    class TickerPage(Page):
+        def render(self):
+            return TickerShell()
+
+    @app.page("/poller")
+    class PollerPage(Page):
+        def render(self):
+            return PollerShell()
+
+    @app.page("/swap")
+    class SwapPage(Page):
+        def render(self):
+            return Column(Swapper(), ClientSwapper())
 
     @app.page("/semantics")
     class SemanticsPage(Page):

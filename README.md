@@ -6,7 +6,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/rational.svg)](https://pypi.org/project/rational/)
 [![Python](https://img.shields.io/pypi/pyversions/rational.svg)](https://pypi.org/project/rational/)
-[![License: Unlicense](https://img.shields.io/badge/license-Unlicense-blue.svg)](LICENSE)
+[![License: Unlicense](https://img.shields.io/badge/license-Unlicense-blue.svg)](https://github.com/DutraIRS/Rational-Web/blob/main/LICENSE)
 
 Rational Web is a Python-first, object-oriented web framework. Pages, components, services
 and models are Python objects. HTML, CSS and JavaScript still exist, but as implementation
@@ -41,7 +41,7 @@ if __name__ == "__main__":
 
 ```console
 $ pip install rational
-$ python app.py --dev     # hot reload, live browser reload, readable errors
+$ python app.py --dev     # hot reload that keeps the page's state, live browser reload, readable errors
 $ python app.py --prod    # production: pages at /, JSON API at /api, one origin
 $ python app.py --export site/   # static pages as plain HTML, for any static host
 ```
@@ -57,8 +57,8 @@ Rational Web keeps the whole application in Python **without pretending the brow
 there**:
 
 - **Server-rendered first.** Every page is real HTML before any script runs. Static pages ship
-  zero JavaScript. Interactive pages load a 9 KiB (gzipped) runtime that wires events and
-  morphs updated HTML into place, preserving focus and typing.
+  zero JavaScript (unless you turn on client-side navigation). Interactive pages load a 19 KiB
+  (gzipped) runtime that wires events and morphs updated HTML into place, preserving focus and typing.
 - **Explicit boundaries.** Event handlers run on the server, unless you write a
   `ClientComponent`: then the same Python is compiled to JavaScript and runs in the browser, with
   no round trips. Only methods marked `@remote` become an HTTP API. Nothing is callable from the
@@ -78,36 +78,37 @@ there**:
 | | |
 |---|---|
 | Components | Props from annotations, `State` (component/page/session scope), keyed identity, async `mount()`/`render()` |
-| Primitives | `Text`, `Heading`, `Button`, `Link`, `Image`, `Badge`, `Avatar`, `Modal`, `Tabs`, `Table`, `Toast`, `Menu`, `ModelForm`, `Row`/`Column`/`Stack`/`Grid`, `Card`, `Container`, `Form`, `Input`, `Textarea`, `Select`, `Checkbox`, semantic regions, `h()` for anything else |
-| Events | `on_click`, `on_input` (debounced), `on_change`, `on_submit`, `on_enter`, `on_keydown`, `on_blur`; sync or async; lambdas capture values server-side |
+| Primitives | `Text`, `Heading`, `Button`, `Link`, `Image`, `Badge`, `Avatar`, `Modal`, `Tabs`, `Table`, `Toast`, `Menu`, `ModelForm`, `Row`/`Column`/`Stack`/`Grid`, `Card`, `Container`, `Form`, `Input`, `Textarea`, `Select`, `Checkbox`, `RadioGroup`, `DatePicker`, `Combobox`, `FileInput`, `DataGrid`, `VirtualList`, `SortableList`, `Suspense`, `ErrorBoundary`, semantic regions, `h()` for anything else |
+| Events | `on_click`, `on_input` (debounced), `on_change`, `on_submit`, `on_enter`, `on_keydown`, `on_blur`, and pointer, hover, focus, key up, scroll, touch and drag-and-drop events with typed payloads; sync or async; lambdas capture values server-side |
 | Forms | Pydantic validation from handler annotations; `FieldError` for business rules; messages shown under the right field |
 | Local interactions | `js.confirm`, `js.toggle_class`, `js.set_attr`, `js.focus`, `js.set_theme`... run with no round trip |
 | Styling | `Style` merging with `\|`, four theme presets, light/dark/system, responsive breakpoints and container queries |
-| Client side | `ClientComponent`: Python compiled to JavaScript, rendered by the server first; `@computed`, `@watch`, two-way `bind=`, `provide`/`inject` |
+| Client side | `ClientComponent`: Python compiled to JavaScript, rendered by the server first; `@computed`, `@watch`, two-way `bind=`, `provide`/`inject`; DOM refs, browser APIs and npm modules |
 | Backend | `Service` + `@remote` → typed JSON API under `/api`, interactive **Swagger UI** at `/api/docs`; async SQLAlchemy, `Repository`, `Socket` rooms |
-| Accounts | Sessions safe across workers, scrypt passwords, JWT, signed and encrypted cookies, password reset, email verification, sign-in links, sign-in with Google, GitHub, Microsoft or any OpenID Connect provider |
-| Production | Background jobs and schedules, email written as components, SEO (sitemap, link previews, `hreflang`, JSON-LD), rate limits, form bot checks, CAPTCHA |
+| Accounts | Sessions safe across workers, scrypt passwords, JWT, signed and encrypted cookies, password reset, email verification, sign-in links, sign-in with Google, GitHub, Microsoft, Apple or any OpenID Connect provider, two-factor sign-in (TOTP), passkeys, roles and permissions |
+| Production | Background jobs and schedules, email written as components, notifications (in-app, email, web push), file uploads and storage (local, S3), an admin panel generated from SQLAlchemy models, `@cached`, health checks and Prometheus metrics, SEO (sitemap, link previews, `hreflang`, JSON-LD), rate limits, form bot checks, CAPTCHA |
+| Content and offline | Markdown collections with front matter as pages, installable progressive web apps with an offline page, translated framework messages, CLDR plurals, number and date formatting |
 | Projects | `Router` (pages and services in their own modules, with prefixes) and a composition root in `app.py` |
-| Developer experience | `--dev` hot reload on every OS, live browser reload, error pages that point at *your* line with hints |
+| Developer experience | `--dev` hot reload on every OS that keeps the page's state, live browser reload, error pages that point at *your* line with hints, devtools for the component tree, state and updates |
 | Deployment | `--prod`, `python -m rational`, any ASGI server, mountable under a sub-path, proxy-aware, static export with `--export` (keeps existing URLs, relative links) |
 | Testing | `rational.testing.TestClient` drives pages by accessible name: `page.click("Save")` |
 
 ## Examples
 
-Ten complete applications, each laid out like a real project (see [`examples/`](examples/)):
+Ten complete applications, each laid out like a real project (see [`examples/`](https://github.com/DutraIRS/Rational-Web/tree/main/examples/)):
 
 | Example | What you'll learn |
 |---|---|
-| [hello](examples/hello/) | The smallest app: pages, primitives, zero-JS output |
-| [counter](examples/counter/) | State, keys, events, debounced input |
-| [media](examples/media/) | Favicons, local and remote images, links, video and document embeds |
-| [dashboard](examples/dashboard/) | Breakpoints, container queries, fluid grids, no custom CSS |
-| [cv-portfolio](examples/cv-portfolio/) | Content as data, function components, a honeypot contact form |
-| [todos](examples/todos/) | Databases, services, per-user isolation, the JSON API |
-| [blog](examples/blog/) | Path parameters, safe rich text, a live-preview editor, RSS |
-| [user-platform](examples/user-platform/) | Password hashing, authenticators, `FieldError`, roles and an admin area |
-| [marketplace](examples/marketplace/) | A session cart shared across tabs, transactional checkout, money |
-| [social-network](examples/social-network/) | Follows, likes and timelines with a fixed number of queries |
+| [hello](https://github.com/DutraIRS/Rational-Web/tree/main/examples/hello/) | The smallest app: pages, primitives, zero-JS output |
+| [counter](https://github.com/DutraIRS/Rational-Web/tree/main/examples/counter/) | State, keys, events, debounced input |
+| [media](https://github.com/DutraIRS/Rational-Web/tree/main/examples/media/) | Favicons, local and remote images, links, video and document embeds |
+| [dashboard](https://github.com/DutraIRS/Rational-Web/tree/main/examples/dashboard/) | Breakpoints, container queries, fluid grids, no custom CSS |
+| [cv-portfolio](https://github.com/DutraIRS/Rational-Web/tree/main/examples/cv-portfolio/) | Content as data, function components, a honeypot contact form |
+| [todos](https://github.com/DutraIRS/Rational-Web/tree/main/examples/todos/) | Databases, services, per-user isolation, the JSON API |
+| [blog](https://github.com/DutraIRS/Rational-Web/tree/main/examples/blog/) | Path parameters, safe rich text, a live-preview editor, RSS |
+| [user-platform](https://github.com/DutraIRS/Rational-Web/tree/main/examples/user-platform/) | Password hashing, authenticators, `FieldError`, roles and an admin area |
+| [marketplace](https://github.com/DutraIRS/Rational-Web/tree/main/examples/marketplace/) | A session cart shared across tabs, transactional checkout, money |
+| [social-network](https://github.com/DutraIRS/Rational-Web/tree/main/examples/social-network/) | Follows, likes and timelines with a fixed number of queries |
 
 ```console
 $ pip install "rational[db]"
@@ -117,7 +118,7 @@ $ python app.py --dev
 
 ## Documentation
 
-The documentation is a Sphinx site in [`docs/`](docs/), published online at
+The documentation is a Sphinx site in [`docs/`](https://github.com/DutraIRS/Rational-Web/tree/main/docs/), published online at
 [rational-web.readthedocs.io](https://rational-web.readthedocs.io) and mirrored on
 [GitHub Pages](https://dutrairs.github.io/Rational-Web/):
 
@@ -160,8 +161,8 @@ an equivalent *pre-built* HTML string. Measured on Python 3.14.7, Windows 11, In
 
 | On the wire | gzip |
 |---|---:|
-| `runtime.js` (interactive pages only, cached) | 8.8 KiB |
-| `islands.js` (pages with client components only, cached) | 10.5 KiB |
+| `runtime.js` (interactive pages only, cached) | 18.6 KiB |
+| `islands.js` (pages with client components only, cached) | 11.2 KiB |
 | Theme CSS (immutable, cached) | 1.6 KiB |
 | A click's response | 0.1 KiB |
 
@@ -170,7 +171,7 @@ an equivalent *pre-built* HTML string. Measured on Python 3.14.7, Windows 11, In
 - An interaction costs about 1 ms of server time or less, so network latency dominates.
 - Rendering costs about 23 µs per element, so pages with thousands of rows should paginate.
 
-See [docs/benchmarks.rst](docs/benchmarks.rst) for the method and the micro-benchmarks.
+See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/docs/benchmarks.rst) for the method and the micro-benchmarks.
 
 ## Manifesto
 
@@ -247,7 +248,7 @@ See [docs/benchmarks.rst](docs/benchmarks.rst) for the method and the micro-benc
 - [x] Snapshot restore that checks saved state against the deployed components, else reloads cleanly
 - [x] Postgres session driver (any SQL database through SQLAlchemy)
 
-**0.5: the same on Linux, Windows and macOS** *(this release)*
+**0.5: the same on Linux, Windows and macOS**
 - [x] The whole framework and every example run end to end on Debian 13 and Windows 11
 - [x] Stopping is immediate with live pages open, and `on_shutdown` hooks always run (`--dev` on
       Windows included)
@@ -256,17 +257,42 @@ See [docs/benchmarks.rst](docs/benchmarks.rst) for the method and the micro-benc
 - [x] Socket rooms and live sessions across forked workers (`gunicorn --preload`)
 - [x] `--dev` warns about static URLs whose capitals differ from the file's (a 404 on Linux)
 
-**0.6: more batteries**
-- [ ] File uploads and storage (local, S3), with size and type checks
-- [ ] Admin panel generated from SQLAlchemy models
-- [ ] Two-factor sign-in (TOTP), then passkeys
-- [ ] Roles and permissions
-- [ ] Caching (`@cached`, memory or Redis)
-- [ ] Health checks and Prometheus metrics
-- [ ] Content collections: Markdown with front matter as pages
-- [ ] Notifications: in-app, email and web push
-- [ ] Translatable framework messages (validation summary, expired page, 404, rate limits)
-- [ ] Progressive web apps (manifest, offline service worker), then desktop builds and mobile shells
+**0.6: more batteries** *(this release)*
+- [x] File uploads and storage (local, S3-compatible), with size and type checks
+- [x] Admin panel generated from SQLAlchemy models
+- [x] Two-factor sign-in (TOTP)
+- [x] Passkeys
+- [x] Roles and permissions
+- [x] Caching (`@cached`, memory or Redis)
+- [x] Health checks and Prometheus metrics
+- [x] Content collections: Markdown with front matter as pages
+- [x] Notifications: in-app, email and web push
+- [x] Translatable framework messages (validation summary, expired page, 404, rate limits)
+- [x] Plurals and ordinals by each language's rules (CLDR), and number and date formatting
+- [x] Progressive web apps (manifest, offline service worker)
+- [x] More events: pointer, hover, focus, key up, scroll, touch, drag and drop
+- [x] Error boundaries: a part of the page that fails shows a fallback, not an error page
+- [x] Client components: DOM refs, browser APIs and JavaScript modules from npm
+- [x] More components: radio group, date picker, combobox, data grid, virtual lists, sortable lists
+- [x] Devtools: the component tree, state and patches of a page, in `--dev`
+- [x] Hot reload that keeps the page's state
+- [x] A PostgreSQL bus (`LISTEN`/`NOTIFY`), so several workers need only the database
+- [x] CI runs several workers against a real Redis, and builds and starts the Docker recipe
+- [x] Page views that cannot pile up: a quota per address, page snapshots deleted once nothing can use
+      them, and a bounded amount of memory per page view
+- [x] Personal pages kept out of shared caches (`private`), and `no-store` on `@remote` responses
+- [x] Account-link tokens and OAuth codes kept out of the access log; the API docs page loads its scripts
+      with integrity hashes
+- [x] A docstring on every public name, checked by ruff
+- [x] Docs: one learning path, every `App` argument and CLI flag, an upgrading page, how-to guides, a
+      troubleshooting page and a "How it works" page
+
+**0.7: platforms and real services** (these need a paid developer account or a cloud account)
+- [ ] Mobile shells for iOS and Android (Apple's developer account costs $99 a year, Google Play $25 once)
+- [ ] Sign in with Apple tested against Apple
+- [ ] OAuth sign-in tested end to end against Google, GitHub and Microsoft
+- [ ] Stripe tested end to end in test mode
+- [ ] File storage tested against AWS S3 (0.6 tests against MinIO)
 
 **1.0: stability**
 - [ ] Frozen public API with a deprecation policy
@@ -289,8 +315,8 @@ pytest                                                # browser tests run if Chr
 ruff check . && ruff format --check . && mypy
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Report security issues privately as described in
-[SECURITY.md](SECURITY.md).
+See [CONTRIBUTING.md](https://github.com/DutraIRS/Rational-Web/blob/main/CONTRIBUTING.md). Report security issues privately as described in
+[SECURITY.md](https://github.com/DutraIRS/Rational-Web/blob/main/SECURITY.md).
 
 ## Sponsor
 
@@ -305,4 +331,4 @@ rational. ❤️
 
 ## License
 
-Public domain, under the [Unlicense](LICENSE).
+Public domain, under the [Unlicense](https://github.com/DutraIRS/Rational-Web/blob/main/LICENSE).

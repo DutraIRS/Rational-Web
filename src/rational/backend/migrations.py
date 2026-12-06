@@ -90,7 +90,7 @@ def downgrade() -> None:
 
 
 class MigrationError(Exception):
-    pass
+    """A migration command cannot run: no migrations folder, one there already, or no tables to compare."""
 
 
 def _config(db: Database, directory: str) -> Config:
@@ -115,6 +115,11 @@ def init(directory: str = "migrations") -> Path:
 
 
 def revision(db: Database, directory: str, message: str, autogenerate: bool = False) -> None:
+    """Write a new revision file named ``message`` in ``directory/versions``.
+
+    With ``autogenerate``, the file holds the changes from the database to the models in ``db.metadata``;
+    read it before you apply it. Raises :class:`MigrationError` if the metadata has no tables.
+    """
     config = _config(db, directory)
     if autogenerate and not db.metadata.tables:
         # Compared with no tables, a fresh database gives an empty revision, and a database the app
@@ -127,16 +132,20 @@ def revision(db: Database, directory: str, message: str, autogenerate: bool = Fa
 
 
 def upgrade(db: Database, directory: str = "migrations", target: str = "head") -> None:
+    """Apply the revisions up to ``target``: the newest (``head``) by default."""
     command.upgrade(_config(db, directory), target)
 
 
 def downgrade(db: Database, directory: str = "migrations", target: str = "-1") -> None:
+    """Undo the revisions back to ``target``: one step (``-1``) by default."""
     command.downgrade(_config(db, directory), target)
 
 
 def current(db: Database, directory: str = "migrations") -> None:
+    """Print the revision the database is at."""
     command.current(_config(db, directory), verbose=True)
 
 
 def history(db: Database, directory: str = "migrations") -> None:
+    """Print the revisions, newest first."""
     command.history(_config(db, directory))

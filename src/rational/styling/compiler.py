@@ -31,6 +31,8 @@ _DEFAULT_TRANSITION = (
 
 @dataclass(frozen=True, slots=True)
 class CompiledStyle:
+    """A style compiled to a CSS class name and the rules that define it."""
+
     class_name: str
     rules: tuple[str, ...]
 
@@ -55,6 +57,7 @@ class StyleCompiler:
         self._props: dict[str, Callable[[Style, Any], list[tuple[str, str]]]] = self._property_table()
 
     def compile(self, style: Style) -> CompiledStyle:
+        """Compile ``style`` to a class, named from a hash of its rules, and its CSS rules. Results are cached."""
         key = style.key()
         cached = self._cache.get(key)
         if cached is not None:
@@ -71,6 +74,10 @@ class StyleCompiler:
         return compiled
 
     def declarations(self, style: Style) -> str:
+        """The CSS declarations of ``style`` as text, with its tokens resolved against the theme.
+
+        Raises ``StyleError`` for an unsafe value in ``raw``.
+        """
         out: list[tuple[str, str]] = []
         for name, value in style.items():
             handler = self._props.get(name)
@@ -298,8 +305,25 @@ class StyleSheet:
         self.compiler = compiler
         self._seen: set[str] = set()
         self._pending: list[str] = []
+        self._restarted = False
+
+    def __len__(self) -> int:
+        """How many classes the browser holds, or is about to be sent."""
+        return len(self._seen)
+
+    def restart(self) -> None:
+        """Forget what the browser holds: it is told to drop it, and is sent what the page uses from here on."""
+        self._seen.clear()
+        self._pending.clear()
+        self._restarted = True
+
+    def take_restart(self) -> bool:
+        """Whether the browser must drop the rules it holds before adding the drained ones (asked once)."""
+        restarted, self._restarted = self._restarted, False
+        return restarted
 
     def use(self, style: Style) -> str:
+        """The class name for ``style``. Its rules are queued to be sent, unless the browser has them already."""
         compiled = self.compiler.compile(style)
         if compiled.class_name not in self._seen:
             self._seen.add(compiled.class_name)

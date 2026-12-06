@@ -59,7 +59,7 @@ def _children(node: Node) -> list[Any]:
 
 def _identity(node: Node) -> tuple[str | None, ...]:
     attrs = _attrs(node)
-    return tuple(attrs.get(name) for name in KEY_ATTRS) + (attrs.get("id"),)
+    return (*(attrs.get(name) for name in KEY_ATTRS), attrs.get("id"))
 
 
 def _replace(new: Node, path: list[int], old_tag: str, edits: list[Edit]) -> bool:
@@ -94,11 +94,27 @@ def _diff(old: Node, new: Node, path: list[int], edits: list[Edit]) -> bool:
     if len(old_kids) != len(new_kids) or any(type(a) is not type(b) for a, b in zip(old_kids, new_kids, strict=True)):
         return _replace(new, path, old.tag, edits)
     pairs = list(zip(old_kids, new_kids, strict=True))
-    if any(isinstance(a, TextNode) and a != b for a, b in pairs):
-        return _replace(new, path, old.tag, edits)  # text beside elements has no stable address
+    if not _addressable(pairs):
+        return _replace(new, path, old.tag, edits)
     element_pairs = [(a, b) for a, b in pairs if isinstance(a, Node)]
     _attr_edit(old, new, path, edits)
     return all(_diff(a, b, [*path, index], edits) for index, (a, b) in enumerate(element_pairs))
+
+
+def _addressable(pairs: list[tuple[Any, Any]]) -> bool:
+    """Whether each old child can be edited in place into the new child at its position.
+
+    Not when text beside elements changed (it has no stable address), nor when keyed children were reordered
+    or swapped for others: the browser's morph moves the existing elements, which keeps their state and
+    focus, where an edit per position would replace each of them.
+    """
+    for a, b in pairs:
+        if isinstance(a, TextNode):
+            if a != b:
+                return False
+        elif _identity(a) != _identity(b):
+            return False
+    return True
 
 
 def _attrs_only(old: Node, new: Node, path: list[int], edits: list[Edit]) -> bool:

@@ -5,7 +5,7 @@ from models import ProductOut, price
 from views.styles import PRODUCT_CARD, PRODUCT_TILE
 
 
-def StockBadge(product: ProductOut):  # noqa: N802 - a function component
+def StockBadge(product: ProductOut):
     if product.stock == 0:
         return Badge("Sold out", tone="danger")
     if product.stock <= 3:

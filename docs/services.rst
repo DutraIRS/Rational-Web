@@ -25,6 +25,13 @@ Components call services **in-process**::
 
    todos = await self.use(TodoService).list_todos()
 
+.. warning::
+
+   An in-process call is plain Python: ``auth="required"`` and ``@limit`` are applied where a request
+   arrives (the HTTP endpoint, and a client component's ``self.remote(...)``), not by calling the
+   method. Put ``auth="required"`` on the page that calls the service, and call ``self.require_user()``
+   at the top of every method that must never run for an anonymous caller. See :doc:`howto/signin`.
+
 The JSON API
 ------------
 
@@ -38,6 +45,9 @@ annotation as the response model, and publishes everything in OpenAPI at ``/api/
 * Raise :class:`~rational.RemoteError` (or ``NotFound``, ``Forbidden``) for a user-facing
   error; any other exception becomes a generic 500 and is logged.
 * ``GET`` is for safe, idempotent reads only.
+* Answers are ``Cache-Control: no-store``. A ``GET`` that may be cached says so:
+  ``@remote(method="GET", cache_control="public, max-age=60")``. A method with ``auth`` is always
+  ``private``, whatever it declares.
 
 From custom browser code on an interactive page, ``rational.call`` sends the session's CSRF token
 for you and throws on an error response (the parsed body is on ``error.response``)::
@@ -105,6 +115,8 @@ and hands out sessions.
 ``await app.db.create_all(Base)`` is a development convenience — use migrations
 in production (below). Prefer explicit loading (``selectinload``) to avoid N+1 queries and lazy
 loads outside a session.
+
+.. _migrations:
 
 Migrations
 ----------

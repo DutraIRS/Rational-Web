@@ -87,11 +87,16 @@ class Cookies:
         self._pending[name] = _Pending(text, max_age, httponly, samesite, path)
 
     def delete(self, name: str, *, path: str = "/") -> None:
+        """Delete a cookie in the response.
+
+        Raises ``ValueError`` for the names the framework uses.
+        """
         if name.startswith(RESERVED_PREFIX):
             raise ValueError(f"{name!r} is used by the framework")
         self._pending[name] = _Pending(None, None, True, "lax", path)
 
     def apply(self, response: Response, *, secure: bool) -> None:
+        """Set or delete on ``response`` the cookies queued so far; ``secure`` marks them Secure."""
         for name, c in self._pending.items():
             if c.value is None:
                 response.delete_cookie(name, path=c.path)
@@ -113,7 +118,4 @@ class Cookies:
         return self._app().box("rational.cookie")
 
     def _app(self) -> App:
-        app = self._context.app
-        if app is None:
-            raise RuntimeError("signed and encrypted cookies need an App")
-        return app
+        return self._context.require_app("signed and encrypted cookies")

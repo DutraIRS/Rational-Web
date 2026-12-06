@@ -4,6 +4,7 @@ import asyncio
 import inspect
 import os
 import time
+import types
 import uuid
 
 import fakeredis
@@ -146,6 +147,35 @@ async def test_schedules_run_once_per_interval_across_workers():
         Jobs().every()
 
 
+async def test_a_schedule_never_runs_before_its_interval_starts(monkeypatch):
+    clock = [100.05]
+    sleep = asyncio.sleep
+    early = [0.015]
+
+    async def wakes_early(seconds):  # a Windows timer can wake up to a tick (about 16 ms) early: once, here
+        clock[0] += seconds - early.pop() if early else seconds
+        await sleep(0)
+
+    jobs = Jobs()
+
+    @jobs.every(seconds=1)
+    async def tick() -> None: ...
+
+    job, every = jobs._schedules[0]
+    ran_at = []
+
+    async def enqueue(*args, **kwargs):
+        ran_at.append(clock[0])
+        raise asyncio.CancelledError  # one run is enough
+
+    monkeypatch.setattr(job, "enqueue", enqueue)
+    monkeypatch.setattr("rational.jobs.time", types.SimpleNamespace(time=lambda: clock[0]))
+    monkeypatch.setattr("rational.jobs.asyncio.sleep", wakes_early)
+    with pytest.raises(asyncio.CancelledError):
+        await jobs._tick(job, every)
+    assert ran_at[0] >= 101.0 - 1e-9  # at the start of its interval, not 15 ms before
+
+
 def test_jobs_settings_are_checked():
     with pytest.raises(ValueError, match="concurrency"):
         Jobs(concurrency=0)
@@ -234,12 +264,10 @@ async def test_enqueue_in_is_a_coroutine_like_enqueue():
     assert await jobs.run_pending() == 0
 
 
-async def test_keys_of_once_are_forgotten_only_now_and_then(monkeypatch):
+async def test_once_is_granted_again_after_its_time(monkeypatch):
     store = MemoryJobStore()
-    assert await store.once("a", 0.001)
-    await asyncio.sleep(0.01)
     assert await store.once("a", 60)
-    now = time.time()
-    monkeypatch.setattr(time, "time", lambda: now + 120)
-    assert await store.once("b", 60)
-    assert "a" not in store._once and "b" in store._once
+    assert not await store.once("a", 60)
+    now = time.monotonic()
+    monkeypatch.setattr(time, "monotonic", lambda: now + 61)
+    assert await store.once("a", 60)

@@ -6,15 +6,16 @@ import asyncio
 import copy
 import inspect
 import itertools
-import sys
 from collections.abc import Awaitable, Callable, Coroutine
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeVar
 
 from .events import ClientOp
 from .http import is_local_path
 from .state import Binding, State, values_equal
+from .typehints import own_annotations
 
 if TYPE_CHECKING:
+    from .access import Auth
     from .app import App
     from .backend.services import Service
     from .context import Context
@@ -29,13 +30,7 @@ _uids = itertools.count(1)
 
 def _own_annotations(cls: type) -> dict[str, str]:
     """Annotation *strings* declared directly on ``cls`` (works with lazy annotations)."""
-    if sys.version_info >= (3, 14):
-        import annotationlib
-
-        raw = annotationlib.get_annotations(cls, format=annotationlib.Format.STRING)
-    else:
-        raw = cls.__dict__.get("__annotations__", {})
-    return {k: v if isinstance(v, str) else getattr(v, "__name__", repr(v)) for k, v in raw.items()}
+    return {k: v if isinstance(v, str) else getattr(v, "__name__", repr(v)) for k, v in own_annotations(cls).items()}
 
 
 class Component:
@@ -109,9 +104,13 @@ class Component:
     # -- lifecycle hooks -------------------------------------------------------------
 
     def render(self) -> Any:
+        """What the component shows: override it to return the nodes to display.
+
+        The base class raises ``NotImplementedError``.
+        """
         raise NotImplementedError(f"{type(self).__name__}.render() is not implemented")
 
-    def mount(self) -> None | Awaitable[None]:
+    def mount(self) -> Awaitable[None] | None:
         """Called once, before the first render of this instance. May be async."""
         return None
 
@@ -122,10 +121,18 @@ class Component:
 
     @property
     def context(self) -> Context:
+        """The context of the current request.
+
+        Raises ``RuntimeError`` if the component is not mounted.
+        """
         return self._require_runtime().context
 
     @property
     def app(self) -> App | None:
+        """The app this component runs in, or ``None`` when there is none.
+
+        Raises ``RuntimeError`` if the component is not mounted.
+        """
         return self.context.app
 
     def t(self, key: str, **params: Any) -> str:
@@ -213,7 +220,7 @@ class Page(Component):
     One instance exists per page view; it is the root of that view's component tree.
     """
 
-    auth: ClassVar[str | None] = None
+    auth: ClassVar[Auth | None] = None
     _rw_reserved = frozenset(
         {"title", "description", "lang", "dir", "favicon", "head_start", "head_end"}
         | {"image", "canonical", "noindex", "alternates", "structured_data"}
@@ -242,4 +249,5 @@ class Page(Component):
 
     @property
     def request(self) -> Any:
+        """The current request."""
         return self.context.request

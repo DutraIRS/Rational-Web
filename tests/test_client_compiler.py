@@ -12,7 +12,7 @@ from collections.abc import Callable
 
 import pytest
 
-from rational import Button, Column, Input, Row, State, Style, Text, h, js
+from rational import Button, Column, Input, KeyPress, Pointer, Row, Scroll, State, Style, Text, h, js
 from rational.client import ClientCompileError, ClientComponent, compile_component
 from rational.client.templates import HandlerRef, Hole, HoleError, TraceFrame, placeholder, string_js, tracing
 from rational.styling.compiler import StyleCompiler
@@ -128,7 +128,7 @@ def test_every_construct_compiles_to_valid_javascript(app, cls, tmp_path):
 
 def test_the_kitchen_sink_compiles_what_it_should(app):
     code = app.client_module(Kitchen).js
-    assert "$rt.remote(" in code and "$rt.sleep($c, 0.01)" in code  # remote calls and asyncio.sleep
+    assert "$rt.remote($c, " in code and "$rt.sleep($c, 0.01)" in code  # remote calls and asyncio.sleep
     assert "$rt.url(" in code  # a URL attribute built from state is checked in the browser
     assert '"data-rw-js-click": "[[\\"confirm\\",null,\\"Sure?\\"]]"' in code  # js.* operations stay data
     assert '$rt.island($c, "tests.clientapp.Item"' in code and "$f0_describe($c" in code
@@ -315,3 +315,56 @@ def test_text_built_from_a_hole_becomes_javascript():
         string_js(text.replace("", "", 1), frame)
     with pytest.raises(TypeError, match="was called"):
         HandlerRef("f")()
+
+
+# -- events with typed data ----------------------------------------------------------------------------------
+
+
+class Watcher(ClientComponent):
+    x = State(0)
+    top = State(0)
+    last = State("")
+
+    def moved(self, p: Pointer):
+        self.x = p["x"]
+
+    def scrolled(self, s: "Scroll"):  # a string annotation, as under `from __future__ import annotations`
+        self.top = s["top"]
+
+    def pressed(self, k: KeyPress):
+        self.last = k["key"]
+
+    def typed(self, value: str):
+        self.last = value
+
+    def render(self):
+        return h(
+            "div",
+            Text(f"{self.x} {self.top} {self.last}"),
+            on_pointermove=self.moved,
+            on_scroll=self.scrolled,
+            on_keyup=self.pressed,
+            on_keydown=self.typed,
+            on_hover=lambda over: None,
+            on_drop=lambda drag: None,
+        )
+
+
+def test_client_handlers_get_the_events_data_when_they_ask_for_it():
+    code = compile_component(Watcher, StyleCompiler("modern"), lambda _cls: None).js
+    for event in ("pointermove", "scroll", "keyup", "keydown", "hover", "drop"):
+        assert f'"data-rw-x-{event}"' in code, event
+    assert code.count("$rt.data(") == 3  # moved, scrolled, pressed: they asked for a Pointer, a Scroll, a KeyPress
+    assert '$rt.on($c, ((v) => $m_typed($c, $rt.convert(v, "str"))))' in code  # a plain value stays one
+
+
+def test_event_data_is_a_dictionary_in_client_code():
+    def render(self):
+        return h("div", on_pointermove=lambda p: self.mark(p.x))
+
+    def mark(self, x):
+        self.note = x
+
+    component = type("Dotted", (ClientComponent,), {"note": State(""), "render": render, "mark": mark})
+    with pytest.raises(ClientCompileError, match=r'use item\["x"\] for dictionaries'):
+        compile_component(component, StyleCompiler("modern"), lambda _cls: None)

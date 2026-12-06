@@ -15,6 +15,7 @@ import pytest
 
 from rational import App, Button, Column, Component, Page, RemoteError, State, Style, Text, h
 from rational.backend import Service, remote
+from rational.bots import limit
 from rational.client import ClientCompileError, ClientComponent, compile_component
 from rational.diff import diff
 from rational.rendering.nodes import Node
@@ -88,7 +89,7 @@ def test_the_server_renders_the_first_html():
 
 
 def test_compiled_modules_are_served_with_long_caching():
-    app = page_app(lambda: Counter())
+    app = page_app(Counter)
     client = TestClient(app)
     client.http.get("/")
     module = app.client_module(Counter)
@@ -230,9 +231,44 @@ def test_remote_calls_during_the_first_render_go_straight_to_the_service():
     app = page_app(Greeter)
     app.service(Greetings)
     html = TestClient(app).http.get("/").text
-    assert "Hello, Ada / Please sign in" in html
+    assert "Hello, Ada / Authentication required" in html  # the HTTP endpoint's answer, as in the browser
     js = app.client_module(Greeter).js
     assert '"service": "greetings", "method": "greet", "verb": "POST"' in js
+
+
+class Lookups(Service):
+    calls = 0
+
+    @remote()
+    @limit("2/minute")
+    def lookup(self) -> int:
+        Lookups.calls += 1
+        return Lookups.calls
+
+
+class Looker(ClientComponent):
+    text = State("")
+
+    async def mount(self):
+        try:
+            self.text = f"call {await self.remote(Lookups.lookup)}"
+        except RemoteError as e:
+            self.text = e.code
+
+    def render(self):
+        return Text(self.text)
+
+
+def test_remote_calls_during_the_first_render_count_against_the_methods_limit():
+    """The same @limit as the HTTP endpoint: rendering the page is not a way around it."""
+    app = page_app(Looker)
+    app.service(Lookups)
+    Lookups.calls = 0
+    client = TestClient(app)
+    pages = [client.http.get("/").text for _ in range(3)]
+    assert "call 1" in pages[0] and "call 2" in pages[1]
+    assert "rate_limited" in pages[2] and Lookups.calls == 2
+    assert client.http.post("/api/lookups/lookup", json={}).status_code == 429  # one budget for both ways in
 
 
 # -- compile errors -----------------------------------------------------------------------------------

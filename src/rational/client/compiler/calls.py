@@ -9,15 +9,19 @@ import builtins
 import inspect
 import json
 
+from ... import markers
 from ...component import Component
-from ...events import ClientOp
+from ...events import ClientOp, ops_json
 from .base import js_name, module_key
 from .core import FunctionCore
 from .tables import BUILTINS, FUNCTIONS, METHODS, SERVER_ONLY, TYPES, VARARGS, is_template_function, is_user_function
 
 
 class Calls(FunctionCore):
+    """Compiles calls: builtins, methods of values, methods of the component, helpers and components."""
+
     def call(self, node: ast.Call) -> str:
+        """Compile a call: of a method of ``self`` or of a runtime value, of a local callable, or of a known thing."""
         func = node.func
         if isinstance(func, ast.Attribute):
             if self.is_self(func.value):
@@ -54,6 +58,10 @@ class Calls(FunctionCore):
         raise self.error(node, f"{ast.unparse(func)}() cannot be called in client code")
 
     def positional(self, node: ast.Call) -> list[str]:
+        """The arguments of a call as JavaScript.
+
+        Raises ``ClientCompileError`` if the call has keyword arguments.
+        """
         if node.keywords:
             raise self.error(node, "keyword arguments need a function whose signature the compiler knows")
         return [self.element(a) for a in node.args]
@@ -81,6 +89,10 @@ class Calls(FunctionCore):
         return values
 
     def builtin(self, name: str, node: ast.Call) -> str:
+        """Compile a call of the Python builtin ``name`` to its JavaScript counterpart.
+
+        Raises ``ClientCompileError`` for a builtin that is not available in client code.
+        """
         if name in BUILTINS:
             js, params = BUILTINS[name]
             return f"{js}({self.arguments(node, params)})"
@@ -111,6 +123,10 @@ class Calls(FunctionCore):
         raise self.error(node, f"{name}() is not available in client code")
 
     def type_names(self, node: ast.expr) -> list[str]:
+        """The runtime type names for the class, or tuple of classes, given to ``isinstance``.
+
+        Raises ``ClientCompileError`` for any other class.
+        """
         targets = node.elts if isinstance(node, ast.Tuple) else [node]
         out = []
         for t in targets:
@@ -122,6 +138,10 @@ class Calls(FunctionCore):
         return out
 
     def method_call(self, func: ast.Attribute, node: ast.Call) -> str:
+        """A method of a ``str``, ``list`` or ``dict`` value, such as ``items.append(x)``, through the runtime.
+
+        Raises ``ClientCompileError`` for a method client code does not have.
+        """
         params = METHODS.get(func.attr)
         if params is None:
             raise self.error(func, f".{func.attr}() is not available in client code")
@@ -129,6 +149,7 @@ class Calls(FunctionCore):
         return f"$rt.m({self.expr(func.value)}, {json.dumps(func.attr)}{', ' + args if args else ''})"
 
     def self_call(self, name: str, node: ast.Call) -> str:
+        """A call of ``self.name(...)``: ``remote``, ``navigate``, ``touch``, ``run_js``, a method or a prop."""
         module = self.module
         if name == "remote":
             return self.remote(node)
@@ -140,7 +161,7 @@ class Calls(FunctionCore):
             ops = [self.evaluate(a) for a in node.args if self.is_static(a)]
             if len(ops) != len(node.args) or not all(isinstance(op, ClientOp) for op in ops):
                 raise self.error(node, "run_js() takes constant js.* operations")
-            payload = json.dumps([op.to_json() for op in ops], separators=(",", ":"))
+            payload = ops_json(ops)
             return f"$rt.runjs($c, {payload})"
         if name in module.methods:
             fn = module.methods[name]
@@ -155,11 +176,15 @@ class Calls(FunctionCore):
         raise self.error(node, f"{module.cls.__name__} has no method {name}()")
 
     def remote(self, node: ast.Call) -> str:
+        """``self.remote(Service.method, ...)``, a request to that method's route from the browser.
+
+        Raises ``ClientCompileError`` unless the first argument is a ``@remote`` method of a registered service.
+        """
         if not node.args:
             raise self.error(node, "self.remote() takes the service method first: self.remote(Service.method, ...)")
         method = self.lookup(node.args[0])
-        spec = getattr(method, "__rw_remote__", None)
-        service = getattr(method, "__rw_service__", None)
+        spec = getattr(method, markers.REMOTE, None)
+        service = getattr(method, markers.SERVICE, None)
         if spec is None or service is None:
             raise self.error(node, f"{ast.unparse(node.args[0])} is not a @remote method of a registered service")
         from ...backend.services import service_slug
@@ -178,7 +203,7 @@ class Calls(FunctionCore):
             "verb": spec.method,
             "path": spec.path,
         }
-        return f"$rt.remote({json.dumps(target)}, {{{', '.join(named)}}})"
+        return f"$rt.remote($c, {json.dumps(target)}, {{{', '.join(named)}}})"
 
     # -- islands -------------------------------------------------------------------------------------
 
@@ -222,6 +247,7 @@ class Calls(FunctionCore):
         return f"$rt.island($c, {json.dumps(module_key(cls))}, {{{', '.join(props)}}}, {slot}, {key}, {style})"
 
     def prop_value(self, node: ast.expr) -> str:
+        """A prop given to a client component created here: a method of ``self`` is a handler, else an expression."""
         if isinstance(node, ast.Attribute) and self.is_self(node.value) and node.attr in self.module.methods:
             return self.handler(node)
         return self.expr(node)

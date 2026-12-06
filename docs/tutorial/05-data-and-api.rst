@@ -9,8 +9,9 @@ The table
 ---------
 
 Plain SQLAlchemy 2.0: a declarative base and a mapped class. ``App(database=...)`` creates the
-async engine, and ``create_tables`` runs at startup. In production you would use Alembic
-migrations instead.
+async engine, and ``create_tables`` runs at startup. That is a convenience for development: in
+production you change tables with migrations, which ``rational db`` runs for you (see the next chapter
+and :ref:`migrations`).
 
 .. literalinclude:: steps/step5.py
    :pyobject: EntryRow
@@ -37,7 +38,7 @@ validation from your type hints:
 .. code-block:: console
 
    $ curl http://127.0.0.1:8000/api/guestbook/entries
-   [{"id": 1, "name": "Ada", "message": "Hello!"}]
+   [{"id":1,"name":"Ada","message":"Hello!"}]
 
 Open http://127.0.0.1:8000/api/docs to explore and try the API in **Swagger UI**. Nothing
 becomes reachable over HTTP unless you mark it ``@remote``.

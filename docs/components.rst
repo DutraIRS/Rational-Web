@@ -38,14 +38,16 @@ The HTML document around a page is set by attributes that are *not* props: ``tit
 ``head_start`` (trusted markup right after ``<meta charset>``, such as a CSP ``<meta>``) and
 ``head_end`` (trusted markup closing ``<head>``, after Rational's and the app's stylesheets, so a
 page's own CSS wins). ``image``, ``canonical``, ``noindex``, ``alternates`` and
-``structured_data`` feed search engines and link previews (see :doc:`batteries`). A ``{lang}``
+``structured_data`` feed search engines and link previews (see :doc:`batteries/seo`). A ``{lang}``
 path parameter sets ``lang``.
 
 The HTTP response is set the same way: ``status`` (``404`` or ``410`` for missing or removed
 content, the page still rendering), ``cache_control`` (``"public, max-age=3600"``; the default is
 ``no-cache``) and ``etag`` (the browser gets ``304 Not Modified`` when its copy matches). A page
 that loads the browser runtime is always ``no-store``, because it carries a page id and CSRF token
-for one visitor, and a response that sets a cookie is never cached for others. A page with only
+for one visitor, and a response that sets a cookie is never cached for others. Without a
+``cache_control`` of its own, a page answered to someone who sent a cookie or an ``Authorization`` header is
+``private, no-cache``, because it may show who they are; so is a page with ``auth=``, whatever it declares. A page with only
 client components can be cached: when it sets ``cache_control`` it leaves the visitor's CSRF
 token out, and the first ``@remote`` call that needs one fetches it from ``/_rational/csrf``. Set them on the class, or in ``mount()`` when they come from the page's
 data, so one class can serve many pages:
@@ -148,7 +150,8 @@ Events
 ------
 
 Pass a callable as ``on_click``, ``on_input``, ``on_change``, ``on_submit``,
-``on_keydown``, ``on_enter`` or ``on_blur``. Handlers run **on the server**, may be
+``on_keydown``, ``on_enter`` or ``on_blur``, or as one of the pointer, hover, focus, key, scroll,
+touch and drag events of :doc:`events`. Handlers run **on the server**, may be
 ``async``, and take zero or one argument whose annotation drives validation:
 
 .. code-block:: python
@@ -156,7 +159,8 @@ Pass a callable as ``on_click``, ``on_input``, ``on_change``, ``on_submit``,
    def increment(self): ...                     # no payload
    def set_age(self, value: int): ...           # input/change value, validated as int
    def save(self, form: SignupForm): ...        # submit: a Pydantic model
-   def raw(self, event: Event): ...             # name, value, key, form
+   def moved(self, pointer: Pointer): ...       # where the pointer is (see Events)
+   def raw(self, event: Event): ...             # name, value, key, form, data
 
 Invalid input never reaches the handler: the browser receives the errors and shows them
 next to the matching fields (``aria-invalid`` + the field's error slot). For rules a type
@@ -216,8 +220,9 @@ component is restored to how it looked before::
 
    Button("Like", on_click=[js.optimistic(js.add_class("liked")), self.like])
 
-The full set, each taking an optional ``target`` selector (default: the element itself;
-``closest:<selector>`` searches ancestors):
+The full set. Most take an optional ``target`` selector (default: the element itself;
+``closest:<selector>`` searches ancestors); ``focus``, ``scroll_to`` and ``open_dialog`` need one,
+and ``confirm``, ``optimistic`` and the theme and locale operations take none:
 
 * classes and attributes: ``toggle_class``, ``add_class``, ``remove_class``, ``set_attr``, ``toggle_attr``
 * visibility: ``show``, ``hide``, ``toggle`` (the ``hidden`` attribute) and ``remove``
@@ -255,6 +260,32 @@ arrows/Home/End, and closes with Escape (focus returns to its button), Tab or an
 panel and shows the selected one; a server re-render that changes the tabs resets the selection.
 Toasts are dismissed in the browser; render them from state to show one on demand. ``id`` values
 must be unique on the page and CSS-safe.
+
+``RadioGroup``, ``DatePicker``, ``Combobox`` and ``DataGrid`` are described in :doc:`more-components`.
+``ModelForm`` uses ``RadioGroup`` for a required ``Literal`` or ``Enum`` of up to four strings and
+``DatePicker`` for a ``date`` field.
+
+Error boundaries
+----------------
+
+A component that raises while it renders makes the whole page an error. Wrap a part of the page that may
+fail in ``ErrorBoundary``, and only that part is replaced, by ``fallback``::
+
+   ErrorBoundary(SalesChart(data=self.sales), fallback=Text("The chart is unavailable."))
+
+   ErrorBoundary(Feed(), fallback=lambda error, retry: Button("Try again", on_click=retry))
+
+* It catches errors from the first render and from later ones, when a component inside changes state and
+  renders again; the rest of the page keeps working. The nearest boundary catches, and a fallback that fails
+  goes to the next boundary out.
+* ``fallback`` is anything a component may render, or a function ``fallback(error, retry)``. ``retry()``
+  renders the children again, starting the failed ones over with fresh state.
+* Without a ``fallback``, a short message says that this part of the page could not be shown, translated
+  like the framework's other messages (``rw.boundary.failed``); in debug mode the exception follows it.
+* The exception is logged with the component and path it came from, and ``on_error(error)`` is called
+  if given, to report it elsewhere.
+* ``Redirect``, ``NotFound``, ``Forbidden`` and ``Unauthorized`` pass through: they answer the request on
+  purpose. Errors in event handlers are not render errors and reach the browser as before.
 
 Escape hatches
 --------------

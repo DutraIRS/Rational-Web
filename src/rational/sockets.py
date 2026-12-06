@@ -15,8 +15,10 @@ In the browser: ``new WebSocket(...)`` to the path, sending and receiving JSON.
 
 Every connection is checked like a page event: the ``Origin`` must be this site (or one listed in
 ``origins``), the session comes from its cookie, and messages are size- and rate-limited.
-``auth = "required"`` refuses anonymous visitors, and keeps checking: with every message, when the
-session changes and every ``recheck_seconds``, so signing out ends the connection. ``publish()``
+``auth = "required"`` refuses anonymous visitors, and ``auth = role("moderator")`` or
+``permission("chat.send")`` (see :mod:`rational.access`) refuses signed-in visitors without it, with
+a 403 before the connection opens. Either keeps checking: with every message, when the session changes
+and every ``recheck_seconds``, so signing out, or losing the role, ends the connection. ``publish()``
 reaches the room's members on every worker when the app has a bus (``App(bus=...)``); otherwise on
 this worker.
 
@@ -29,27 +31,31 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import inspect
 import json
 import logging
-import time
-import typing
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from pydantic import TypeAdapter, ValidationError
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
+from . import access
 from .concurrency import cancel_and_wait
 from .errors import RationalError
-from .http import SESSION_COOKIE, same_origin
+from .http import same_origin
+from .limits import TokenBucket
+from .messages import Message
+from .typehints import annotations_of
+from .wire import POLICY_VIOLATION, SERVER_ERROR, TRY_AGAIN_LATER
 
 if TYPE_CHECKING:
+    from .access import Auth
     from .app import App
     from .context import Context
 
 log = logging.getLogger("rational")
 
-POLICY_VIOLATION, SERVER_ERROR, TRY_AGAIN_LATER = 1008, 1011, 1013
 FLUSH_SECONDS = 1.0  # how long what is queued may take to reach the client, before closing
 CLOSE_SECONDS = 5.0  # how long the closing handshake may take
 
@@ -61,13 +67,13 @@ def _dumps(data: Any) -> str:
 class Socket:
     """One live connection. Override ``connect``, ``receive`` and ``disconnect``."""
 
-    auth: ClassVar[str | None] = None
+    auth: ClassVar[Auth | None] = None
     origins: ClassVar[Sequence[str]] = ()  # other allowed origins, e.g. ("https://app.example",)
     max_message_bytes: ClassVar[int] = 64 * 1024
     burst: ClassVar[int] = 30
     rate: ClassVar[float] = 10.0  # messages per second, sustained
     queue_size: ClassVar[int] = 256  # messages waiting for a slow client, before it is disconnected
-    recheck_seconds: ClassVar[float] = 30.0  # how often auth = "required" is checked between messages
+    recheck_seconds: ClassVar[float] = 30.0  # how often auth is checked between messages
 
     def __init__(self, context: Context, websocket: WebSocket, app: App) -> None:
         self.context = context
@@ -79,6 +85,7 @@ class Socket:
 
     @property
     def user(self) -> Any:
+        """The signed-in user of the connection, or ``None``."""
         return self.context.user
 
     async def connect(self) -> None:
@@ -95,10 +102,12 @@ class Socket:
         self._offer(_dumps(data))
 
     async def join(self, room: str) -> None:
+        """Add this connection to ``room``, to receive what is published to it."""
         self.rooms.add(room)
         await self.app.rooms.join(room, self)
 
     async def leave(self, room: str) -> None:
+        """Remove this connection from ``room``."""
         self.rooms.discard(room)
         await self.app.rooms.leave(room, self)
 
@@ -127,7 +136,7 @@ class Socket:
         """Close from outside the connection's own flow (a room delivery, a session change)."""
         if not self._closing:
             self._closing = True
-            self.app._spawn(self._close(code))
+            self.app.background.spawn(self._close(code))
 
     async def _close(self, code: int) -> None:
         """Deliver what is queued, if the client reads it, then close."""
@@ -137,21 +146,22 @@ class Socket:
         with contextlib.suppress(TimeoutError, RuntimeError, WebSocketDisconnect):
             await asyncio.wait_for(self.websocket.close(code=code), CLOSE_SECONDS)
 
-    async def _signed_in(self) -> bool:
-        """Is the visitor still signed in? Their session may have ended elsewhere, even on another worker."""
+    async def _allowed(self) -> bool:
+        """Is the visitor still signed in, with the role or permission the socket needs? Their session may have
+        ended elsewhere, even on another worker, and a role may have been taken away."""
         session = self.context.peek_session()
         if session is not None and await self.app.sessions.load(session.id) is None:
             return False
         await self.app.resolve_user(self.context)
-        return self.context.user is not None
+        return await access.refusal(self.context, self.auth) is None
 
     async def _check_auth(self) -> None:
-        if not self._closing and not await self._signed_in():
+        if not self._closing and not await self._allowed():
             self._kick(POLICY_VIOLATION)
 
     def on_session_changed(self) -> None:
         """Called by the session whenever it changes (a sign-out in another tab, say)."""
-        self.app._spawn(self._check_auth())
+        self.app.background.spawn(self._check_auth())
 
     async def _keep_checking_auth(self) -> None:
         while True:
@@ -174,6 +184,7 @@ class Rooms:
         return f"rational:room:{room}"
 
     async def join(self, room: str, socket: Socket) -> None:
+        """Add ``socket`` to ``room``. With a bus, the first member makes this worker listen to the room's channel."""
         self._members.setdefault(room, set()).add(socket)
         bus = self.app.bus
         if bus is None or room in self._unsubscribe:
@@ -192,6 +203,7 @@ class Rooms:
             await unsubscribe()  # everyone left meanwhile
 
     async def leave(self, room: str, socket: Socket) -> None:
+        """Remove ``socket`` from ``room``. When the last member leaves, stop listening to the room's channel."""
         members = self._members.get(room)
         if members is None:
             return
@@ -203,14 +215,15 @@ class Rooms:
                 await unsubscribe()
 
     async def publish(self, room: str, data: Any) -> None:
+        """Send ``data`` as JSON to every member of ``room``, here and, with a bus, on the other workers."""
         text = _dumps(data)
         self._deliver(room, text)
         if self.app.bus is not None:
-            await self.app.bus.publish(self._channel(room), f"{self.app._bus_origin} {text}")
+            await self.app.bus.publish(self._channel(room), f"{self.app.bus_origin} {text}")
 
     def _relay(self, room: str, message: str) -> None:
         origin, _, text = message.partition(" ")
-        if origin != self.app._bus_origin:  # our own publishes were delivered already
+        if origin != self.app.bus_origin:  # our own publishes were delivered already
             self._deliver(room, text)
 
     def _deliver(self, room: str, text: str) -> None:
@@ -223,48 +236,50 @@ class Rooms:
 
 
 def _message_adapter(cls: type[Socket]) -> TypeAdapter[Any]:
-    hints = {k: v for k, v in typing.get_type_hints(cls.receive).items() if k != "return"}
-    return TypeAdapter(next(iter(hints.values()), Any))
+    """Validates what ``cls.receive`` takes, by the annotation of its message parameter."""
+    message = list(inspect.signature(cls.receive).parameters)[1:2]  # after self
+    types = annotations_of(cls.receive, message, owner=f"{cls.__name__}.receive", kind="message parameter")
+    return TypeAdapter(types[message[0]] if message else Any)
+
+
+def _refusal(socket: Socket, code: str, message: Message) -> dict[str, Any]:
+    return {"error": socket.context.localize({"code": code, "message": message})}
 
 
 async def _messages(socket: Socket, adapter: TypeAdapter[Any]) -> None:
-    """Receive until the client leaves or, for ``auth = "required"``, stops being signed in."""
+    """Receive until the client leaves or, for a socket with ``auth``, stops being allowed in."""
     cls, websocket = type(socket), socket.websocket
-    tokens, stamp = float(cls.burst), time.monotonic()
+    messages = TokenBucket()
     while True:
         frame = await websocket.receive()
         if frame["type"] == "websocket.disconnect":
             return
-        now = time.monotonic()
-        tokens = min(cls.burst, tokens + (now - stamp) * cls.rate)
-        stamp = now
-        if tokens < 1:
-            await socket.send({"error": {"code": "rate_limited", "message": "Too many messages"}})
+        if not messages.take(cls.burst, cls.rate):
+            await socket.send(_refusal(socket, "rate_limited", Message("rw.socket.rate_limited")))
             continue
-        tokens -= 1
         text = frame.get("text")
         if text is not None and len(text.encode()) > cls.max_message_bytes:
-            await socket.send({"error": {"code": "too_large", "message": "Message too large"}})
+            await socket.send(_refusal(socket, "too_large", Message("rw.socket.too_large")))
             continue
-        if cls.auth == "required" and not await socket._signed_in():
+        if cls.auth is not None and not await socket._allowed():
             await socket._close(POLICY_VIOLATION)
             return
         try:
             message = adapter.validate_python(json.loads(text if text is not None else "invalid"))
         except (ValueError, ValidationError):  # binary frames too: messages are JSON text
-            await socket.send({"error": {"code": "bad_message", "message": "Invalid message"}})
+            await socket.send(_refusal(socket, "bad_message", Message("rw.socket.invalid")))
             continue
         try:
             await socket.receive(message)
         except RationalError as e:
-            await socket.send({"error": e.to_json()})
+            await socket.send(socket.context.localize({"error": e.to_json()}))
 
 
 async def _serve(app: App, socket: Socket, adapter: TypeAdapter[Any]) -> None:
     cls = type(socket)
     workers = [asyncio.create_task(socket._write())]
     session = socket.context.peek_session()
-    if cls.auth == "required":
+    if cls.auth is not None:
         workers.append(asyncio.create_task(socket._keep_checking_auth()))
         if session is not None:
             session.listeners.add(socket)
@@ -276,7 +291,7 @@ async def _serve(app: App, socket: Socket, adapter: TypeAdapter[Any]) -> None:
         await socket._close(POLICY_VIOLATION)
     except WebSocketDisconnect:
         pass
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - reported, then the socket closes
         await app.report_error(exc, "socket", f"error in socket {cls.__name__}", context=socket.context, socket=cls)
         await socket._close(SERVER_ERROR)
     finally:
@@ -304,15 +319,16 @@ async def _end(app: App, socket: Socket, workers: list[asyncio.Task[None]]) -> N
 
 
 def socket_endpoint(app: App, cls: type[Socket]) -> Any:
+    """The WebSocket endpoint of a ``Socket`` class: it checks origin and auth, then serves the connection."""
     adapter = _message_adapter(cls)
+    access.needs(cls.auth)  # a mistake such as auth = "admin" fails when the socket is registered
 
     async def endpoint(websocket: WebSocket) -> None:
         if not same_origin(websocket, cls.origins):
             await websocket.close(code=POLICY_VIOLATION)
             return
-        session = await app.sessions.load(websocket.cookies.get(SESSION_COOKIE))
-        context = await app.websocket_context(websocket, session)
-        if cls.auth == "required" and context.user is None:
+        context = await app.context_for(websocket)
+        if await access.refusal(context, cls.auth) is not None:
             await websocket.close(code=POLICY_VIOLATION)
             return
         await websocket.accept()
