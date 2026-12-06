@@ -277,8 +277,7 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [x] Devtools: the component tree, state and patches of a page, in `--dev`
 - [x] Hot reload that keeps the page's state
 - [x] A PostgreSQL bus (`LISTEN`/`NOTIFY`), so several workers need only the database
-- [ ] CI runs several workers against a real Redis, and builds and starts the Docker recipe
-      *(written: it runs in CI from the next push)*
+- [x] CI runs several workers against a real Redis, and builds and starts the Docker recipe
 - [x] Page views that cannot pile up: a quota per address, page snapshots deleted once nothing can use
       them, and a bounded amount of memory per page view
 - [x] Personal pages kept out of shared caches (`private`), and `no-store` on `@remote` responses
