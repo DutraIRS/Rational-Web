@@ -75,7 +75,8 @@ def test_probe(browser):
     page.wait_for_timeout(800)
     facts["after_fill"] = state(page)
     facts["focus_outline"] = start.evaluate(
-        "(e) => { e.focus(); const s = getComputedStyle(e); return [s.outlineStyle, s.outlineWidth, e.matches(':focus-visible')]; }"
+        "(e) => { e.focus(); const s = getComputedStyle(e);"
+        " return [s.outlineStyle, s.outlineWidth, e.matches(':focus-visible')]; }"
     )
     page.close()
     if browser.browser_type.name == "chromium":

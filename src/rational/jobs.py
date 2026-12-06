@@ -332,7 +332,9 @@ class Jobs:
     async def _tick(self, job: Job[Any, Any], every: float) -> None:
         while True:
             slot = int(time.time() // every) + 1
-            await asyncio.sleep(slot * every - time.time())
+            # A timer may wake early (on Windows, by up to 16 ms): sleep again until the interval has started.
+            while (wait := slot * every - time.time()) > 0:  # noqa: ASYNC110 - a time on the clock, not an event
+                await asyncio.sleep(wait)
             try:
                 if await self.store.once(f"{job.name}:{slot}", every):
                     await job.enqueue()

@@ -419,7 +419,7 @@ async def test_the_rest_of_a_message_that_never_comes_is_forgotten(server):
     bus = fake_bus(server, partial_seconds=0)
     await bus.subscribe("c", print)
     bus._on_notify(None, 1, "c", piece("old", 0, 2))
-    await asyncio.sleep(0.01)
+    await asyncio.sleep(0.05)  # more than a tick of the clock: 16 ms on Windows before Python 3.13
     bus._on_notify(None, 1, "c", piece("new", 0, 2))
     assert [ident for _, ident in bus._arriving] == ["new"]
     await bus.close()

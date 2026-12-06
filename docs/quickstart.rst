@@ -54,7 +54,7 @@ Run it in development mode:
    $ python app.py --dev
 
 Open http://127.0.0.1:8000. Edit the file and save: the server restarts and the
-browser reloads by itself. Errors show the failing line of *your* code with a hint.
+browser reloads by itself, keeping what you typed. Errors show the failing line of *your* code with a hint.
 
 What just happened
 ------------------

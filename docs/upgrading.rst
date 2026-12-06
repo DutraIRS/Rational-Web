@@ -20,11 +20,10 @@ How to upgrade
 The versions below are in the order you meet them. If you skip a release, do the steps of every release you
 skipped.
 
-Version 0.6 (not released yet)
-------------------------------
+Version 0.6.0a1
+---------------
 
-0.6 is in development: the list below is the ``[Unreleased]`` section of the changelog and can still change.
-Install it from the repository to try it.
+From 0.5.1a1. The release of the code review of 5 December 2026 and the 0.6 batteries.
 
 Things that now fail or refuse where they used to pass:
 

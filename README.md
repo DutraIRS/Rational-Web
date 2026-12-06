@@ -78,15 +78,16 @@ there**:
 | | |
 |---|---|
 | Components | Props from annotations, `State` (component/page/session scope), keyed identity, async `mount()`/`render()` |
-| Primitives | `Text`, `Heading`, `Button`, `Link`, `Image`, `Badge`, `Avatar`, `Modal`, `Tabs`, `Table`, `Toast`, `Menu`, `ModelForm`, `Row`/`Column`/`Stack`/`Grid`, `Card`, `Container`, `Form`, `Input`, `Textarea`, `Select`, `Checkbox`, semantic regions, `h()` for anything else |
+| Primitives | `Text`, `Heading`, `Button`, `Link`, `Image`, `Badge`, `Avatar`, `Modal`, `Tabs`, `Table`, `Toast`, `Menu`, `ModelForm`, `Row`/`Column`/`Stack`/`Grid`, `Card`, `Container`, `Form`, `Input`, `Textarea`, `Select`, `Checkbox`, `RadioGroup`, `DatePicker`, `Combobox`, `FileInput`, `DataGrid`, `VirtualList`, `SortableList`, `Suspense`, `ErrorBoundary`, semantic regions, `h()` for anything else |
 | Events | `on_click`, `on_input` (debounced), `on_change`, `on_submit`, `on_enter`, `on_keydown`, `on_blur`, and pointer, hover, focus, key up, scroll, touch and drag-and-drop events with typed payloads; sync or async; lambdas capture values server-side |
 | Forms | Pydantic validation from handler annotations; `FieldError` for business rules; messages shown under the right field |
 | Local interactions | `js.confirm`, `js.toggle_class`, `js.set_attr`, `js.focus`, `js.set_theme`... run with no round trip |
 | Styling | `Style` merging with `\|`, four theme presets, light/dark/system, responsive breakpoints and container queries |
-| Client side | `ClientComponent`: Python compiled to JavaScript, rendered by the server first; `@computed`, `@watch`, two-way `bind=`, `provide`/`inject` |
+| Client side | `ClientComponent`: Python compiled to JavaScript, rendered by the server first; `@computed`, `@watch`, two-way `bind=`, `provide`/`inject`; DOM refs, browser APIs and npm modules |
 | Backend | `Service` + `@remote` → typed JSON API under `/api`, interactive **Swagger UI** at `/api/docs`; async SQLAlchemy, `Repository`, `Socket` rooms |
-| Accounts | Sessions safe across workers, scrypt passwords, JWT, signed and encrypted cookies, password reset, email verification, sign-in links, sign-in with Google, GitHub, Microsoft, Apple or any OpenID Connect provider |
-| Production | Background jobs and schedules, email written as components, SEO (sitemap, link previews, `hreflang`, JSON-LD), rate limits, form bot checks, CAPTCHA |
+| Accounts | Sessions safe across workers, scrypt passwords, JWT, signed and encrypted cookies, password reset, email verification, sign-in links, sign-in with Google, GitHub, Microsoft, Apple or any OpenID Connect provider, two-factor sign-in (TOTP), passkeys, roles and permissions |
+| Production | Background jobs and schedules, email written as components, notifications (in-app, email, web push), file uploads and storage (local, S3), an admin panel generated from SQLAlchemy models, `@cached`, health checks and Prometheus metrics, SEO (sitemap, link previews, `hreflang`, JSON-LD), rate limits, form bot checks, CAPTCHA |
+| Content and offline | Markdown collections with front matter as pages, installable progressive web apps with an offline page, translated framework messages, CLDR plurals, number and date formatting |
 | Projects | `Router` (pages and services in their own modules, with prefixes) and a composition root in `app.py` |
 | Developer experience | `--dev` hot reload on every OS that keeps the page's state, live browser reload, error pages that point at *your* line with hints, devtools for the component tree, state and updates |
 | Deployment | `--prod`, `python -m rational`, any ASGI server, mountable under a sub-path, proxy-aware, static export with `--export` (keeps existing URLs, relative links) |
@@ -247,7 +248,7 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [x] Snapshot restore that checks saved state against the deployed components, else reloads cleanly
 - [x] Postgres session driver (any SQL database through SQLAlchemy)
 
-**0.5: the same on Linux, Windows and macOS** *(this release)*
+**0.5: the same on Linux, Windows and macOS**
 - [x] The whole framework and every example run end to end on Debian 13 and Windows 11
 - [x] Stopping is immediate with live pages open, and `on_shutdown` hooks always run (`--dev` on
       Windows included)
@@ -256,7 +257,7 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [x] Socket rooms and live sessions across forked workers (`gunicorn --preload`)
 - [x] `--dev` warns about static URLs whose capitals differ from the file's (a 404 on Linux)
 
-**0.6: more batteries**
+**0.6: more batteries** *(this release)*
 - [x] File uploads and storage (local, S3-compatible), with size and type checks
 - [x] Admin panel generated from SQLAlchemy models
 - [x] Two-factor sign-in (TOTP)
@@ -284,8 +285,8 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [x] Account-link tokens and OAuth codes kept out of the access log; the API docs page loads its scripts
       with integrity hashes
 - [x] A docstring on every public name, checked by ruff
-- [x] Docs: one learning path, every `App` argument and CLI flag, an upgrading page
-      *(in progress: how-to guides, a troubleshooting page and a "How it works" page are built)*
+- [x] Docs: one learning path, every `App` argument and CLI flag, an upgrading page, how-to guides, a
+      troubleshooting page and a "How it works" page
 
 **0.7: platforms and real services** (these need a paid developer account or a cloud account)
 - [ ] Mobile shells for iOS and Android (Apple's developer account costs $99 a year, Google Play $25 once)

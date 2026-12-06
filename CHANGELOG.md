@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/) (pre-1.0: minor versions may break the API).
 
-## [Unreleased]
+## [0.6.0a1] - 2026-12-06
 
 ### Security
 - Constraints written with `Annotated` are enforced: `limit: Annotated[int, Field(ge=1, le=100)]` on a
@@ -292,6 +292,8 @@ All notable changes to this project are documented here. The format follows
 - `on_hover` is an event (it was refused as unknown).
 
 ### Fixed
+- A schedule (`@jobs.every`) no longer runs a moment before its interval starts. On Windows a timer can
+  wake up to 16 ms early, so a job due at the start of an interval could run at the end of the one before.
 - With `bootstrap()` and a dark theme (or system mode on a dark screen), Bootstrap's white page was
   drawn under the theme's light text, leaving most text unreadable. The adapter now points Bootstrap's page
   colours at the theme's.
