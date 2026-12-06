@@ -65,6 +65,14 @@ All notable changes to this project are documented here. The format follows
   bounds the page size; `grid_view()` does the same for a sort or page taken from the URL.
 
 ### Added
+- Notifications: `Notifier(app).send(user_id, title, body, url=..., email=...)` keeps a notification for the
+  in-app list (`recent`, `unread`, `mark_read`; in memory or `SQLNotificationStore`), updates the user's open
+  pages at once, on every worker with a bus (`NotificationBell` shows the live unread count), emails it, and
+  pushes it to each of the user's devices with web push (`rational.webpush`: RFC 8291 encryption, VAPID
+  signatures, only to known push services; expired subscriptions are forgotten). `subscribe_button` asks for
+  permission and subscribes a device; the `Pwa` service worker shows the notifications and opens their link.
+  Passkey and push errors are framework messages now (`rw.passkey.*`, `rw.push.*`), shown to visitors in
+  their language.
 - Passkeys: `Passkeys(app, origin=...)` renders buttons that make a passkey and sign in with one (WebAuthn),
   and checks the answers: a signed challenge that works once, the site's origin and RP ID, the user's
   verification, and the signature (ES256, Ed25519, RS256) and counter. The browser's dialog opens within the

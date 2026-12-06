@@ -181,6 +181,12 @@ Jobs and email
 .. automodule:: rational.accounts
    :members: Accounts
 
+.. automodule:: rational.notifications
+   :members: Notifier, Notification, NotificationBell, NotificationStore, MemoryNotificationStore, SQLNotificationStore
+
+.. automodule:: rational.webpush
+   :members: WebPush, PushError, new_vapid_key, encrypt, vapid_authorization
+
 .. automodule:: rational.passkeys
    :members: Passkeys, Passkey, PasskeyError
 

@@ -11,6 +11,9 @@ from tests.browser._support import collect_errors, serve
 pytestmark = pytest.mark.browser
 
 KEYS = {}  # credential id -> Passkey: the app's database
+COUNT_ABOVE = (
+    r"n => { const m = /count (\d+)$/.exec(document.getElementById('message').textContent); return m && +m[1] > n; }"
+)
 
 
 @pytest.fixture(scope="module")
@@ -73,9 +76,10 @@ def test_a_passkey_is_made_and_signs_in(browser, url):
     page.get_by_role("button", name="Sign in with a passkey").click()
     page.wait_for_selector("text=Signed in as 42")
     assert len(KEYS) == 1
-    # the new render has a new challenge: a second sign-in works too
+    first = int(page.locator("#message").text_content().rsplit(" ", 1)[1])
+    # the new render has a new challenge: a second sign-in works too, and the device's counter went up
     page.get_by_role("button", name="Sign in with a passkey").click()
-    page.wait_for_selector("text=count 2")
+    page.wait_for_function(COUNT_ABOVE, arg=first)
     assert errors == []
     context.close()
 

@@ -191,8 +191,9 @@ def test_a_challenge_is_for_one_user_and_one_purpose(passkeys):
 def test_another_site_is_refused(passkeys):
     with pytest.raises(PasskeyError, match="another site"):
         register(passkeys, Authenticator(origin="https://shop.example.evil"))
-    with pytest.raises(PasskeyError, match="belongs to another site"):
+    with pytest.raises(PasskeyError, match="another site") as caught:
         register(passkeys, Authenticator(rp_id="evil.example"))
+    assert caught.value.reason == "other_site" and caught.value.message.key == "rw.passkey.other_site"
 
 
 def test_the_device_must_check_who_it_is(passkeys):
@@ -303,3 +304,25 @@ def test_the_answer_reaches_the_buttons_handler_as_an_event():
     assert f"added {b64(device.credential_id)}" in page.text
     page.fire(page.dom.find_all("button")[0].get("data-rw-on-passkey"), {"value": {"error": "NotAllowedError"}})
     assert "cancelled" in page.text
+
+
+def test_an_uncaught_error_reaches_the_visitor_in_their_language():
+    from rational.i18n import I18n
+
+    app = App(secret_key="k" * 32, i18n=I18n({"en": {}, "pt": {"rw.passkey.cancelled": "A chave foi cancelada."}}))
+    passkeys = Passkeys(app, origin=ORIGIN)
+
+    @app.page("/")
+    class Home(Page):
+        async def signed_in(self, response: dict):
+            await passkeys.verify_sign_in(response, None)  # no try: the framework shows the error
+
+        def render(self):
+            return passkeys.sign_in_button("Sign in", on_passkey=self.signed_in)
+
+    client = TestClient(app)
+    client.http.cookies.set("rw_lang", "pt")
+    page = client.open("/")
+    (button,) = page.dom.find_all("button")
+    reply = page.fire(button.get("data-rw-on-passkey"), {"value": {"error": "NotAllowedError"}}, check=False)
+    assert reply["error"] == {"code": "passkey", "message": "A chave foi cancelada."}

@@ -1,5 +1,6 @@
-// The service worker of an app with Pwa(app, ...): it makes the app installable and shows an offline page.
-// The server puts `self.RW_PWA = {cache, offline, precache}` before this file. The URLs are relative to
+// The service worker of an app with Pwa(app, ...): it makes the app installable, shows an offline page and
+// shows web push notifications (rational.notifications).
+// The server puts `self.RW_PWA = {cache, offline, precache, icon}` before this file. The URLs are relative to
 // this file, so the app works under any root path.
 //
 // It caches only what it is told to: the offline page, its stylesheet and the app's `precache` files. Pages,
@@ -43,4 +44,37 @@ self.addEventListener("fetch", (event) => {
   } else if (precached.has(request.url)) {
     event.respondWith(caches.match(request.url).then((hit) => hit || fetch(request)));
   }
+});
+
+// A push message from the server (rational.webpush): {title, body, url, tag}, shown as a notification.
+self.addEventListener("push", (event) => {
+  let data;
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { title: event.data.text() };
+  }
+  const url = typeof data.url === "string" && data.url.startsWith("/") ? resolve("." + data.url) : null;
+  event.waitUntil(self.registration.showNotification(data.title || "", {
+    body: data.body || "",
+    tag: data.tag || undefined,
+    icon: config.icon ? resolve(config.icon) : undefined,
+    data: { url },
+  }));
+});
+
+// A click on the notification opens its page, or brings forward a window that shows it already.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = event.notification.data && event.notification.data.url;
+  if (!url) {
+    return;
+  }
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true })
+      .then((windows) => {
+        const open = windows.find((w) => w.url === url);
+        return open ? open.focus() : self.clients.openWindow(url);
+      }),
+  );
 });

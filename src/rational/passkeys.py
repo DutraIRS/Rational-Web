@@ -46,6 +46,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from .errors import RationalError
+from .messages import Message
 from .rendering import h
 from .security import InvalidToken, Signer
 from .stores import KeyValueStore, MemorySessionDriver, PersistentSessionStore, claim_once
@@ -58,8 +60,15 @@ ES256, EDDSA, RS256 = -7, -8, -257  # COSE algorithm numbers, in the order the b
 FLAG_USER_PRESENT, FLAG_USER_VERIFIED, FLAG_BACKED_UP, FLAG_CREDENTIAL = 0x01, 0x04, 0x10, 0x40
 
 
-class PasskeyError(ValueError):
-    """A passkey answer that cannot be accepted. Its message is fit to show to the person."""
+class PasskeyError(RationalError):
+    """A passkey answer that cannot be accepted. Its ``message`` is fit to show to the person, in their language
+    (the messages ``rw.passkey.*``): left uncaught in an event handler, it is shown next to the button."""
+
+    code = "passkey"
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(Message(f"rw.passkey.{reason}"))
+        self.reason = reason
 
 
 @dataclass(frozen=True)
@@ -187,7 +196,7 @@ class Passkeys:
         auth = _AuthData.parse(attestation["authData"])
         self._check_auth(auth, client)
         if auth.credential_id is None or auth.public_key is None:
-            raise PasskeyError("The passkey's answer has no key.")
+            raise PasskeyError("malformed")
         _public_key(auth.public_key)  # a key type we can check signatures with, or PasskeyError now
         transports = response.get("response", {}).get("transports") or ()
         return Passkey(
@@ -214,19 +223,19 @@ class Passkeys:
         """
         client, client_raw = self._client_data(response, "webauthn.get")
         if passkey is None or passkey.credential_id != self.credential_id(response):
-            raise PasskeyError("This passkey is not known here.")
+            raise PasskeyError("unknown")
         await self._use_challenge(client, "get", None)
         auth_raw = _unb64(_field(response, "authenticatorData"))
         auth = _AuthData.parse(auth_raw)
         self._check_auth(auth, client)
         signed = auth_raw + hashlib.sha256(client_raw).digest()
         if not _verify_signature(_unb64(passkey.public_key), _unb64(_field(response, "signature")), signed):
-            raise PasskeyError("The passkey's signature is not right.")
+            raise PasskeyError("bad_signature")
         handle = response.get("response", {}).get("userHandle")
         if handle and passkey.user_id is not None and _unb64(handle) != _user_handle(passkey.user_id):
-            raise PasskeyError("This passkey belongs to another account.")
+            raise PasskeyError("other_account")
         if (auth.sign_count or passkey.sign_count) and auth.sign_count <= passkey.sign_count:
-            raise PasskeyError("This passkey may have been copied; use another way to sign in.")
+            raise PasskeyError("copied")
         return auth.sign_count
 
     # -- internals ---------------------------------------------------------------------------------------
@@ -243,25 +252,25 @@ class Passkeys:
             token = _unb64(client.get("challenge", "")).decode()
             kind, for_user, _nonce = self._signer().unsign(token, max_age=self.challenge_ttl)
         except (InvalidToken, ValueError, TypeError):
-            raise PasskeyError("This passkey request has expired; try again.") from None
+            raise PasskeyError("expired") from None
         if kind != purpose or for_user != (None if user_id is None else str(user_id)):
-            raise PasskeyError("This passkey request was for something else; try again.")
+            raise PasskeyError("other_request")
         if not await claim_once(
             self.store, f"rational:passkey:{hashlib.sha256(token.encode()).hexdigest()}", self.challenge_ttl
         ):
-            raise PasskeyError("This passkey request was already used; try again.")
+            raise PasskeyError("used")
 
     def _client_data(self, response: dict[str, Any], kind: str) -> tuple[dict[str, Any], bytes]:
         if not isinstance(response, dict):
             raise PasskeyError(MALFORMED)
         if "error" in response:
             if response.get("error") == "NotAllowedError":
-                raise PasskeyError("The passkey was cancelled or timed out.")
+                raise PasskeyError("cancelled")
             if response.get("error") == "InvalidStateError":
-                raise PasskeyError("This device already has a passkey for your account.")
+                raise PasskeyError("exists")
             if response.get("error") == "NotSupportedError":
-                raise PasskeyError("This browser cannot use passkeys.")
-            raise PasskeyError("The passkey could not be used.")
+                raise PasskeyError("unsupported")
+            raise PasskeyError("failed")
         raw = _unb64(_field(response, "clientDataJSON"))
         try:
             client = json.loads(raw)
@@ -270,14 +279,14 @@ class Passkeys:
         if not isinstance(client, dict) or client.get("type") != kind:
             raise PasskeyError(MALFORMED)
         if client.get("origin") not in self.origins:
-            raise PasskeyError("This passkey answer comes from another site.")
+            raise PasskeyError("other_site")
         return client, raw
 
     def _check_auth(self, auth: _AuthData, client: dict[str, Any]) -> None:
         if auth.rp_id_hash != hashlib.sha256(self.rp_id.encode()).digest():
-            raise PasskeyError("This passkey belongs to another site.")
+            raise PasskeyError("other_site")
         if not auth.flags & FLAG_USER_PRESENT or not auth.flags & FLAG_USER_VERIFIED:
-            raise PasskeyError("The device did not check that it was you (fingerprint, face or PIN).")
+            raise PasskeyError("not_verified")
 
 
 # -- the answer's parts ---------------------------------------------------------------------------------------
@@ -351,7 +360,7 @@ def _cbor(data: bytes) -> Any:
     return value
 
 
-MALFORMED = "The passkey's answer is malformed."
+MALFORMED = "malformed"
 
 
 def _cbor_head(data: bytes, at: int) -> tuple[int, int, int, int]:
@@ -413,7 +422,7 @@ def _public_key(cose: bytes) -> tuple[int, Any]:
         raise ImportError('passkeys need the cryptography package: pip install "rational[crypto]"') from None
     key = _cbor(cose)
     if not isinstance(key, dict):
-        raise PasskeyError("The passkey's key is malformed.")
+        raise PasskeyError("malformed")
     alg, kty = key.get(3), key.get(1)
     try:
         if alg == ES256 and kty == 2 and key.get(-1) == 1:  # EC2, P-256
@@ -427,8 +436,8 @@ def _public_key(cose: bytes) -> tuple[int, Any]:
             n, e = key[-1], key[-2]
             return alg, rsa.RSAPublicNumbers(int.from_bytes(e, "big"), int.from_bytes(n, "big")).public_key()
     except (KeyError, TypeError, ValueError):
-        raise PasskeyError("The passkey's key is malformed.") from None
-    raise PasskeyError("This kind of passkey is not supported.")
+        raise PasskeyError("malformed") from None
+    raise PasskeyError("unsupported_key")
 
 
 def _verify_signature(cose: bytes, signature: bytes, signed: bytes) -> bool:

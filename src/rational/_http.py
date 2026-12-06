@@ -38,31 +38,35 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
 _opener = urllib.request.build_opener(_NoRedirects())
 
 
+def _body(json_body: Any, form: Mapping[str, str] | None, content: bytes | None) -> tuple[bytes | None, dict[str, str]]:
+    if json_body is not None:
+        return json.dumps(json_body).encode(), {"Content-Type": "application/json"}
+    if form is not None:
+        return urlencode(form).encode(), {"Content-Type": "application/x-www-form-urlencoded"}
+    return content, {}
+
+
 async def request(
     method: str,
     url: str,
     *,
     json_body: Any = None,
     form: Mapping[str, str] | None = None,
+    content: bytes | None = None,
     headers: Mapping[str, str] | None = None,
     auth: tuple[str, str] | None = None,
     timeout: float = 10.0,
 ) -> Any:
     """Send one request and return the decoded JSON answer (``None`` for an empty body).
 
-    ``json_body`` and ``form`` set the body and its content type; ``auth`` is HTTP Basic.
+    ``json_body`` and ``form`` set the body and its content type; ``content`` is a body as it is (give its
+    ``Content-Type`` in ``headers``); ``auth`` is HTTP Basic.
     """
     local = urlsplit(url)
     if local.scheme != "https" and (local.scheme, local.hostname) != ("http", "127.0.0.1"):
         raise ValueError(f"refusing to send credentials over plain HTTP: {url}")
-    data: bytes | None = None
-    sent = {"User-Agent": USER_AGENT, "Accept": "application/json", **(headers or {})}
-    if json_body is not None:
-        data = json.dumps(json_body).encode()
-        sent["Content-Type"] = "application/json"
-    elif form is not None:
-        data = urlencode(form).encode()
-        sent["Content-Type"] = "application/x-www-form-urlencoded"
+    data, content_type = _body(json_body, form, content)
+    sent = {"User-Agent": USER_AGENT, "Accept": "application/json", **content_type, **(headers or {})}
     if auth is not None:
         sent["Authorization"] = "Basic " + base64.b64encode(f"{auth[0]}:{auth[1]}".encode()).decode()
     req = urllib.request.Request(url, data=data, headers=sent, method=method)

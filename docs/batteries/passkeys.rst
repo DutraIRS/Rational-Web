@@ -80,10 +80,12 @@ Give ``allow=`` the passkeys of one account to offer only those (after the perso
 When it fails
 -------------
 
-Every refusal is a :class:`~rational.passkeys.PasskeyError` whose message can be shown as it is: the person
-cancelled the dialog, the device already has a passkey, the browser has none, or the answer is not right.
-Setting state to show the message renders the button again, with a new challenge, so the next click is a
-fresh try.
+Every refusal is a :class:`~rational.passkeys.PasskeyError`: the person cancelled the dialog, the device
+already has a passkey, the browser has none, or the answer is not right. Its message is in the visitor's
+language (the messages ``rw.passkey.*``, see :doc:`/i18n`). A handler that does not catch it lets the framework
+show the message next to the button, as for any error in an event handler; one that catches it can show
+``self.context.localize(e.message)`` itself. Setting state renders the button again, with a new challenge, so
+the next click is a fresh try.
 
 What is checked
 ---------------

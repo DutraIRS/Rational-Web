@@ -22,6 +22,7 @@ Rational itself, except encryption and passkeys (``pip install "rational[crypto]
    batteries/observability
    batteries/jobs
    batteries/email
+   batteries/notifications
 
 This page used to hold all of them. If you followed an old link, this is where each section went:
 

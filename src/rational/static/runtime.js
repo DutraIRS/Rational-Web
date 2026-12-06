@@ -511,9 +511,38 @@
     }
   }
 
+  // ---- web push --------------------------------------------------------------------------------
+  // A subscribe button (Notifier.subscribe_button) asks for permission within the click, subscribes this
+  // device with the server's key through the app's service worker (Pwa), and sends the subscription to its
+  // on_subscribe handler; a refusal sends {error: "NotAllowedError"}.
+  async function subscribePush(el) {
+    const handler = el.getAttribute("data-rw-on-subscribe");
+    let value;
+    try {
+      const { key } = JSON.parse(el.getAttribute("data-rw-push"));
+      if (!("serviceWorker" in navigator) || !window.PushManager || !window.Notification) {
+        throw Object.assign(new Error("no web push in this browser"), { name: "NotSupportedError" });
+      }
+      const permission = await window.Notification.requestPermission();
+      if (permission !== "granted") throw Object.assign(new Error(permission), { name: "NotAllowedError" });
+      const registration = await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64(key) });
+      value = subscription.toJSON();
+    } catch (err) {
+      value = { error: (err && err.name) || "Error", message: String((err && err.message) || err) };
+    }
+    if (handler && el.isConnected) {
+      queue.push({ handler, name: "subscribe", el, payload: { value }, snapshot: null });
+      pump();
+    }
+  }
+
   document.addEventListener("click", (e) => {
-    const el = e.target instanceof Element ? e.target.closest("[data-rw-passkey]") : null;
-    if (el && !el.disabled) { e.preventDefault(); passkey(el); }
+    const target = e.target instanceof Element ? e.target : null;
+    const key = target ? target.closest("[data-rw-passkey]") : null;
+    if (key && !key.disabled) { e.preventDefault(); passkey(key); return; }
+    const push = target ? target.closest("[data-rw-push]") : null;
+    if (push && !push.disabled) { e.preventDefault(); subscribePush(push); }
   });
 
   // ---- file uploads --------------------------------------------------------------------------

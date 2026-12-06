@@ -162,7 +162,9 @@ class Pwa:
         if self.app.theme_href:
             files.append(_relative(self.app.theme_href))
         files += [_relative(url) for url in self.precache]
-        config = {"offline": files[0], "precache": files[1:]}
+        config: dict[str, Any] = {"offline": files[0], "precache": files[1:]}
+        if self.icons:
+            config["icon"] = _relative(self.icons[0].src)  # shown with push notifications
         config["cache"] = digest(json.dumps(config, sort_keys=True) + self.worker_code)
         return config
 
