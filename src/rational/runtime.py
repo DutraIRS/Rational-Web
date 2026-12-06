@@ -1,16 +1,16 @@
 """``PageRuntime``: one live page view held on the server.
 
-It renders the component tree, assigns component ids, registers event
-handlers under opaque ids, records which components read which state, and on
-each event rerenders dirty components into morph patches.
+It renders the component tree, registers event handlers under opaque ids, records which components read
+which state, and on each event rerenders dirty components into patches. Three parts live in their own
+classes: :class:`~rational.componenttree.ComponentTree` (what is mounted where),
+:class:`~rational.pagescripts.PageScripts` (the scripts the browser loads) and
+:class:`~rational.pagetasks.PageTasks` (background tasks).
 """
 
 from __future__ import annotations
 
 import asyncio
-import contextvars
 import inspect
-import itertools
 import json
 import logging
 import secrets
@@ -23,6 +23,7 @@ from ._tracking import Cell, Frame, current_frame
 from .binding import bind_payload, check_signature
 from .bots import check_submit
 from .component import Component, Page
+from .componenttree import ComponentTree
 from .concurrency import invoke, maybe_await
 from .diff import diff
 from .errors import RationalError
@@ -30,6 +31,8 @@ from .events import ops_json, throttle_ms
 from .filetypes import UploadRule
 from .limits import client_network
 from .messages import Message
+from .pagescripts import PageScripts
+from .pagetasks import PageTasks
 from .push import Batch, PushChannel
 from .rendering.builder import h, normalize_children
 from .rendering.html import to_html
@@ -51,14 +54,19 @@ log = logging.getLogger("rational")
 
 
 class StaleHandlerError(RationalError):
+    """An event names a handler this page view no longer has: the browser holds an older page."""
+
     status = 409
     code = "stale"
 
     def default_message(self) -> str:
+        """The translatable "reload the page" text."""
         return Message("rw.event.stale_handler")
 
 
 class PageRuntime:
+    """One page view: its components, handlers, state dependencies and what the browser still needs to hear."""
+
     def __init__(self, page: Page, context: Context, sheet: StyleSheet) -> None:
         self.id = secrets.token_urlsafe(18)
         self.page = page
@@ -67,10 +75,11 @@ class PageRuntime:
         self.session = context.peek_session()
         self.address = client_network(context.client_address)  # who opened it, for the quota per address
         self.base = ""  # the root path its URLs live under (set by whoever serves the page)
-        self.components: dict[str, Component] = {}
-        self.paths: dict[str, str] = {}
-        self.parent: dict[str, str | None] = {}
-        self.children: dict[str, set[str]] = {}
+        self.tree = ComponentTree()
+        self.components = self.tree.components  # the same dicts, under the names the rest of the code uses
+        self.paths = self.tree.paths
+        self.parent = self.tree.parent
+        self.children = self.tree.children
         self.rendered: dict[str, Node] = {}  # last resolved tree per component, for fine-grained diffs
         self.resync = False  # the browser is out of sync: the next flush sends full morphs
         self.handlers: dict[str, tuple[Component, Callable[..., Any], str]] = {}
@@ -93,7 +102,6 @@ class PageRuntime:
         self.session_revision = -1
         self.interactive = False
         self.lock = asyncio.Lock()
-        self._cids = itertools.count()
         self._visited: set[str] = set()
         # Server push: background tasks mutate state, and the pusher streams the resulting patches.
         self.seq = 0  # bumped for every batch of patches sent, over HTTP or the stream
@@ -102,16 +110,29 @@ class PageRuntime:
         self._styles_in_use = 0  # style classes the page used when its style sheet last started again
         self.closed = False
         self.wants_stream = False
-        self.tasks: dict[asyncio.Task[None], str] = {}
-        # Client components: the compiled modules this page uses, and the scripts the browser still needs.
-        self.islands: dict[str, ClientModule] = {}
-        self.page_scripts: list[str] = []  # absolute URLs this page loads besides those (a CAPTCHA widget's)
-        self._new_scripts: list[str] = []
+        self.background = PageTasks(self)
+        self.scripts = PageScripts(self)
         self.push = PushChannel(self)
+
+    @property
+    def tasks(self) -> dict[asyncio.Task[None], str]:
+        """The running background tasks, and the id of the component that owns each."""
+        return self.background.running
+
+    @property
+    def islands(self) -> dict[str, ClientModule]:
+        """The compiled client component modules this page uses, by script path."""
+        return self.scripts.modules
+
+    @property
+    def page_scripts(self) -> list[str]:
+        """The absolute URLs this page loads besides its client components' modules."""
+        return self.scripts.others
 
     # -- rendering -------------------------------------------------------------------
 
     async def render_page(self) -> Node:
+        """Render the whole page for the first time."""
         node = await self._render_component(self.page, "page", None)
         self._remember(node)
         self.sync_session_revision()
@@ -139,9 +160,10 @@ class PageRuntime:
             stack.extend(c for c in current.children if isinstance(c, Node))
 
     async def rerender(self, component: Component) -> Node:
+        """Render ``component`` again, and unmount the components it no longer renders."""
         if component.cid is None or component.path is None:
             raise RuntimeError(f"{type(component).__name__} is not mounted on this page")
-        before = self._descendants(component.cid)
+        before = self.tree.descendants(component.cid)
         self._visited = set()
         node = await self._render_component(component, component.path, self.parent[component.cid])
         for cid in before - self._visited:
@@ -193,7 +215,7 @@ class PageRuntime:
         module = app.client_module(type(comp))
         if module is None:
             raise RuntimeError(f"{type(comp).__name__} renders itself while being compiled")
-        self._use_module(module)
+        self.scripts.use_module(module)
         attrs: list[tuple[str, AttrValue]] = [
             ("data-rw-island", module.key),
             ("data-rw-uid", str(comp.cid)),
@@ -208,40 +230,17 @@ class PageRuntime:
             root = replace(root, attrs=(("class", f"{own} {extra}".strip()), *rest))
         return Node("rw-island", attrs=tuple(attrs), children=(root,))
 
-    def _use_module(self, module: ClientModule) -> None:
-        """Ship ``module`` (its script and every style it may need), and the modules it creates in the browser."""
-        if module.path in self.islands:
-            return
-        app = self.context.require_app("a client component")
-        if self.served:
-            if not self.islands:  # the first one on this page: the island runtime comes first
-                self._new_scripts.append(app.islands_src)
-            self._new_scripts.append(module.path)
-        self.islands[module.path] = module
-        for style in module.styles:  # the browser may render any of its states without asking the server
-            self.sheet.use(style)
-        for child in module.children:
-            child_module = app.client_module(child)
-            if child_module is not None:
-                self._use_module(child_module)
-
     def use_script(self, src: str) -> None:
         """Load the script at the absolute URL ``src`` on this page, once."""
-        if src not in self.page_scripts:
-            self.page_scripts.append(src)
-            if self.served:
-                self._new_scripts.append(src)
+        self.scripts.use(src)
 
     def document_scripts(self, base: str) -> list[str]:
         """The scripts of the page's HTML, in order."""
-        app = self.context.app
-        islands = [app.islands_src, *self.islands] if app is not None and self.islands else []
-        return [*(base + src for src in islands), *self.page_scripts]
+        return self.scripts.in_document(base)
 
     def take_scripts(self, base: str) -> list[str]:
         """Scripts that became necessary after the page was served (once each)."""
-        scripts, self._new_scripts = self._new_scripts, []
-        return [src if "://" in src else base + src for src in scripts]
+        return self.scripts.take_new(base)
 
     async def _mount_or_reuse(self, comp: Component, path: str, parent: str | None) -> Component:
         existing_cid = self.paths.get(path)
@@ -255,11 +254,8 @@ class PageRuntime:
             self._unmount(existing_cid)
         if comp.cid is not None:
             raise ValueError(f"{comp!r} is already mounted elsewhere; create a new instance")
-        cid = f"c{next(self._cids)}"
+        cid = self.tree.add(comp, path, parent)
         comp.cid, comp.path, comp._rw_runtime = cid, path, self
-        self.components[cid] = comp
-        self.paths[path] = cid
-        self.parent[cid] = parent
         saved = self.restore.get(path)
         if saved:  # resuming from a snapshot: only state that still fits this component's code
             comp._rw_state.update(restorable(comp, saved["type"], saved["state"]))
@@ -370,12 +366,14 @@ class PageRuntime:
         self.upload_rules[hid] = UploadRule.from_attr(rule) if isinstance(rule, str) else UploadRule()
 
     def track(self, cid: str | None, cell: Cell) -> None:
+        """Remember that the component ``cid`` read ``cell`` while rendering."""
         if cid is None:
             return
         self.deps.setdefault(cell, set()).add(cid)
         self.component_deps.setdefault(cid, set()).add(cell)
 
     def state_changed(self, cell: Cell, old: Any = None) -> None:
+        """Mark the readers of ``cell`` dirty and queue its watchers; ``old`` is the value it had."""
         self.changes += 1
         if current_frame.get() is not None:
             raise RuntimeError("state must not be assigned during render(); do it in an event handler or mount()")
@@ -394,6 +392,7 @@ class PageRuntime:
         args: tuple[Any, ...],
         kwargs: dict[str, Any],
     ) -> asyncio.Task[None]:
+        """Start ``fn`` as a background task of ``comp``; the page then keeps a stream open for its updates."""
         if not inspect.iscoroutinefunction(fn):
             raise TypeError("run_task() needs an async function")
         if self.closed:
@@ -403,20 +402,7 @@ class PageRuntime:
         self.wants_stream = True
         if self.served:
             self.add_action({"op": "stream"})
-        ctx = contextvars.copy_context()
-        ctx.run(current_frame.set, None)
-        task = asyncio.get_running_loop().create_task(self._run_task(fn, args, kwargs), context=ctx)
-        self.tasks[task] = cid
-        task.add_done_callback(self.tasks.pop)
-        return task
-
-    async def _run_task(
-        self, fn: Callable[..., Coroutine[Any, Any, Any]], args: tuple[Any, ...], kwargs: dict[str, Any]
-    ) -> None:
-        try:
-            await fn(*args, **kwargs)
-        except Exception as exc:  # noqa: BLE001 - reported, not raised into the event loop
-            await self.report(exc, f"error in background task {getattr(fn, '__qualname__', fn)}")
+        return self.background.start(cid, fn, args, kwargs)
 
     async def report(self, exc: Exception, message: str) -> None:
         """Log an exception from this page's background work, and tell the app's error hooks."""
@@ -457,9 +443,8 @@ class PageRuntime:
         if len(self.sheet) <= max(MAX_PAGE_STYLES, 2 * self._styles_in_use):
             return
         self.sheet.restart()
-        for module in self.islands.values():  # sent once per page, not gathered by rendering
-            for style in module.styles:
-                self.sheet.use(style)
+        for style in self.scripts.module_styles():  # sent once per page, not gathered by rendering
+            self.sheet.use(style)
         self.resend()
 
     def on_session_changed(self) -> None:
@@ -483,6 +468,7 @@ class PageRuntime:
                 self.add_action({"op": "stream"})
 
     def sync_session_revision(self) -> None:
+        """Note the session's revision as seen, and follow the session if the page reads it."""
         session = self.context.peek_session()
         if session is not None:
             self.session = session
@@ -510,33 +496,18 @@ class PageRuntime:
                     del self.deps[cell]
         self.children[cid] = set()
 
-    def _descendants(self, cid: str) -> set[str]:
-        out: set[str] = set()
-        stack = list(self.children.get(cid, ()))
-        while stack:
-            child = stack.pop()
-            if child not in out:
-                out.add(child)
-                stack.extend(self.children.get(child, ()))
-        return out
-
     def _unmount(self, cid: str) -> None:
-        for child in self._descendants(cid):
+        for child in self.tree.descendants(cid):
             self._unmount_one(child)
         self._unmount_one(cid)
 
     def _unmount_one(self, cid: str) -> None:
-        comp = self.components.pop(cid, None)
-        if comp is None:
+        if cid not in self.components:
             return
         self._forget_render(cid)
+        comp = self.tree.remove(cid)
+        assert comp is not None
         self.rendered.pop(cid, None)
-        self.children.pop(cid, None)
-        parent = self.parent.pop(cid, None)
-        if parent is not None and parent in self.children:
-            self.children[parent].discard(cid)
-        if comp.path is not None and self.paths.get(comp.path) == cid:
-            del self.paths[comp.path]
         self.dirty.discard(cid)
         if type(comp)._rw_watchers:
             for cell, entries in list(self.watchers.items()):
@@ -545,9 +516,7 @@ class PageRuntime:
                     self.watchers[cell] = kept
                 else:
                     del self.watchers[cell]
-        for task, owner in list(self.tasks.items()):
-            if owner == cid:
-                task.cancel()
+        self.background.cancel_owned_by(cid)
         try:
             comp.unmount()
         except Exception:
@@ -586,7 +555,7 @@ class PageRuntime:
             if not self.dirty:
                 break
             dirty, self.dirty = self.dirty, set()
-            roots = [c for c in dirty if c in self.components and not self._has_dirty_ancestor(c, dirty)]
+            roots = [c for c in dirty if c in self.components and not self.tree.has_ancestor_in(c, dirty)]
             roots.sort(key=lambda c: (self.components[c].path or "").count("/"))
             for cid in roots:
                 comp = self.components.get(cid)
@@ -610,18 +579,12 @@ class PageRuntime:
         self.dirty.add(self.page.cid or "")
         self.resync = True
 
-    def _has_dirty_ancestor(self, cid: str, dirty: set[str]) -> bool:
-        parent = self.parent.get(cid)
-        while parent is not None:
-            if parent in dirty:
-                return True
-            parent = self.parent.get(parent)
-        return False
-
     def add_action(self, action: dict[str, Any]) -> None:
+        """Queue ``action`` (navigate, focus, open a stream...) for the browser's next batch."""
         self.actions.append(action)
 
     def take_actions(self) -> list[dict[str, Any]]:
+        """The queued actions, once each."""
         actions, self.actions = self.actions, []
         return actions
 
@@ -635,8 +598,7 @@ class PageRuntime:
             self.session.pages.pop(self.id, None)
         for cid in list(self.components):
             self._unmount_one(cid)
-        for task in list(self.tasks):
-            task.cancel()
+        self.background.cancel_all()
         self.push.publish(None)  # closes any open streams
 
     def dispose_when_free(self) -> None:

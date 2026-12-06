@@ -210,6 +210,9 @@ All notable changes to this project are documented here. The format follows
 - Pages with any `auth=` are left out of static exports and sitemaps, not only `auth="required"` ones, and
   the open push streams of such a page end when the visitor signs out or loses the role.
 - `PageRuntime.requires_user` is now `PageRuntime.auth`, the value the page declared.
+- `PageRuntime` hands three jobs to classes of their own: `ComponentTree` (what is mounted where),
+  `PageScripts` (the scripts the browser loads) and `PageTasks` (background tasks). Its attributes and methods
+  keep their names.
 - An exact `.zero`, `.one` or `.two` catalog entry still wins for those counts, but only for a count shown
   without decimals: `1.0` follows its language's rules.
 - `ModelForm` renders a required `Literal` or `Enum` of up to four strings as radio buttons and a `date`
