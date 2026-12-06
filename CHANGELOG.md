@@ -292,6 +292,10 @@ All notable changes to this project are documented here. The format follows
 - `on_hover` is an event (it was refused as unknown).
 
 ### Fixed
+- A date or time field shows its focus ring in WebKit (Safari, Epiphany). WebKit does not count these as
+  text fields, so their keyboard focus never matched `:focus-visible` and showed no outline.
+- `pip install "rational[docs]"` installs Alembic, so the API reference of `rational.backend.migrations`
+  builds (Read the Docs failed on it).
 - A schedule (`@jobs.every`) no longer runs a moment before its interval starts. On Windows a timer can
   wake up to 16 ms early, so a job due at the start of an interval could run at the end of the one before.
 - With `bootstrap()` and a dark theme (or system mode on a dark screen), Bootstrap's white page was
