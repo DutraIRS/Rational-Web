@@ -24,7 +24,7 @@ For example::
 
 A file is ``---``, YAML front matter, ``---``, then Markdown (CommonMark, with tables and strikethrough).
 Files in subfolders have slugs with a ``/`` (``2026/hello``): route them with ``{slug:path}``. Needs
-``pip install "rational-web[content]"`` (markdown-it-py and PyYAML).
+``pip install "rational[content]"`` (markdown-it-py and PyYAML).
 """
 
 from __future__ import annotations
@@ -92,7 +92,7 @@ def _markdown(allow_html: bool) -> Any:
     try:
         from markdown_it import MarkdownIt
     except ImportError:  # pragma: no cover - depends on the environment
-        raise ImportError('content collections need markdown-it-py: pip install "rational-web[content]"') from None
+        raise ImportError('content collections need markdown-it-py: pip install "rational[content]"') from None
     return MarkdownIt("commonmark", {"html": allow_html}).enable(["table", "strikethrough"])
 
 
@@ -103,7 +103,7 @@ def _front_matter(text: str, path: Path) -> tuple[dict[str, Any], str]:
     try:
         import yaml
     except ImportError:  # pragma: no cover - depends on the environment
-        raise ImportError('front matter needs PyYAML: pip install "rational-web[content]"') from None
+        raise ImportError('front matter needs PyYAML: pip install "rational[content]"') from None
     try:
         data = yaml.safe_load(match.group(1)) or {}
     except yaml.YAMLError as exc:

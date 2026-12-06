@@ -181,6 +181,9 @@ Jobs and email
 .. automodule:: rational.accounts
    :members: Accounts
 
+.. automodule:: rational.twofactor
+   :members: TwoFactor, Verified, new_secret, totp, new_recovery_codes, hash_recovery_code
+
 .. automodule:: rational.health
    :members: Health, ping
 

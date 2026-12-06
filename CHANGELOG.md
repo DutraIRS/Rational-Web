@@ -65,6 +65,10 @@ All notable changes to this project are documented here. The format follows
   bounds the page size; `grid_view()` does the same for a sort or page taken from the URL.
 
 ### Added
+- Two-factor sign-in: `TwoFactor(app)` checks codes from authenticator apps (TOTP, RFC 6238) and runs the
+  second step of signing in (`begin` after the password, `complete` with the code, which then signs the user
+  in), with recovery codes. A code works once, on every worker; after 5 wrong codes or 5 minutes the password
+  is needed again. `qr_code()` draws the setup QR code with the new `twofactor` extra (segno).
 - Installable apps: `Pwa(app, name=..., icons=[...])` serves a web app manifest and a service worker, links
   them from every page with the theme colour (following light and dark mode), and shows a translated
   offline page when the network cannot be reached. The worker keeps only the offline page, its stylesheet and

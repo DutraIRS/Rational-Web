@@ -4,7 +4,7 @@ Content collections
 A blog, a changelog or documentation is often a folder of Markdown files. ``Collection`` reads one, checks
 each file's front matter against a model, and gives you typed entries to render in your pages::
 
-   pip install "rational-web[content]"      # markdown-it-py and PyYAML
+   pip install "rational[content]"      # markdown-it-py and PyYAML
 
 A file is front matter between ``---`` lines, in YAML, then Markdown:
 

@@ -259,7 +259,8 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 **0.6: more batteries**
 - [x] File uploads and storage (local, S3-compatible), with size and type checks
 - [ ] Admin panel generated from SQLAlchemy models
-- [ ] Two-factor sign-in (TOTP), then passkeys
+- [x] Two-factor sign-in (TOTP)
+- [ ] Passkeys
 - [x] Roles and permissions
 - [x] Caching (`@cached`, memory or Redis)
 - [x] Health checks and Prometheus metrics
