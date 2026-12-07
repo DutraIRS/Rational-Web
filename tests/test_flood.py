@@ -229,7 +229,8 @@ async def test_persistent_store_keeps_a_first_time_visitors_record_for_an_hour()
         expires, raw = driver._items[store._key(session.id)]
         return expires - time.monotonic(), json.loads(raw)
 
-    assert lifetime()[0] <= NEW_VISITOR_TTL
+    # (now + ttl) - now can come out a hair over ttl in floating point, when the clock has not ticked
+    assert lifetime()[0] <= NEW_VISITOR_TTL + 1
 
     assert await store.load(session.id) is session  # the cookie came back
     await store.save(session)
