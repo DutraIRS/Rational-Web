@@ -401,3 +401,24 @@ def test_bounds_hold_at_their_edges():
     assert edge.x == 100_000_000 and edge.y == -100_000_000
     with pytest.raises(EventValidationError):
         bind_payload(pointer, "pointermove", {"data": {"x": 100_000_001, "y": 0}})
+
+
+def test_handlers_made_by_one_factory_validate_their_own_payload_types():
+    from pydantic import BaseModel
+
+    class Point(BaseModel):
+        x: int
+
+    class Label(BaseModel):
+        text: str
+
+    def handler_for(model):
+        def handle(data):
+            return data
+
+        handle.__annotations__["data"] = model  # one code object, a payload type each
+        return handle
+
+    (point,) = bind_payload(handler_for(Point), "submit", {"form": {"x": "3"}})
+    (label,) = bind_payload(handler_for(Label), "submit", {"form": {"text": "hi"}})
+    assert point == Point(x=3) and label == Label(text="hi")

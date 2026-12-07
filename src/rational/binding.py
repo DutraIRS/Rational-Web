@@ -49,7 +49,8 @@ class _Shape:
     annotation: Any = Any
 
 
-_shapes: dict[tuple[Any, ...], _Shape] = {}
+_shapes: dict[tuple[Any, ...], list[tuple[Any, _Shape]]] = {}
+_SHAPES_PER_CODE = 64  # a factory can make one handler per model, each with its own payload type
 
 
 def _shape(handler: Callable[..., Any]) -> _Shape:
@@ -58,11 +59,23 @@ def _shape(handler: Callable[..., Any]) -> _Shape:
     if code is None:
         return _inspect(handler, func)
     # By code object: lambdas recreated on every render share a shape. A decorator's wrappers all
-    # have one code object too, so what they wrap counts as well.
-    key = (code, getattr(inspect.unwrap(func), "__code__", None), func is not handler)
-    shape = _shapes.get(key)
-    if shape is None:
-        shape = _shapes[key] = _inspect(handler, func)
+    # have one code object too, so what they wrap counts as well. Functions made by one factory share
+    # a code object but not always their annotations (the admin gives each model's handler its own
+    # form), so the annotations pick the shape among those of the code object.
+    unwrapped = inspect.unwrap(func)
+    key = (code, getattr(unwrapped, "__code__", None), func is not handler)
+    try:
+        annotations = (dict(getattr(func, "__annotations__", None) or {}),
+                       dict(getattr(unwrapped, "__annotations__", None) or {}))  # fmt: skip
+    except Exception:  # noqa: BLE001 - an annotation that cannot be evaluated: _inspect says which
+        return _inspect(handler, func)
+    known = _shapes.setdefault(key, [])
+    for seen, shape in known:
+        if seen == annotations:
+            return shape
+    shape = _inspect(handler, func)
+    if len(known) < _SHAPES_PER_CODE:
+        known.append((annotations, shape))
     return shape
 
 

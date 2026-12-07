@@ -33,6 +33,7 @@ from .components import (
     Badge,
     ButtonLink,
     Column,
+    Container,
     DataGrid,
     GridColumn,
     Heading,
@@ -50,6 +51,7 @@ from .events import js
 from .messages import render_text
 from .rendering.builder import h
 from .state import State
+from .styling.style import Style
 
 if TYPE_CHECKING:
     from .access import Auth
@@ -341,7 +343,7 @@ class Admin:
         return self.title or render_text("rw.admin.title")
 
     def frame(self, title: str, *content: Any) -> Any:
-        """A page of the panel: links to every model, the page's heading, its content."""
+        """A page of the panel: links to every model, the page's heading, its content, kept off the window's edges."""
         nav = Row(
             Link(self.heading(), href=self.path),
             *[Link(m.label, href=m.url) for m in self.models.values()],
@@ -350,7 +352,8 @@ class Admin:
             tag="nav",
             aria_label=self.heading(),
         )
-        return Column(nav, Main(Heading(title, level=1), *content))
+        body = Column(nav, Main(Heading(title, level=1), *content))
+        return Container(body, max_width=1280, style=Style(padding_x="lg", padding_y="lg"))
 
     def title_of(self, page: str) -> str:
         """A page's ``<title>``: what it shows, then the panel's name."""

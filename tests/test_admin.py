@@ -302,3 +302,34 @@ def test_a_uuid_key_is_read_from_the_url_as_a_uuid(tmp_path):
     listing.fire(box.attrs["data-rw-on-change"], {"value": True})
     listing.click("Delete the selected rows")
     assert [t.name for t in asyncio.run(things.find())] == ["keep"]
+
+
+def test_every_page_keeps_its_content_off_the_window_edges(tmp_path):
+    app, db, _ = make(tmp_path)
+    seed(db, 1)
+    browser = client(app)
+    for path in ("/admin", "/admin/notes", "/admin/notes/new", "/admin/notes/1"):
+        page = browser.open(path)
+        (nav,) = page.dom.find_all("nav", **{"aria-label": "Admin"})
+        box = nav.parent
+        while box.parent is not None and box.parent.tag != "body":
+            box = box.parent
+        css = "".join(style.text for style in page.dom.find_all("style"))
+        rule = css.split(f".{box.get('class')}{{", 1)[1].split("}", 1)[0]
+        rule = rule.replace(" ", "")
+        assert "padding-left" in rule or "padding-inline" in rule, (path, rule)
+        assert "margin-left:auto" in rule or "margin-inline:auto" in rule, (path, rule)
+
+
+def test_each_model_validates_its_own_form(tmp_path):
+    # Every model's pages come from one factory, so their handlers share a code object.
+    app, db, _ = make(tmp_path)
+    seed(db, 1)
+    browser = client(app)
+    browser.open("/admin/notes/new").submit({"title": "second", "stars": "1", "mood": "calm"})
+    browser.open("/admin/blog-tags/new").submit({"slug": "python"})
+    page = browser.open("/admin/blog-tags/python")
+    assert page.status_code == 200 and "python" in page.text
+    browser.open("/admin/notes/1").submit({"title": "renamed", "stars": "2", "mood": "busy"})
+    browser.open("/admin/blog-tags/python").submit({"note_id": "1"})
+    assert [row.title for row in rows(db)] == ["renamed", "second"]

@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/) (pre-1.0: minor versions may break the API).
 
+## [0.6.1a1] - 2026-12-07
+
+### Fixed
+- Event handlers made by one factory each validate their payload with their own type. Handlers that share
+  a code object also shared the first one's payload type, so in an admin panel with several models only the
+  first model to be saved could be saved: the others were checked against its form, or failed with a 500.
+- The admin panel keeps its pages off the window's edges: its content is centred, up to 1280 pixels wide,
+  with padding on every side. The links, headings and tables touched the left edge of the browser.
+
 ## [0.6.0a1] - 2026-12-06
 
 ### Security

@@ -20,6 +20,13 @@ How to upgrade
 The versions below are in the order you meet them. If you skip a release, do the steps of every release you
 skipped.
 
+Version 0.6.1a1
+---------------
+
+From 0.6.0a1. Two fixes, and nothing to change in your code. In an admin panel with several models, every
+model can be saved again (only the first one saved could be), and the panel's pages are centred and padded,
+where they touched the window's left edge.
+
 Version 0.6.0a1
 ---------------
 
