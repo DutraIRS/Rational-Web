@@ -132,7 +132,11 @@ class Markup(FunctionCore):
                 return f"((v) => {js}($c, $rt.convert(v, {json.dumps(kind)})))"
             return f"((v) => {js}($c, v))"
         if isinstance(node, ast.Lambda):
-            return self.lambda_(node)
+            # As on the server: the event's value goes to the first parameter without a default, if any
+            if len(node.args.args) > len(node.args.defaults):
+                return self.lambda_(node)
+            # Made now, with its defaults; called later without the event's value
+            return f"((f) => () => f())({self.lambda_(node)})"
         return f"((v) => $rt.callable({self.expr(node)})(v))"
 
     def trace(

@@ -55,7 +55,8 @@ Props
 State
    ``State(default)`` or ``State(factory=...)`` with JSON data, component scope only (``page`` and
    ``session`` scopes live on the server). Assign to update: ``self.items = [*self.items, item]``.
-   Changing a list or dict in place is picked up when the handler returns.
+   Changing a list or dict in place is picked up when the handler returns, for the render; ``@watch``
+   methods, as on the server, see only an assignment, so assign a new list when one should run.
 
 Events
    ``on_click=self.method``, a ``lambda`` (``lambda item=item: self.remove(item)``) or ``js.*``
@@ -86,6 +87,15 @@ Services
 Children
    ``self.children`` renders whatever the parent passed in. Server components passed in by a server
    parent stay server components, with their own server events, inside the client component.
+
+Translations
+   ``self.t("items", count=n)`` translates in the browser as on the server: the same catalogs, plural forms
+   and fallbacks (see :ref:`client-translations`).
+
+Sortable lists
+   ``SortableList(...)`` in a client component's ``render()`` runs in the browser: dragging a row, its
+   Move buttons and the keyboard need no server. Give it functions (``item_key=lambda t: t["id"]``,
+   ``render_item=self.row``, ``on_reorder=self.reordered``); the rest is as in :doc:`more-components`.
 
 Navigation and helpers
    ``self.navigate("/path")``, ``self.run_js(js.focus("#id"))``, ``self.touch()``, and
@@ -217,7 +227,8 @@ What stays on the server
 ------------------------
 
 A client component cannot use ``self.context``, the session, the database or server components
-(other than as children it is given). Everything private stays behind ``@remote`` services, which
+(other than as children it is given, and ``SortableList``, which has a version for the browser).
+Everything private stays behind ``@remote`` services, which
 check sign-in (``auth="required"``) and validate their inputs exactly as for any other caller.
 
 Security

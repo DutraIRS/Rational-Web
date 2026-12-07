@@ -100,7 +100,8 @@ class PageRuntime:
         self.revision = 0
         self.changes = 0  # state or props changed: what computed values remember having seen
         self.session_revision = -1
-        self.interactive = False
+        self.interactive = False  # server handlers or tasks: the page keeps a view on the server
+        self.scripted = False  # what only the browser runtime does: client operations, menu keys
         self.lock = asyncio.Lock()
         self._visited: set[str] = set()
         # Server push: background tasks mutate state, and the pusher streams the resulting patches.
@@ -352,7 +353,7 @@ class PageRuntime:
         if classes:
             attrs.insert(0, ("class", " ".join(classes)))
         if any(n in ("data-rw-menu", "data-rw-combobox") for n, _ in attrs):
-            self.interactive = True  # the runtime script provides their keyboard support
+            self.scripted = True  # the runtime script provides their keyboard support
         if not client:  # a client component's handlers are attached by the browser when it takes over
             for event, handler in node.events:
                 hid = self._register(frame, handler, event)
@@ -364,7 +365,7 @@ class PageRuntime:
         for event, ops in node.client:
             payload = ops_json(ops)
             attrs.append((f"data-rw-js-{event}", payload))
-            self.interactive = True
+            self.scripted = True  # run in the browser: no view needed
         if node.key is not None:
             attrs.append(("data-rw-key", node.key))
         children = await self._resolve(node.children, frame, counts, client and node.tag != "rw-slot")

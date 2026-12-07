@@ -31,6 +31,8 @@ class SortableList(Component):
         SortableList(items=self.tasks, item_key=lambda t: str(t.id), render_item=self.task_row,
                      on_reorder=self.reordered, label="Tasks")
 
+    In a client component, the same call makes a list that runs in the browser: its moves need no server.
+
     A row dropped on another takes its place. With the keyboard, a row is picked up with Space, moved through
     the rows with the arrow keys and dropped with Space (see the events guide), and every row also has a Move
     up and a Move down button, which is the way on a touch screen. The buttons' names say which row they
@@ -47,6 +49,22 @@ class SortableList(Component):
     on_reorder: Callable[[list[str]], Any]
     label: str
     item_label: Callable[[Any], str] | None = None
+
+    def __new__(cls, *children: Any, **props: Any) -> Any:
+        """In a client component's ``render()``, the list that runs in the browser (``ClientSortableList``)."""
+        from .._tracking import current_frame
+
+        frame = current_frame.get()
+        if cls is SortableList and frame is not None and getattr(frame.component, "_rw_client", False):
+            return cls._rw_client_twin()(*children, **props)
+        return super().__new__(cls)
+
+    @staticmethod
+    def _rw_client_twin() -> type:
+        """The class client code creates for ``SortableList(...)``."""
+        from .client_sortable import ClientSortableList
+
+        return ClientSortableList
 
     def __init__(self, *children: Any, **props: Any) -> None:
         super().__init__(*children, **props)

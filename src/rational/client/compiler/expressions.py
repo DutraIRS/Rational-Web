@@ -263,8 +263,12 @@ class Expressions(FunctionCore):
             raise self.error(node, "lambdas in client code take plain positional parameters only")
         params = [a.arg for a in args.args]
         defaults = [None] * (len(params) - len(args.defaults)) + list(args.defaults)
+        # Python evaluates defaults once, where the lambda is made (``lambda i=i:`` keeps this loop's i), so they
+        # are passed into a wrapper: a JavaScript default would run at each call, in the parameter's own scope.
+        captured = [self.expr(d) for d in defaults if d is not None]
+        names = iter(f"$d{n}" for n in range(len(captured)))
         js_params = [
-            js_name(p) + ("" if d is None else f" = {self.expr(d)}") for p, d in zip(params, defaults, strict=True)
+            js_name(p) + ("" if d is None else f" = {next(names)}") for p, d in zip(params, defaults, strict=True)
         ]
         self.scopes.append(set(params))
         self.foreign_scopes.append(set())
@@ -278,8 +282,12 @@ class Expressions(FunctionCore):
             self.async_ok.pop()
             temps = self.temps.pop()
         if temps:
-            return f"(({', '.join(js_params)}) => {{ let {', '.join(temps)}; return {body}; }})"
-        return f"(({', '.join(js_params)}) => {body})"
+            arrow = f"(({', '.join(js_params)}) => {{ let {', '.join(temps)}; return {body}; }})"
+        else:
+            arrow = f"(({', '.join(js_params)}) => {body})"
+        if not captured:
+            return arrow
+        return f"(({', '.join(f'$d{n}' for n in range(len(captured)))}) => {arrow})({', '.join(captured)})"
 
 
 EXPRESSION_KINDS: dict[type[ast.expr], str] = {  # node type -> the method that compiles it

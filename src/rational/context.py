@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 from . import formatting
 from ._tracking import track_read
 from .i18n import LANG_COOKIE
-from .messages import localize
+from .messages import MESSAGES, Message, localize
 from .session import USER_KEY
 
 _UNRESOLVED: Any = object()
@@ -125,10 +125,15 @@ class Context:
         return self._locale
 
     def t(self, key: str, **params: Any) -> str:
-        """Translate ``key`` into this request's locale."""
-        if self.app is None or self.app.i18n is None:
-            return key
-        return self.app.i18n.translate(self.locale, key, **params)
+        """Translate ``key`` into this request's locale.
+
+        A key no catalog has comes back as it is, except the framework's own (``rw.sortable.move_up``...),
+        which fall back to their English text.
+        """
+        found = None if self.app is None or self.app.i18n is None else self.app.i18n.lookup(self.locale, key, params)
+        if found is not None:
+            return found
+        return str(Message(key, **params)) if key in MESSAGES else key
 
     def localize(self, value: Any) -> Any:
         """``value`` with the framework's :class:`~rational.messages.Message` texts in this request's locale."""

@@ -336,13 +336,14 @@ def test_navigate_and_run_js_actions():
         Home().navigate("https://evil.example")
 
 
-def test_client_ops_make_a_page_interactive_without_handlers():
+def test_client_ops_load_the_runtime_without_a_view_on_the_server():
     class Home(Page):
         def render(self):
             return Button("theme", on_click=js.toggle_theme())
 
     page = TestClient(make_app(Home)).open("/")
-    assert page.manifest is not None
+    assert page.dom.find_all("script", id="rw-manifest") and "/_rational/runtime.js" in page.html
+    assert page.manifest is None  # nothing to send events to: the operations run in the browser
     assert page.dom.find_all("button")[0].get("data-rw-js-click") == '[["toggle_theme",null]]'
 
 

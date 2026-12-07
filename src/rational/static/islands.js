@@ -795,6 +795,71 @@
     run(c, () => fn(value === undefined ? null : value));
   };
 
+  // ---- self.t(): the app's catalogs, as the server looks them up (rational.i18n) ----------------------------------
+  // The page's manifest carries them (I18n.bundle). With browser="all" it has every catalog and the browser picks the
+  // language as the server would: the rw_lang cookie, then the browser's languages, then the default.
+  const COOKIE_LANG = /(?:^|;\s*)rw_lang=([^;]*)/;
+  function resolveTag(b, tag) {
+    if (!tag) return null;
+    tag = tag.toLowerCase().replace(/_/g, "-");
+    if (hasOwn(b.catalogs, tag)) return tag;
+    const base = tag.split("-")[0];
+    if (hasOwn(b.catalogs, base)) return base;
+    return Object.keys(b.catalogs).find((known) => known.split("-")[0] === base) || null;
+  }
+  function localeOf(b) {
+    if (!b.all) return b.locale;
+    const cookie = COOKIE_LANG.exec(document.cookie);
+    const chosen = resolveTag(b, cookie && decodeURIComponent(cookie[1]));
+    if (chosen) return chosen;
+    for (const tag of navigator.languages || []) { const found = resolveTag(b, tag); if (found) return found; }
+    return b.default;
+  }
+  function category(tag, n, type) {
+    try { return new Intl.PluralRules(tag, { type }).select(n); } catch { return "other"; }
+  }
+  function template(catalog, tag, key, params) {
+    const count = params.count, ordinal = params.ordinal;
+    let names = null;
+    if (typeof count === "number") {
+      names = Number.isInteger(count) && count >= 0 && count <= 2 ? [["zero", "one", "two"][count]] : [];
+      names.push(category(tag, count, "cardinal"), "other");
+    } else if (Number.isInteger(ordinal)) {
+      names = [category(tag, ordinal, "ordinal"), "other"];
+    }
+    if (names) {
+      let found;
+      for (const name of names) { found = catalog[`${key}.${name}`]; if (found) return found; }
+      if (typeof count === "number") return found !== undefined ? found : catalog[key];
+    }
+    return catalog[key];
+  }
+  // {name}, {name:number} and {name:percent} as on the server; {{ and }} are braces. A missing name stays visible.
+  function format(text, params, locale) {
+    return text.replace(/\{\{|\}\}|\{(\w+)(?::([^{}]*))?\}/g, (whole, name, spec) => {
+      if (whole === "{{") return "{";
+      if (whole === "}}") return "}";
+      if (!hasOwn(params, name)) return whole;
+      const v = params[name];
+      if (typeof v === "number" && spec === "number") return new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(v);
+      if (typeof v === "number" && spec === "percent") return new Intl.NumberFormat(locale, { style: "percent" }).format(v);
+      return str(v);
+    });
+  }
+  function translate(key, params) {
+    const b = R._i18n;
+    if (b) {
+      const locale = localeOf(b);
+      for (const tag of new Set([locale, locale.split("-")[0], b.default])) {
+        if (!hasOwn(b.catalogs, tag)) continue;
+        const text = template(b.catalogs[tag], tag, key, params);
+        if (text !== undefined && text !== null) return format(text, params, locale);
+      }
+      if (b.english && hasOwn(b.english, key)) return format(b.english[key], params, "en");
+    }
+    return key;
+  }
+
   const rt = {
     error, caught, truthy, eq, cmp, contains, add, mul, div, floordiv, mod, round, str, repr, fmt,
     int, float, convert, len, iter, list, dict, unpack, range, enumerate, zip, sorted, reversed, sum,
@@ -829,6 +894,7 @@
     },
     navigate: (target) => { R._go(target); return null; },
     touch: (c) => { schedule(c); return null; },
+    t: translate,
     runjs: (c, ops) => { R._runOps(ops, c.el); return null; },
     // self.<name>.current: the element marked ref=self.<name> in this island (not in an island inside it).
     ref: (c, name) => {

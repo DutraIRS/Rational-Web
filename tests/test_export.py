@@ -270,3 +270,35 @@ async def test_values_that_need_encoding_are_written_under_their_own_name(tmp_pa
     assert report.pages == ["/docs/a%20b", "/docs/%C3%A9"]
     assert "doc a b" in (tmp_path / "docs" / "a b" / "index.html").read_text(encoding="utf-8")
     assert "doc é" in (tmp_path / "docs" / "é" / "index.html").read_text(encoding="utf-8")
+
+
+def test_a_page_whose_buttons_only_run_in_the_browser_is_exported(tmp_path):
+    from rational import js
+
+    app = App(title="Site")
+
+    @app.page("/")
+    class Home(Page):
+        def render(self):
+            return Column(Button("Dark", on_click=js.toggle_theme()), Button("PT", on_click=js.set_locale("pt")))
+
+    report = asyncio.run(export_site(app, tmp_path))
+    assert report.pages == ["/"] and not report.skipped
+    page = (tmp_path / "index.html").read_text(encoding="utf-8")
+    assert "data-rw-js-click" in page and "/_rational/" in page  # the runtime script runs the buttons
+    assert '"page"' not in page  # and there is no server-side view to talk to
+
+
+def test_browser_only_buttons_keep_no_view_on_the_server():
+    from rational import js
+
+    app = App(title="Site")
+
+    @app.page("/")
+    class Home(Page):
+        def render(self):
+            return Button("Dark", on_click=js.toggle_theme())
+
+    view = TestClient(app).open("/")
+    assert view.manifest is None and len(app.pages) == 0  # no view to send events to, none kept
+    assert "data-rw-js-click" in view.html
