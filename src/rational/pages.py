@@ -22,7 +22,7 @@ from .devstate import carry_over
 from .document import render_document
 from .errors import Forbidden, RationalError, Redirect
 from .http import base_path, cache_control, from_a_visitor, request_target
-from .messages import Message, browser_strings
+from .messages import Message, browser_strings, translation_bundle
 from .rendering.html import escape_attr, escape_text, to_html
 from .rendering.nodes import with_base
 from .resume import UNUSED_TTL
@@ -234,6 +234,8 @@ class PageRoute:
         }
         if translated := browser_strings(ctx):
             shared["msg"] = translated  # the runtime's own notices, in the visitor's language
+        if bundle := translation_bundle(app, ctx, runtime.islands.values()):
+            shared["i18n"] = bundle  # for self.t() in client components
         if runtime.page_scripts:
             shared["full"] = True  # scripts that set up what they find as they load: never swap this page in
         if runtime.interactive:
@@ -249,8 +251,8 @@ class PageRoute:
                 "upload": base + UPLOAD_PATH if app.storage is not None else None,
                 "upload_max": app.limits.max_upload_bytes,
             }
-        if app.client_nav or runtime.islands:
-            # No server events here, but the runtime still handles links and client components.
+        if app.client_nav or runtime.islands or runtime.scripted:
+            # No server events here, but the runtime still handles links, client components and operations.
             # A page the app lets browsers or CDNs cache holds no visitor's token: rational.call
             # fetches it from CSRF_PATH when a call needs one.
             current = ctx.peek_session()

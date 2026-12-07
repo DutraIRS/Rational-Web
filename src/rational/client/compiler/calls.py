@@ -157,6 +157,8 @@ class Calls(FunctionCore):
             return f"$rt.navigate({self.arguments(node, ('url',))})"
         if name == "touch":
             return "$rt.touch($c)"
+        if name == "t":
+            return self.translate(node)
         if name == "run_js":
             ops = [self.evaluate(a) for a in node.args if self.is_static(a)]
             if len(ops) != len(node.args) or not all(isinstance(op, ClientOp) for op in ops):
@@ -174,6 +176,23 @@ class Calls(FunctionCore):
         if name in SERVER_ONLY:
             raise self.error(node, f"self.{name}() is only available on the server, not in client code")
         raise self.error(node, f"{module.cls.__name__} has no method {name}()")
+
+    def translate(self, node: ast.Call) -> str:
+        """``self.t(key, **params)``: the message in the visitor's language, looked up in the browser.
+
+        Raises ``ClientCompileError`` unless the key is the one positional argument and the params are named.
+        """
+        if len(node.args) != 1 or isinstance(node.args[0], ast.Starred) or any(k.arg is None for k in node.keywords):
+            raise self.error(node, 'self.t() takes the key, then named parameters: self.t("items", count=n)')
+        key = node.args[0]
+        if isinstance(key, ast.Constant) and isinstance(key.value, str) and key.value.startswith("rw."):
+            from ...messages import MESSAGES
+
+            if key.value in MESSAGES:
+                self.module.english.add(key.value)
+        self.module.translates = True
+        params = ", ".join(f"{json.dumps(k.arg)}: {self.expr(k.value)}" for k in node.keywords)
+        return f"$rt.t({self.expr(key)}, {{{params}}})"
 
     def remote(self, node: ast.Call) -> str:
         """``self.remote(Service.method, ...)``, a request to that method's route from the browser.
@@ -209,6 +228,7 @@ class Calls(FunctionCore):
 
     def island(self, cls: type[Component], node: ast.Call) -> str:
         """A client component created by this one, in the browser."""
+        cls = client_class(cls)
         if not getattr(cls, "_rw_client", False):
             raise self.error(
                 node,
@@ -251,3 +271,9 @@ class Calls(FunctionCore):
         if isinstance(node, ast.Attribute) and self.is_self(node.value) and node.attr in self.module.methods:
             return self.handler(node)
         return self.expr(node)
+
+
+def client_class(cls: type[Component]) -> type[Component]:
+    """The class client code creates for ``cls``: its version for the browser if it has one (SortableList)."""
+    twin = getattr(cls, "_rw_client_twin", None)
+    return twin() if twin is not None else cls

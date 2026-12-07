@@ -20,7 +20,8 @@ Each model you register gets three pages under ``/admin``:
 * ``/admin/<table>/new`` adds a row, with a form built from the columns.
 * ``/admin/<table>/<key>`` edits one row, or deletes it.
 
-``/admin`` itself links to every model and says how many rows each has.
+``/admin`` itself shows a card per model, with how many rows it has. ``/admin/diagrams`` draws the
+database's tables and the app's classes, and exports them as SVG or Mermaid: see :doc:`diagrams`.
 
 Who can use it
 --------------
@@ -75,6 +76,7 @@ Limits
 * Relationships are shown by their foreign key column. There is no picker for the related row yet.
 * A row whose text key is ``new`` cannot be opened: ``/admin/<table>/new`` adds a row.
 
-The other arguments: ``Admin(app, db, path="/admin", title="Back office", page_size=50)``. ``db``
-defaults to the app's database, ``title`` names the panel (default: "Admin", translated like every other
-text of the panel, see :doc:`/i18n`), and ``page_size`` is the rows per list page.
+The other arguments: ``Admin(app, db, path="/admin", title="Back office", page_size=50, diagrams=False)``.
+``db`` defaults to the app's database, ``title`` names the panel (default: "Admin", translated like every
+other text of the panel, see :doc:`/i18n`), ``page_size`` is the rows per list page, and ``diagrams=False``
+leaves out the Diagrams page.

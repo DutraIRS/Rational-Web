@@ -24,17 +24,20 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated, Any
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from pydantic import BaseModel, BeforeValidator, Field, create_model
 
 from .component import Page
+from .components import Button as ButtonNode
 from .components import (
-    Badge,
     ButtonLink,
+    Card,
+    Checkbox,
     Column,
     Container,
     DataGrid,
+    Grid,
     GridColumn,
     Heading,
     Input,
@@ -44,12 +47,12 @@ from .components import (
     Text,
     grid_view,
 )
-from .components import Button as ButtonNode
 from .components.modelform import ModelForm
 from .errors import NotFound
 from .events import js
 from .messages import render_text
 from .rendering.builder import h
+from .rendering.nodes import unsafe_html
 from .state import State
 from .styling.style import Style
 
@@ -274,13 +277,44 @@ class ModelAdmin:
         return next(f for f in self.fields if f.name == name)
 
 
+# -- the look ------------------------------------------------------------------------------------------
+
+_BAR = Style(background="surface", border_bottom=True, shadow="sm")
+_BAR_ROW = Style(min_height=60, padding_y="sm")
+_BRAND = Style(font_weight=700, font_size="lg", color="on_surface", text_decoration="none")
+_TAB = Style(
+    padding_x="md",
+    padding_y="xs",
+    border_radius="full",
+    color="muted",
+    font_weight=500,
+    text_decoration="none",
+    transition=True,
+    hover=Style(background="surface_alt", color="on_surface"),
+)
+_TAB_HERE = _TAB | Style(background="surface_alt", color="primary", font_weight=600)
+_PAGE = Style(padding_y="xl", layout="vertical", gap="lg")
+_TITLE = Style(font_size="2xl", margin=0)
+_PANEL = Style(max_width=720, width="100%")
+_MODEL_CARD = Style(gap="sm")
+_MODEL_NAME = Style(font_size="lg", margin=0)
+_DRAWING = Style(overflow="auto", padding="md")
+_SOURCE = Style(
+    overflow="auto", max_height=480, padding="md", margin=0, font_family="mono", font_size="sm",
+    background="surface_alt", border_radius="md", white_space="pre",
+)  # fmt: skip
+_DIAGRAMS = "diagrams"  # the Diagrams page's slug, under the panel's path
+
+
 class Admin:
     """Admin pages for SQLAlchemy models, under ``path``.
 
     ``db`` is the database the models live in (default: ``App(database=...)``). ``auth`` is who may use
     them: ``role("admin")``, ``permission("admin")``, or ``"required"`` (anyone signed in). It is checked on
     every page and every event, like ``@app.page(auth=...)``. ``title`` names the panel (default: "Admin", in
-    the visitor's language), and ``page_size`` is the rows per list page.
+    the visitor's language), and ``page_size`` is the rows per list page. ``diagrams`` adds a Diagrams page:
+    the database's tables as an ERD and the app's pages, components and services as a UML class diagram,
+    with filters (see :mod:`rational.diagrams`).
 
     Raises ``ValueError`` without ``auth``, or without a database.
     """
@@ -294,6 +328,7 @@ class Admin:
         path: str = "/admin",
         title: str | None = None,
         page_size: int = 25,
+        diagrams: bool = True,
     ) -> None:
         if not auth:
             raise ValueError("an admin panel needs auth=: role('admin'), permission(...) or 'required'")
@@ -307,7 +342,13 @@ class Admin:
         self.title = title
         self.page_size = page_size
         self.models: dict[str, ModelAdmin] = {}
+        self.diagrams = diagrams
         app.page(self.path, auth=auth)(_index_page(self))
+        if diagrams:
+            app.page(f"{self.path}/{_DIAGRAMS}", auth=auth)(_diagrams_page(self))
+            app.fastapi.add_api_route(
+                f"{self.path}/{_DIAGRAMS}/{{name}}", _diagram_file(self), methods=["GET"], include_in_schema=False
+            )
 
     def register(
         self,
@@ -327,10 +368,11 @@ class Admin:
         password, secret, token, hash, salt, private or api key are left out unless one of these names them.
 
         Raises ``TypeError`` for a model without a single-column primary key, and ``ValueError`` for a name
-        that is not a column, or a field a form cannot edit.
+        that is not a column, a field a form cannot edit, or a table named ``diagrams`` while the panel has
+        its Diagrams page there.
         """
         spec = ModelAdmin(self, model, columns=columns, fields=fields, readonly=readonly, search=search, label=label)
-        if spec.slug in self.models:
+        if spec.slug in self.models or (self.diagrams and spec.slug == _DIAGRAMS):
             raise ValueError(f"{model.__name__}: the admin already has pages at {spec.url}")
         self.models[spec.slug] = spec
         self.app.page(f"{spec.url}/new", auth=self.auth)(_new_page(spec))  # before {pk}, which would match "new"
@@ -342,23 +384,61 @@ class Admin:
         """The panel's name."""
         return self.title or render_text("rw.admin.title")
 
-    def frame(self, title: str, *content: Any) -> Any:
-        """A page of the panel: links to every model, the page's heading, its content, kept off the window's edges."""
+    def frame(
+        self, title: str, *content: Any, actions: Sequence[Any] = (), subtitle: Any = None, here: str | None = None
+    ) -> Any:
+        """A page of the panel: a bar with every model (``here`` is the current one's slug), then the page's
+        heading with its ``subtitle`` and ``actions``, then its content, centred and kept off the window's edges."""
+        tabs = [
+            Link(m.label, href=m.url, style=_TAB_HERE if slug == here else _TAB,
+                 aria_current="page" if slug == here else None)
+            for slug, m in self.models.items()
+        ]  # fmt: skip
+        if self.diagrams:
+            here_diagrams = here == _DIAGRAMS
+            tabs.append(Link(render_text("rw.admin.diagrams"), href=f"{self.path}/{_DIAGRAMS}",
+                             style=_TAB_HERE if here_diagrams else _TAB,
+                             aria_current="page" if here_diagrams else None))  # fmt: skip
         nav = Row(
-            Link(self.heading(), href=self.path),
-            *[Link(m.label, href=m.url) for m in self.models.values()],
-            gap="1rem",
+            Link(self.heading(), href=self.path, style=_BRAND),
+            Row(*tabs, gap="xs", wrap=True),
+            gap="lg",
             wrap=True,
+            align="center",
             tag="nav",
             aria_label=self.heading(),
+            style=_BAR_ROW,
         )
-        body = Column(nav, Main(Heading(title, level=1), *content))
-        return Container(body, max_width=1280, style=Style(padding_x="lg", padding_y="lg"))
+        bar = h("header", Container(nav), style=_BAR)
+        heading = Column(Heading(title, level=1, style=_TITLE), *([subtitle] if subtitle is not None else []), gap="xs")
+        top = Row(heading, Row(*actions, gap="sm", wrap=True), justify="between", align="end", wrap=True)
+        return Column(bar, Container(Main(top, *content, style=_PAGE)), gap="none")
 
     def title_of(self, page: str) -> str:
         """A page's ``<title>``: what it shows, then the panel's name."""
         heading = self.heading()
         return heading if page == heading else f"{page} - {heading}"
+
+    def diagram(
+        self, view: str, *, hidden: Sequence[str] = (), kinds: Sequence[str] | None = None, names: str = ""
+    ) -> Any:
+        """The Diagrams page's drawing: ``view`` ``"erd"`` (the tables of the database and of every model
+        registered, but ``hidden``) or ``"uml"`` (the app's ``kinds`` of class, only those matching ``names``,
+        patterns separated by commas or spaces). Returns a :class:`rational.diagrams.Diagram`.
+
+        Raises ``ValueError`` for an unknown view or kind.
+        """
+        from glob import escape
+
+        from .diagrams import KINDS, erd, uml
+
+        if view == "erd":
+            sources = [self.db, *(m.model for m in self.models.values())]
+            return erd(sources, exclude=[escape(t) for t in hidden] or None)
+        if view == "uml":
+            include = [n for n in names.replace(",", " ").split() if n]
+            return uml(self.app, kinds=KINDS if kinds is None else kinds, include=include or None)
+        raise ValueError(f"unknown diagram {view!r}: erd or uml")
 
     def record(self, event: str, spec: ModelAdmin, key: Any, user: Any) -> None:
         """Log a change: what, which row, and who made it."""
@@ -378,21 +458,151 @@ def _index_page(admin: Admin) -> type[Page]:
             self.counts = {slug: await m.repo.count() for slug, m in admin.models.items()}
 
         def render(self) -> Any:
-            items = [
-                Row(Link(m.label, href=m.url), Badge(render_text("rw.admin.rows", count=self.counts.get(slug, 0))))
+            cards = [
+                Card(
+                    Link(Heading(m.label, level=2, style=_MODEL_NAME), href=m.url),
+                    Text(render_text("rw.admin.rows", count=self.counts.get(slug, 0)), muted=True),
+                    Row(ButtonLink(render_text("rw.admin.add"), href=f"{m.url}/new", variant="outline", size="sm")),
+                    style=_MODEL_CARD,
+                )
                 for slug, m in admin.models.items()
             ]
-            return admin.frame(admin.heading(), *items)
+            return admin.frame(admin.heading(), Grid(*cards, min_column_width=240))
 
     AdminIndex.__qualname__ = "Admin.Index"
     return AdminIndex
+
+
+def _diagram_view(diagram: Any, label: str) -> list[Any]:
+    """A diagram drawn in the page's colours, and its Mermaid text to copy."""
+    from .diagrams import Diagram
+
+    assert isinstance(diagram, Diagram)
+    if not diagram:
+        return [Text(render_text("rw.admin.no_diagram"), muted=True)]
+    drawing = h("div", unsafe_html(diagram.svg(background=False)), role="figure", aria_label=label, style=_DRAWING)
+    source = h("details", h("summary", render_text("rw.admin.mermaid")), h("pre", diagram.mermaid(), style=_SOURCE))
+    return [Card(drawing), source]
+
+
+def _diagrams_page(admin: Admin) -> type[Page]:
+    from .diagrams import KINDS
+
+    class AdminDiagrams(_AdminPage):
+        view = State("erd")
+        hidden = State[list[str]](factory=list)  # tables left out of the ERD
+        kinds = State[list[str]](factory=lambda: sorted(KINDS))
+        names = State("")
+
+        def mount(self) -> None:
+            self.title = admin.title_of(render_text("rw.admin.diagrams"))
+
+        def show(self, view: str) -> None:
+            self.view = view if view in ("erd", "uml") else "erd"
+
+        def toggle_table(self, table: str, shown: bool) -> None:
+            self.hidden = sorted((set(self.hidden) - {table}) if shown else (set(self.hidden) | {table}))
+
+        def toggle_kind(self, kind: str, shown: bool) -> None:
+            self.kinds = sorted((set(self.kinds) | {kind}) if shown else (set(self.kinds) - {kind}))
+
+        def filter(self, names: str) -> None:
+            self.names = names
+
+        def export_query(self) -> str:
+            """The page's filters, for the export links."""
+            if self.view == "erd":
+                return urlencode([("hide", t) for t in self.hidden])
+            return urlencode([("kinds", ",".join(self.kinds)), ("names", self.names)])
+
+        def render(self) -> Any:
+            from .diagrams import erd
+
+            switch = Row(
+                *[ButtonNode(render_text(f"rw.admin.{v}"), variant="primary" if self.view == v else "outline",
+                             size="sm", aria_pressed="true" if self.view == v else "false",
+                             on_click=lambda v=v: self.show(v))
+                  for v in ("erd", "uml")],
+                gap="xs",
+                role="group",
+                aria_label=render_text("rw.admin.diagrams"),
+            )  # fmt: skip
+            if self.view == "erd":
+                sources = [admin.db, *(m.model for m in admin.models.values())]  # the tables of every model shown
+                filters = [Checkbox(e.name, name=f"table-{e.name}", checked=e.name not in self.hidden,
+                                    on_change=lambda shown, t=e.name: self.toggle_table(t, shown))
+                           for e in erd(sources).entities]  # fmt: skip
+                label = render_text("rw.admin.erd")
+            else:
+                filters = [Checkbox(render_text(f"rw.admin.{k}"), name=f"kind-{k}", checked=k in self.kinds,
+                                    on_change=lambda shown, k=k: self.toggle_kind(k, shown))
+                           for k in ("pages", "components", "services")]  # fmt: skip
+                label = render_text("rw.admin.names")
+                filters.append(Input(label, value=self.names, placeholder="Poll*, Home", on_input=self.filter,
+                                     style=Style(max_width=320, width="100%")))  # fmt: skip
+                label = render_text("rw.admin.uml")
+            diagram = admin.diagram(self.view, hidden=self.hidden, kinds=self.kinds, names=self.names)
+            tools = Row(*filters, gap="lg", wrap=True, align="end")
+            base, query = f"{admin.path}/{_DIAGRAMS}/{self.view}", self.export_query()
+            exports = Row(
+                *[ButtonLink(render_text(f"rw.admin.export_{kind}"), href=f"{base}.{kind}?{query}",
+                             variant="outline", size="sm", download=f"{self.view}.{kind}")
+                  for kind in ("svg", "mmd")],
+                gap="sm",
+                wrap=True,
+            ) if diagram else None  # fmt: skip
+            title = render_text("rw.admin.diagrams")
+            actions = [exports, switch] if exports else [switch]
+            return admin.frame(title, tools, *_diagram_view(diagram, label), actions=actions, here=_DIAGRAMS)
+
+    AdminDiagrams.__qualname__ = "Admin.Diagrams"
+    return AdminDiagrams
+
+
+_EXPORTS = {"svg": "image/svg+xml", "mmd": "text/plain"}
+
+
+def _diagram_file(admin: Admin) -> Any:
+    """``GET /admin/diagrams/{erd|uml}.{svg|mmd}``: the Diagrams page's drawing as a file, for those the panel
+    lets in. The query holds the page's filters: ``hide`` (a table, repeated), or ``kinds`` and ``names``."""
+    from starlette.requests import Request
+    from starlette.responses import Response
+
+    from .access import refusal
+    from .diagrams import KINDS
+    from .endpoints import NO_STORE
+
+    async def diagram_file(name: str, request: Request) -> Response:
+        ctx = await admin.app.context_for(request)
+        if await refusal(ctx, admin.auth) is not None:  # as on every page of the panel
+            return Response(status_code=401 if ctx.user is None else 403, headers=NO_STORE)
+        view, _, kind = name.partition(".")
+        if kind not in _EXPORTS or view not in ("erd", "uml"):
+            return Response(status_code=404, headers=NO_STORE)
+        query = request.query_params
+        kinds = [k for k in query.get("kinds", ",".join(sorted(KINDS))).split(",") if k]
+        try:
+            diagram = admin.diagram(view, hidden=query.getlist("hide"), kinds=kinds, names=query.get("names", ""))
+        except ValueError:
+            return Response(status_code=400, headers=NO_STORE)
+        text = diagram.svg() if kind == "svg" else diagram.mermaid()
+        headers = {**NO_STORE, "Content-Disposition": f'attachment; filename="{view}.{kind}"'}
+        return Response(text, media_type=f"{_EXPORTS[kind]}; charset=utf-8", headers=headers)
+
+    # FastAPI reads the annotations, and these names are local here: give it the classes
+    diagram_file.__annotations__ = {"name": str, "request": Request, "return": Response}
+    return diagram_file
 
 
 def _search_box(spec: ModelAdmin, query: str, on_input: Any) -> list[Any]:
     """The list's search field, if the model has text columns to look in."""
     if not spec.search:
         return []
-    return [Input(render_text("rw.admin.search"), value=query, type="search", on_input=on_input)]
+    label = render_text("rw.admin.search")
+    return [
+        Input(label, value=query, type="search", placeholder=label, hide_label=True, on_input=on_input,
+              style=Style(max_width=320, width="100%"))
+    ]  # fmt: skip
 
 
 def _notices(saved: bool, failed: bool) -> list[Any]:
@@ -444,17 +654,18 @@ def _list_page(spec: ModelAdmin) -> type[Page]:
 
         def render(self) -> Any:
             view = grid_view(columns, page=self.page, page_size=admin.page_size, sort=self.sort or None)
+            delete = ButtonNode(
+                render_text("rw.admin.delete_selected"),
+                variant="danger",
+                size="sm",
+                on_click=[js.confirm(render_text("rw.admin.confirm_delete")), self.delete_selected],
+            )
             tools = Row(
-                ButtonLink(render_text("rw.admin.add"), href=f"{spec.url}/new"),
                 *_search_box(spec, self.query, self.search),
-                ButtonNode(
-                    render_text("rw.admin.delete_selected"),
-                    variant="danger",
-                    disabled=not self.selected,
-                    on_click=[js.confirm(render_text("rw.admin.confirm_delete")), self.delete_selected],
-                ),
+                *([delete] if self.selected else []),  # only once there is something to delete
+                justify="between",
+                align="center",
                 wrap=True,
-                align="end",
             )
             notice = [Text(render_text("rw.admin.deleted", count=self.deleted), role="status")] if self.deleted else []
             grid = DataGrid(
@@ -472,7 +683,9 @@ def _list_page(spec: ModelAdmin) -> type[Page]:
                 on_select=self.select,
                 empty=render_text("rw.admin.empty"),
             )
-            return admin.frame(spec.label, tools, *notice, grid)
+            add = ButtonLink(render_text("rw.admin.add"), href=f"{spec.url}/new")
+            count = Text(render_text("rw.admin.rows", count=self.total), muted=True)
+            return admin.frame(spec.label, tools, *notice, grid, actions=[add], subtitle=count, here=spec.slug)
 
     AdminList.__qualname__ = f"Admin.List[{spec.slug}]"
     return AdminList
@@ -504,7 +717,9 @@ def _new_page(spec: ModelAdmin) -> type[Page]:
             refused = [Text(render_text("rw.admin.not_saved"), role="alert")] if self.failed else []
             form = ModelForm(spec.create_form, on_submit=self.create, submit_label=render_text("rw.admin.save"))
             back = Link(render_text("rw.admin.back"), href=spec.url)
-            return admin.frame(render_text("rw.admin.new", name=spec.label), *refused, form, back)
+            return admin.frame(
+                render_text("rw.admin.new", name=spec.label), *refused, Card(form, style=_PANEL), back, here=spec.slug
+            )
 
     AdminNew.create.__annotations__["data"] = spec.create_form  # the submitted form, validated against the model
     AdminNew.__qualname__ = f"Admin.New[{spec.slug}]"
@@ -551,7 +766,12 @@ def _edit_page(spec: ModelAdmin) -> type[Page]:
             self.navigate(spec.url)
 
         def render(self) -> Any:
-            facts = [Text(Text(name, tag="strong"), " ", "" if v is None else str(v)) for name, v in self.shown.items()]
+            facts = Row(
+                *[Text(Text(name, tag="strong"), " ", "" if v is None else str(v), muted=True)
+                  for name, v in self.shown.items()],
+                gap="lg",
+                wrap=True,
+            )  # fmt: skip
             notes = _notices(self.saved, self.failed)
             form = ModelForm(
                 spec.edit_form, values=self.values, on_submit=self.save, submit_label=render_text("rw.admin.save")
@@ -559,10 +779,14 @@ def _edit_page(spec: ModelAdmin) -> type[Page]:
             delete = ButtonNode(
                 render_text("rw.admin.delete"),
                 variant="danger",
+                size="sm",
                 on_click=[js.confirm(render_text("rw.admin.confirm_delete")), self.remove],
             )
             back = Link(render_text("rw.admin.back"), href=spec.url)
-            return admin.frame(f"{spec.label} {self.pk}", *facts, *notes, form, Row(delete, back))
+            panel = Card(*notes, form, style=_PANEL)
+            footer = Row(back, delete, justify="between", align="center", style=_PANEL)
+            title = f"{spec.label} {self.pk}"
+            return admin.frame(title, panel, footer, subtitle=facts if self.shown else None, here=spec.slug)
 
     AdminEdit.save.__annotations__["data"] = spec.edit_form
     AdminEdit.__qualname__ = f"Admin.Edit[{spec.slug}]"

@@ -24,6 +24,8 @@ class ClientModule:
     mount_error: str | None = None  # why mount() cannot run in the browser, if it cannot
     children: tuple[type, ...] = ()  # client components this one creates in the browser (their scripts are needed)
     origins: tuple[str, ...] = ()  # other sites its code loads JavaScript modules from (for the page's CSP)
+    translates: bool = False  # calls self.t(): its page gives the browser the app's catalogs
+    english: tuple[str, ...] = ()  # the framework's message keys it names (rw.*): their English texts go along
 
     @property
     def path(self) -> str:

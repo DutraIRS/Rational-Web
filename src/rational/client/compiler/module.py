@@ -57,6 +57,8 @@ class ModuleCompiler:
             if isinstance(value, Ref)
         }
         self.origins: set[str] = set()  # other sites the compiled code loads JavaScript modules from
+        self.translates = False  # self.t() is called somewhere
+        self.english: set[str] = set()  # framework message keys named in self.t() calls
         self.computed_names: dict[str, str] = {}
         self.functions: dict[str, str] = {}  # js name -> source, in first-use order
         self.method_names: dict[str, str] = {}
@@ -184,4 +186,6 @@ class ModuleCompiler:
             mount_error,
             tuple(self.children),
             tuple(sorted(self.origins)),
+            self.translates,
+            tuple(sorted(self.english)),
         )

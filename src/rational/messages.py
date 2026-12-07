@@ -17,7 +17,7 @@ becomes the visitor's language where a response is built, with :meth:`~rational.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Self
 
 if TYPE_CHECKING:
@@ -144,6 +144,18 @@ MESSAGES: dict[str, str] = {
     "rw.admin.deleted": "Rows deleted: {count}",
     "rw.admin.back": "Back to the list",
     "rw.admin.empty": "No rows yet",
+    # The admin panel's Diagrams page (rational.diagrams)
+    "rw.admin.diagrams": "Diagrams",
+    "rw.admin.erd": "Database tables",
+    "rw.admin.uml": "Classes",
+    "rw.admin.pages": "Pages",
+    "rw.admin.components": "Components",
+    "rw.admin.services": "Services",
+    "rw.admin.names": "Only these names",
+    "rw.admin.mermaid": "Mermaid source",
+    "rw.admin.no_diagram": "Nothing to draw",
+    "rw.admin.export_svg": "Export SVG",
+    "rw.admin.export_mmd": "Export Mermaid",
     # The browser runtime (they travel in the page's manifest)
     "rw.browser.bad_response": "Unexpected response",
     "rw.browser.offline": "Could not reach the server",
@@ -273,3 +285,17 @@ def browser_strings(context: Context) -> dict[str, str]:
         if text is not None:
             found[key.removeprefix("rw.browser.")] = text
     return found
+
+
+def translation_bundle(app: Any, context: Context, modules: Iterable[Any]) -> dict[str, Any] | None:
+    """What ``self.t()`` needs in the browser on a page with these client component ``modules``: the app's
+    catalogs (``I18n.bundle``) and the English of the framework keys they name; ``None`` if none translates."""
+    modules = [m for m in modules if m.translates]
+    if not modules:
+        return None
+    bundle: dict[str, Any] = {"locale": "en", "default": "en", "all": False, "catalogs": {}}
+    if app is not None and app.i18n is not None:
+        bundle = app.i18n.bundle(context.locale)
+    english = sorted({key for module in modules for key in module.english})
+    bundle["english"] = {key: MESSAGES[key] for key in english}
+    return bundle

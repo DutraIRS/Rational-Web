@@ -44,6 +44,13 @@ The flags
 ``--export DIR``            Do not serve. Write the app's static pages to ``DIR`` instead (see below).
 ``--relative``              With ``--export``: link assets relative to each page.
 ``--no-404``                With ``--export``: write no ``404.html``.
+``--diagrams DIR``          Do not serve. Write the app's ERD and UML diagrams to ``DIR``, as Mermaid and SVG
+                            (see :doc:`batteries/diagrams`).
+``--diagram-kinds KINDS``   With ``--diagrams``: what the UML shows, comma-separated, among ``pages``,
+                            ``components`` and ``services``. Default: all three.
+``--diagram-only PATTERN``  With ``--diagrams``: draw only the tables and classes whose name matches, such as
+                            ``Poll*``. Repeat for more patterns.
+``--diagram-skip PATTERN``  With ``--diagrams``: leave out the tables and classes whose name matches.
 ``-h``, ``--help``          Print the flags and stop.
 ==========================  ============================================================================
 

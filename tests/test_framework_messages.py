@@ -614,7 +614,8 @@ def test_the_docs_list_every_message():
 
 
 def python_strings(path: Path) -> list[tuple[int, str]]:
-    """The string constants of a module, without docstrings or the names ``__all__`` exports (code, not text)."""
+    """The string constants of a module, without docstrings, the names ``__all__`` exports or the keys of
+    subscripts (``drag["item"]``): code, not text."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
     docstrings = {
         id(node.body[0].value)
@@ -635,7 +636,8 @@ def python_strings(path: Path) -> list[tuple[int, str]]:
         and node.value is not None
         for element in ast.walk(node.value)
     }
-    skipped = docstrings | exported
+    keys = {id(node.slice) for node in ast.walk(tree) if isinstance(node, ast.Subscript)}
+    skipped = docstrings | exported | keys
     return [
         (node.lineno, node.value)
         for node in ast.walk(tree)

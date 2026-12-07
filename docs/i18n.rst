@@ -115,6 +115,37 @@ in ``rational/_plural_rules.py`` and ``scripts/cldr/LICENSE-UNICODE.txt``).
 ``scripts/generate_plural_rules.py`` regenerates the module from ``scripts/cldr/plurals.json`` and
 ``scripts/cldr/ordinals.json``.
 
+.. _client-translations:
+
+Client components
+-----------------
+
+``self.t()`` works in a :doc:`client component <client-components>` too, and translates in the browser as it
+renders, with the same catalogs, fallbacks, plural forms and ordinals:
+
+.. code-block:: python
+
+    class Tasks(ClientComponent):
+        tasks = State(factory=list)
+
+        def render(self):
+            left = len([t for t in self.tasks if not t["done"]])
+            return Text(self.t("left", count=left))   # "1 task left", "2 tasks left"
+
+The server's first paint is translated as usual. For the browser, a page with a client component that calls
+``self.t()`` carries the catalogs it needs in its manifest: by default the visitor's language, its base language
+and the default (``pt-BR``, ``pt``, ``en``), so a page costs the words of one language. ``I18n(...,
+browser="all")`` sends every catalog instead; the browser then picks the language itself, as the server would
+(the ``rw_lang`` cookie, then the browser's languages, then the default). That is what a
+:ref:`static export <static-export>` needs to speak more than its default language: no server negotiates there,
+and ``js.set_locale("pt")`` sets the cookie the browser reads after the reload. Only client components follow;
+what the server rendered stays in the language it was exported in.
+
+In the browser, the plural and ordinal categories come from the browser's ``Intl.PluralRules`` (CLDR data, as
+on the server), and ``{n:number}`` and ``{n:percent}`` from ``Intl.NumberFormat``. A JavaScript number does not
+remember its decimals, so ``1.0`` counts as ``1`` there, and the date formats (``{d:long}``...) are the
+server's alone: JSON has no dates.
+
 Rational's own messages
 -----------------------
 
@@ -136,7 +167,8 @@ its key in your catalog:
 
 A key your catalog does not define keeps its English text, so a catalog may translate as little as it
 likes, and the app's default catalog is the fallback for a language that lacks a key, as for your own
-messages. An app without ``I18n`` behaves as it always did. A misspelled key is not an error: it is
+messages. ``self.t("rw.sortable.move_up", item="Ada")`` gives that English too, with or without
+``I18n``. An app without ``I18n`` behaves as it always did. A misspelled key is not an error: it is
 simply never found, so check the table below. Rational ships English only. A message that has a
 ``{count}`` parameter also takes plural forms (``key.one``, ``key.other``).
 
@@ -350,6 +382,28 @@ These are the keys. A ``{name}`` in the text is a parameter your translation may
      - Back to the list
    * - ``rw.admin.empty``
      - No rows yet
+   * - ``rw.admin.diagrams``
+     - Diagrams
+   * - ``rw.admin.erd``
+     - Database tables
+   * - ``rw.admin.uml``
+     - Classes
+   * - ``rw.admin.pages``
+     - Pages
+   * - ``rw.admin.components``
+     - Components
+   * - ``rw.admin.services``
+     - Services
+   * - ``rw.admin.names``
+     - Only these names
+   * - ``rw.admin.mermaid``
+     - Mermaid source
+   * - ``rw.admin.no_diagram``
+     - Nothing to draw
+   * - ``rw.admin.export_svg``
+     - Export SVG
+   * - ``rw.admin.export_mmd``
+     - Export Mermaid
    * - ``rw.browser.bad_response``
      - Unexpected response
    * - ``rw.browser.offline``

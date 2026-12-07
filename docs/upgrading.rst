@@ -20,6 +20,16 @@ How to upgrade
 The versions below are in the order you meet them. If you skip a release, do the steps of every release you
 skipped.
 
+Version 0.6.2a1
+---------------
+
+From 0.6.1a1. The admin panel has a new look; nothing to change in your code. A test that looks for
+"Delete the selected rows" on a list page must select a row first: the button shows only then.
+
+The panel also has a new Diagrams page at ``/admin/diagrams`` (see :doc:`batteries/diagrams`). If you
+register a model whose table is named ``diagrams``, ``register`` now raises ``ValueError``: pass
+``Admin(..., diagrams=False)`` to keep that model's pages.
+
 Version 0.6.1a1
 ---------------
 

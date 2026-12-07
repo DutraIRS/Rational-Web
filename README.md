@@ -287,6 +287,18 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [x] Docs: one learning path, every `App` argument and CLI flag, an upgrading page, how-to guides, a
       troubleshooting page and a "How it works" page
 
+**0.6.1 and 0.6.2: the admin panel, polished, and more for client components**
+- [x] Every model in the admin panel saves (handlers made by one factory validate their own payload)
+- [x] Admin pages keep off the window's edges
+- [x] An admin panel redesign: a top bar with the current model, cards per model, a tidier list,
+      new and edit pages
+- [x] ERD of the SQLAlchemy models, exported as Mermaid and SVG (`--diagrams`)
+- [x] UML of pages, components and services, filtered to what you choose
+- [x] A "Diagrams" page in the admin panel, with the same filters and Export SVG / Mermaid buttons
+- [x] `self.t()` in client components, translated in the browser; `I18n(browser="all")` sends every language
+- [x] `SortableList` inside client components, reordered in the browser
+- [x] Pages whose buttons only run in the browser (`js.*`) keep no view on the server and export
+
 **0.7: platforms and real services** (these need a paid developer account or a cloud account)
 - [ ] Mobile shells for iOS and Android (Apple's developer account costs $99 a year, Google Play $25 once)
 - [ ] Sign in with Apple tested against Apple

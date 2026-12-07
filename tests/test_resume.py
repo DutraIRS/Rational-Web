@@ -476,7 +476,8 @@ def test_state_marked_snapshot_false_is_never_stored():
     view.click("Fill")
     assert "Ada/4111111111111111/1" in view.text
     stored = b"".join(value for _, value in driver._items.values())
-    assert b"Ada" in stored and b"4111" not in stored and b"attempts" not in stored
+    # The whole number: four digits alone turn up in the random session id now and then.
+    assert b"Ada" in stored and b"4111111111111111" not in stored and b"attempts" not in stored
 
     app.pages.pop(view.manifest["page"])  # another worker takes over: what was left out starts again
     view.click("Fill")

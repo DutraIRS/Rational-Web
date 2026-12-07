@@ -4,6 +4,47 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/) (pre-1.0: minor versions may break the API).
 
+## [0.6.2a1] - 2026-12-07
+
+### Added
+- Diagrams drawn from the code (`rational.diagrams`): an ERD of the database tables, with their keys and the
+  foreign keys between them, and a UML class diagram of the pages (with their routes), the components they use
+  and the services (with their endpoints), with props, state and methods. Each comes as Mermaid text or as an
+  SVG drawn in pure Python (no Graphviz, Node or network), light or dark with the viewer's system.
+- `python app.py --diagrams DIR` writes `erd.mmd`, `erd.svg`, `uml.mmd` and `uml.svg`; `--diagram-kinds`,
+  `--diagram-only` and `--diagram-skip` choose what to draw.
+- The admin panel has a Diagrams page (`/admin/diagrams`) that shows either diagram in the page's theme, with
+  a checkbox per table, per kind of class and a field for name patterns, and Export SVG and Export Mermaid
+  buttons that download what it shows. `Admin(..., diagrams=False)` leaves it out.
+- `self.t()` in client components. It translates in the browser as on the server: the same catalogs,
+  fallbacks, plural forms (by the browser's `Intl.PluralRules`), ordinals and `{n:number}` / `{n:percent}`.
+  A page with such a component carries the catalogs of the visitor's language in its manifest;
+  `I18n(..., browser="all")` sends every catalog, and the browser then picks the language as the server would
+  (the `rw_lang` cookie, then its own languages), so a static export's client components speak them all.
+- `SortableList` in client components: written in a client component's `render()`, it runs in the browser,
+  where the mouse, the keyboard and the Move buttons reorder the rows with no request.
+
+### Fixed
+- In a client component, an event lambda that captures a value with a default (`lambda i=i: self.pick(i)`)
+  keeps it, as on the server: only a parameter without a default receives the event's value. In the browser
+  the event's value (or `null` for a click) replaced the captured one, and a default naming the parameter's
+  own name (`i=i`) failed when used. Defaults are now evaluated once, where the lambda is made, as in Python,
+  also for a lambda made in a `for` statement, whose variables belong to the whole method.
+- A page whose only handlers are browser operations (`js.set_locale(...)`, `js.toggle_theme()`, ...) or menus
+  keeps no view on the server and starts no session, and `--export` writes it. Such a page was treated as one
+  with server events: the export skipped it, and every visit kept a view in memory that nothing would use.
+- A test of what page snapshots leave out no longer fails when the random session id happens to contain
+  "4111".
+
+### Changed
+- `self.t()` and `ctx.t()` give a framework key that no catalog has (`rw.sortable.move_up`) its English text,
+  as the framework's own components show it, instead of the key; an app key no catalog has is still the key.
+- The admin panel has a new look. A bar at the top holds the panel's name and a tab per model, the current
+  one highlighted (and marked `aria-current="page"`). The index shows a card per model with its row count and
+  an "Add a row" button. A list page has its heading, row count and "Add a row" button on one line, the search
+  field above the table, and "Delete the selected rows" only once rows are selected. Forms sit in a card of a
+  readable width, with "Back to the list" and "Delete" below them, apart.
+
 ## [0.6.1a1] - 2026-12-07
 
 ### Fixed

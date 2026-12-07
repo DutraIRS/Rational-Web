@@ -189,6 +189,9 @@ Security, cookies and sockets
 .. automodule:: rational.admin
    :members: Admin, ModelAdmin
 
+.. automodule:: rational.diagrams
+   :members: erd, uml, write_diagrams, Diagram, Entity, Relation, KINDS
+
 Jobs and email
 --------------
 

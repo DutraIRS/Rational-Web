@@ -102,7 +102,48 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
         help="export: link assets relative to each page, so the site also works from disk",
     )
     parser.add_argument("--no-404", action="store_true", help="export: write no 404.html")
+    parser.add_argument(
+        "--diagrams",
+        metavar="DIR",
+        default=None,
+        help="write the app's ERD and UML diagrams to DIR (erd/uml .mmd and .svg) instead of serving",
+    )
+    parser.add_argument(
+        "--diagram-kinds",
+        metavar="KINDS",
+        default="pages,components,services",
+        help="diagrams: what the UML shows, comma-separated (default: pages,components,services)",
+    )
+    parser.add_argument(
+        "--diagram-only",
+        metavar="PATTERN",
+        action="append",
+        default=None,
+        help="diagrams: draw only tables and classes whose name matches (Poll*); repeat for more",
+    )
+    parser.add_argument(
+        "--diagram-skip",
+        metavar="PATTERN",
+        action="append",
+        default=None,
+        help="diagrams: leave out tables and classes whose name matches; repeat for more",
+    )
     return parser
+
+
+def diagrams(app: App, args: argparse.Namespace) -> int:
+    """Write the app's diagrams as ``--diagrams`` asked, and print the files. Returns the exit code."""
+    from .diagrams import write_diagrams
+
+    kinds = [k.strip() for k in args.diagram_kinds.split(",") if k.strip()]
+    try:
+        written = write_diagrams(app, args.diagrams, kinds=kinds, include=args.diagram_only, exclude=args.diagram_skip)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    for path in written:
+        print(f"  wrote  {path}")
+    return 0 if written else 1
 
 
 def export(app: App, directory: str, root_path: str = "", *, relative: bool = False, not_found: bool = True) -> int:
@@ -137,6 +178,8 @@ def serve(app: App, argv: Sequence[str] | None = None, *, target: Target | None 
     args = build_parser().parse_args(sys.argv[1:] if argv is None else list(argv))
     for name in vars(args).keys() & overrides.keys():
         setattr(args, name, overrides.pop(name))
+    if args.diagrams:
+        raise SystemExit(diagrams(app, args))
     if args.export:
         raise SystemExit(export(app, args.export, args.root_path, relative=args.relative, not_found=not args.no_404))
     mode = resolve_mode(args.mode)

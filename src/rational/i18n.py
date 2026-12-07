@@ -20,7 +20,7 @@ import json
 from collections.abc import Mapping
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from .formatting import localized
 from .plurals import operands, ordinal_category, plural_category
@@ -63,20 +63,48 @@ class _Missing(dict[str, Any]):
 class I18n:
     """Message catalogs keyed by language tag (``"en"``, ``"pt-BR"``)."""
 
-    def __init__(self, catalogs: Mapping[str, Mapping[str, str]], default: str | None = None) -> None:
+    def __init__(
+        self,
+        catalogs: Mapping[str, Mapping[str, str]],
+        default: str | None = None,
+        *,
+        browser: Literal["visitor", "all"] = "visitor",
+    ) -> None:
+        """``browser``: the catalogs a page gives the browser when a client component on it translates.
+        ``"visitor"`` sends the visitor's language (with its fallbacks); ``"all"`` sends every catalog, and the
+        browser then picks the language itself, as the server would, so a static export speaks them all."""
         if not catalogs:
             raise ValueError("I18n needs at least one catalog")
+        if browser not in ("visitor", "all"):
+            raise ValueError(f"browser must be 'visitor' or 'all', not {browser!r}")
         self.catalogs = {tag.lower(): dict(messages) for tag, messages in catalogs.items()}
         self.default = (default or next(iter(catalogs))).lower()
+        self.browser = browser
         if self.default not in self.catalogs:
             raise ValueError(f"default locale {self.default!r} has no catalog")
 
     @classmethod
-    def from_directory(cls, path: str | Path, default: str | None = None) -> I18n:
+    def from_directory(
+        cls, path: str | Path, default: str | None = None, *, browser: Literal["visitor", "all"] = "visitor"
+    ) -> I18n:
         """Load ``<dir>/<tag>.json`` files (flat ``{"key": "message"}`` objects)."""
         files = sorted(p for p in Path(path).iterdir() if p.suffix.lower() == ".json")  # PT.JSON too, on any OS
         catalogs = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in files}
-        return cls(catalogs, default)
+        return cls(catalogs, default, browser=browser)
+
+    def chain(self, locale: str) -> list[str]:
+        """The catalogs a lookup in ``locale`` tries, in order: its own, its language's, the default's."""
+        return [tag for tag in dict.fromkeys((locale, locale.split("-")[0], self.default)) if tag in self.catalogs]
+
+    def bundle(self, locale: str) -> dict[str, Any]:
+        """What the browser needs to translate in ``locale`` as :meth:`translate` does (see ``browser``)."""
+        tags = list(self.catalogs) if self.browser == "all" else self.chain(locale)
+        return {
+            "locale": locale,
+            "default": self.default,
+            "all": self.browser == "all",
+            "catalogs": {tag: self.catalogs[tag] for tag in tags},
+        }
 
     @property
     def locales(self) -> list[str]:
@@ -127,11 +155,8 @@ class I18n:
 
         The framework's own messages use it: a key the app did not translate keeps its English text.
         """
-        for tag in dict.fromkeys((locale, locale.split("-")[0], self.default)):
-            catalog = self.catalogs.get(tag)
-            if catalog is None:
-                continue
-            template = _template(catalog, tag, key, params)
+        for tag in self.chain(locale):
+            template = _template(self.catalogs[tag], tag, key, params)
             if template is not None:
                 try:
                     return template.format_map(_Missing({k: localized(v, locale) for k, v in params.items()}))

@@ -310,10 +310,8 @@ def test_every_page_keeps_its_content_off_the_window_edges(tmp_path):
     browser = client(app)
     for path in ("/admin", "/admin/notes", "/admin/notes/new", "/admin/notes/1"):
         page = browser.open(path)
-        (nav,) = page.dom.find_all("nav", **{"aria-label": "Admin"})
-        box = nav.parent
-        while box.parent is not None and box.parent.tag != "body":
-            box = box.parent
+        (main,) = page.dom.find_all("main")
+        box = main.parent  # the box that centres the page's content
         css = "".join(style.text for style in page.dom.find_all("style"))
         rule = css.split(f".{box.get('class')}{{", 1)[1].split("}", 1)[0]
         rule = rule.replace(" ", "")
@@ -333,3 +331,19 @@ def test_each_model_validates_its_own_form(tmp_path):
     browser.open("/admin/notes/1").submit({"title": "renamed", "stars": "2", "mood": "busy"})
     browser.open("/admin/blog-tags/python").submit({"note_id": "1"})
     assert [row.title for row in rows(db)] == ["renamed", "second"]
+
+
+def test_the_bar_marks_the_current_model_and_delete_waits_for_a_selection(tmp_path):
+    app, db, _ = make(tmp_path)
+    seed(db, 2)
+    browser = client(app)
+    index = browser.open("/admin")
+    assert {"/admin/notes/new", "/admin/blog-tags/new"} <= {a.get("href") for a in index.dom.find_all("a")}
+    assert not index.dom.find_all("a", **{"aria-current": "page"})  # no model is the current one
+    listing = browser.open("/admin/notes")
+    (here,) = listing.dom.find_all("a", **{"aria-current": "page"})
+    assert here.get("href") == "/admin/notes"
+    assert "Delete the selected rows" not in listing.text  # nothing selected yet
+    (box,) = listing.dom.find_all("input", **{"aria-label": "Select 1"})
+    listing.fire(box.attrs["data-rw-on-change"], {"value": True})
+    assert "Delete the selected rows" in listing.text

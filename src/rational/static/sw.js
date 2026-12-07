@@ -3,7 +3,7 @@
 // The server puts `self.RW_PWA = {cache, offline, precache, icon}` before this file. The URLs are relative to
 // this file, so the app works under any root path.
 //
-// It caches only what it is told to: the offline page, its stylesheet and the app's `precache` files. Pages,
+// It caches only what it is told to: the offline page, its stylesheet and the app's `precache` files. Page loads,
 // events, streams and API calls always go to the network, so nothing personal is ever kept on the device.
 "use strict";
 

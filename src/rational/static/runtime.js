@@ -1286,6 +1286,7 @@
     _go: (url) => { if (isSameOrigin(url)) go(url.startsWith("/") ? (M.base || "") + url : url); },
     get _debug() { return Boolean(M.debug); },
     get _page() { return M.page; },
+    get _i18n() { return M.i18n || null; },  // the catalogs for self.t() in client components
     _trace: null,
     get _base() { return M.base || ""; },
     /** Call a @remote method: rational.call("todo", "add", {title: "x"}) -> POST /api/todo/add.

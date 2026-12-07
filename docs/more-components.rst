@@ -110,3 +110,19 @@ otherwise with the row's position ("Move item 2 up"). The same name is what a sc
 row is dragged. The key the browser says was dropped is checked against the list's keys, so a forged drop,
 or a card from another list on the page, changes nothing. Two items with the same key are refused with a
 ``ValueError``.
+
+In a :doc:`client component <client-components>`, the same ``SortableList(...)`` runs in the browser: a move
+calls ``on_reorder`` there, with no request. Pass functions it can call in the browser, lambdas or the
+component's methods, rather than ``str`` or ``Text``::
+
+   class Tasks(ClientComponent):
+       tasks = State(factory=list)  # {"id": ..., "text": ...}
+
+       def reordered(self, keys: list):
+           by_id = {task["id"]: task for task in self.tasks}
+           self.tasks = [by_id[key] for key in keys]
+
+       def render(self):
+           return SortableList(items=self.tasks, item_key=lambda task: task["id"],
+                               render_item=lambda task: Text(task["text"]),
+                               on_reorder=self.reordered, label="Tasks")

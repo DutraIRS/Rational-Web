@@ -125,10 +125,10 @@ def test_selected_rows_are_deleted_after_confirming(site):
     expect = playwright.expect
     page.goto(f"{url}/admin/books")
     delete = page.get_by_role("button", name="Delete the selected rows")
-    expect(delete).to_be_disabled()
+    expect(delete).to_have_count(0)  # nothing selected, nothing to delete
     page.get_by_role("checkbox", name="Select 1").check()
     page.get_by_role("checkbox", name="Select 2").check()
-    expect(delete).to_be_enabled()
+    expect(delete).to_be_visible()
     page.once("dialog", lambda dialog: dialog.accept())
     delete.click()
     expect(page.get_by_role("status")).to_have_text("Rows deleted: 2")

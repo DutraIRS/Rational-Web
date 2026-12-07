@@ -17,6 +17,7 @@ Rational itself, except encryption and passkeys (``pip install "rational[crypto]
    batteries/secrets-and-cookies
    batteries/data
    batteries/admin
+   batteries/diagrams
    batteries/sockets
    batteries/bots
    batteries/seo
