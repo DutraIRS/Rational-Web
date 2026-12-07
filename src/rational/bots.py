@@ -114,6 +114,11 @@ class Limiter:
 
         self.driver: KeyValueStore = MemorySessionDriver() if driver is None else driver
 
+    @staticmethod
+    def now() -> float:
+        """The clock the windows are counted on: Unix time. Tests hold it still."""
+        return time.time()
+
     async def check(self, target: Any, context: Context) -> None:
         """Count one call to ``target`` if it has a ``@limit``; raise ``TooManyRequests`` past it."""
         spec: Limit | None = getattr(target, markers.LIMIT, None)
@@ -123,7 +128,7 @@ class Limiter:
     async def hit(self, name: str, spec: Limit, context: Context, cost: int = 1) -> None:
         """Count a call of ``name`` by this client, worth ``cost`` (one call, or a number of bytes);
         raise ``TooManyRequests`` past ``spec``."""
-        now = time.time()
+        now = self.now()
         slot = int(now // spec.window)
         # Hashed: of a size any driver can store, and session ids stay out of the store's keys.
         who = hashlib.sha256(f"{name}:{_client(context, spec.per)}".encode()).hexdigest()

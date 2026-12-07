@@ -1,13 +1,10 @@
 """Keeping bots out: rate limits, form checks and CAPTCHAs."""
 
-import types
-
 import fakeredis
 import pytest
 from pydantic import BaseModel
 
 from rational import App, Button, Component, FieldError, Form, Input, Page, State, Text, _http
-from rational import bots as bots_module
 from rational.backend import Service, remote
 from rational.bots import (
     HONEYPOT,
@@ -146,7 +143,7 @@ def test_limits_on_pages_handlers_and_remote_methods():
 async def test_limits_count_per_client_and_window_in_any_driver(monkeypatch):
     # A fixed clock, 3 s into a window: on the real one, a window could end between two calls and start the
     # count again, and the third call would get through.
-    monkeypatch.setattr(bots_module, "time", types.SimpleNamespace(time=lambda: 1_000_003.0))
+    monkeypatch.setattr(Limiter, "now", staticmethod(lambda: 1_000_003.0))
 
     @limit("2/10 seconds")
     def handler(): ...

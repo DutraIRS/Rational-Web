@@ -137,7 +137,9 @@ async def test_schedules_run_once_per_interval_across_workers():
     started = time.time()
     for jobs in workers:
         await jobs.start()
-    await asyncio.sleep(0.5)
+    deadline = time.monotonic() + 5  # a slow machine may take a while to run the first ones
+    while len(runs) < 3 and time.monotonic() < deadline:
+        await asyncio.sleep(0.05)
     for jobs in workers:
         await jobs.stop()
     slots = int(time.time() // 0.2) - int(started // 0.2)  # intervals that began during the test
