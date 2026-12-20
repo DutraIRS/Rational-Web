@@ -4,6 +4,34 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/) (pre-1.0: minor versions may break the API).
 
+## [Unreleased]
+
+### Fixed
+- An `async def` given as the `paths=` of a parameter route works now: the sitemap and the static export
+  await it before listing the page's URLs. It used to fail with `TypeError: 'coroutine' object is not
+  iterable`, which kept database-backed pages — the ones a site most wants listed — out of the sitemap
+  and made apps keep a synchronous cache of slugs for a background task to refresh. (#20)
+- `rational db revision --autogenerate` no longer writes a migration that drops the `rational_sessions`
+  table `SQLSessionDriver` creates in the app's own database. The generated `env.py` leaves tables named
+  `rational_*` that are not in the app's metadata out of the comparison, so an `alembic check` step in CI
+  passes too. Running such a migration would have signed everyone out. (#25)
+
+### Added
+- `Paged` is exported from `rational.backend`, next to `Database`, `Model`, `Repository`, `Service` and
+  `remote`, so a service method that returns a page annotates it without importing from the module. (#23)
+- `TestClient(app, raise_server_exceptions=False)` answers a failing page with its 500 response instead of
+  raising, so a test can check what a visitor gets: the status, the headers, the text — after the
+  `app.on_error` hooks ran. (#24)
+- `Input`, `Select`, `Checkbox`, `Textarea` and `FileInput` take an `id=` that replaces the id derived
+  from the field's name; the `-help` and `-error` ids follow it. Two forms sharing a field name (a search
+  box in the header and one in the filters, a sign-in form in a dialog and on the page) used to produce
+  duplicate ids, which are invalid HTML: clicking the second label focused the first input, and assistive
+  technology read the wrong form's help and error text. (#17)
+- `Style` has `vertical_align`, `border_collapse`, `overflow_wrap`, `word_break`, `filter`, and a
+  `line_clamp=n` shorthand that writes the `-webkit-box` declarations (an explicit `display`/`overflow`
+  on the same style wins). Those needed `raw=` before, which skips the property checks and resolves no
+  theme tokens. (#15)
+
 ## [0.6.2a1] - 2026-12-07
 
 ### Added
