@@ -92,6 +92,10 @@ class Style:
     text_transform: str | None = None
     text_decoration: str | None = None
     white_space: str | None = None
+    vertical_align: str | None = None
+    overflow_wrap: str | None = None
+    word_break: str | None = None
+    line_clamp: int | None = None
     color: Color | None = None
     # surface
     background: Color | None = None
@@ -104,6 +108,7 @@ class Style:
     border_width: Length | None = None
     border_style: str | None = None
     border_radius: Length | None = None
+    border_collapse: bool | str | None = None
     outline: str | None = None
     shadow: str | None = None
     opacity: float | None = None
@@ -111,6 +116,7 @@ class Style:
     cursor: str | None = None
     transition: bool | str | None = None
     transform: str | None = None
+    filter: str | None = None
     pointer_events: str | None = None
     user_select: str | None = None
     list_style: str | None = None
@@ -140,6 +146,8 @@ class Style:
         for name, value in self.__dict__.items():
             if value is None:
                 continue
+            if name == "line_clamp" and (isinstance(value, bool) or not isinstance(value, int)):
+                raise StyleError(f"line_clamp must be a number of lines, not {value!r}")
             if isinstance(value, str) and UNSAFE_VALUE.search(value):
                 raise StyleError(f"unsafe characters in {name}={value!r}")
             if name in MAPPING_FIELDS:

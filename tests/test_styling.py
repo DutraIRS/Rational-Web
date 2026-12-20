@@ -104,6 +104,47 @@ def test_explicit_display_wins_over_layout(compiler):
     assert css.count("display:") == 1 and "display:inline-flex" in css
 
 
+def test_line_clamp_writes_the_webkit_box(compiler):
+    css = compiler.compile(Style(line_clamp=2)).rules[0]
+    assert "display:-webkit-box" in css
+    assert "-webkit-line-clamp:2" in css
+    assert "-webkit-box-orient:vertical" in css
+    assert "overflow:hidden" in css
+
+
+def test_line_clamp_leaves_an_explicit_display_and_overflow_alone(compiler):
+    css = compiler.compile(Style(line_clamp=3, display="block", overflow="auto")).rules[0]
+    assert "display:block" in css and "overflow:auto" in css
+    assert "display:-webkit-box" not in css and "overflow:hidden" not in css
+    assert "-webkit-line-clamp:3" in css and "-webkit-box-orient:vertical" in css
+
+
+def test_line_clamp_needs_a_number_of_lines():
+    with pytest.raises(StyleError, match="number of lines"):
+        Style(line_clamp="2")
+
+
+def test_table_text_and_filter_properties(compiler):
+    css = compiler.compile(
+        Style(
+            border_collapse=True,
+            vertical_align="top",
+            overflow_wrap="anywhere",
+            word_break="break-word",
+            filter="drop-shadow(0 1px 2px black)",
+        )
+    ).rules[0]
+    for expected in (
+        "border-collapse:collapse",
+        "vertical-align:top",
+        "overflow-wrap:anywhere",
+        "word-break:break-word",
+        "filter:drop-shadow(0 1px 2px black)",
+    ):
+        assert expected in css
+    assert "border-collapse:separate" in compiler.compile(Style(border_collapse=False)).rules[0]
+
+
 def test_identical_styles_share_one_class(compiler):
     a = compiler.compile(Style(padding=1) | Style(color="red"))
     b = compiler.compile(Style(color="red", padding=1))
