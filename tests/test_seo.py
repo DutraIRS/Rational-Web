@@ -97,6 +97,38 @@ def test_sitemap_and_robots_list_public_pages():
     assert robots == "User-agent: *\nDisallow: /admin\nAllow: /\nSitemap: https://me.github.io/shop/sitemap.xml\n"
 
 
+def async_site():
+    app = App(title="Shop")
+    Seo(app, site_url="https://me.github.io/shop/")
+
+    async def item_paths():  # the slugs a database query would bring back
+        return [{"slug": "mug"}, {"slug": "plate"}]
+
+    @app.page("/items/{slug}", paths=item_paths)
+    class Item(Page):
+        slug: str
+
+        def render(self):
+            return Text(self.slug)
+
+    return app
+
+
+def test_an_async_paths_lists_the_pages_in_the_sitemap():
+    client = TestClient(async_site())
+    locs = re.findall(r"<loc>(.*?)</loc>", client.http.get("/sitemap.xml").text)
+    assert locs == [
+        "https://me.github.io/shop/items/mug",
+        "https://me.github.io/shop/items/plate",
+    ]
+
+
+def test_a_static_export_writes_the_pages_an_async_paths_lists(tmp_path):
+    report = asyncio.run(export_site(async_site(), tmp_path))
+    assert {"/items/mug", "/items/plate"} <= set(report.pages)
+    assert "mug" in (tmp_path / "sitemap.xml").read_text("utf-8")
+
+
 def test_a_static_export_writes_the_sitemap_and_robots(tmp_path):
     report = asyncio.run(export_site(site(), tmp_path))
     assert {"/sitemap.xml", "/robots.txt"} <= set(report.assets)

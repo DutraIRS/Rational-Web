@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
 import re
 import secrets
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote, urlencode
@@ -17,6 +18,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from . import access, dev
 from .component import Page
+from .concurrency import maybe_await
 from .context import Context
 from .devstate import carry_over
 from .document import render_document
@@ -63,7 +65,7 @@ class PageRoute:
     page: type[Page]
     title: str | None = None
     auth: Auth | None = None
-    paths: PathValues | Callable[[], PathValues] | None = None  # parameter values to export
+    paths: PathValues | Callable[[], PathValues | Awaitable[PathValues]] | None = None  # parameter values to export
     adapters: dict[str, TypeAdapter[Any]] = field(init=False)
 
     def __post_init__(self) -> None:
@@ -78,7 +80,7 @@ class PageRoute:
         self.adapters = {p: TypeAdapter(annotation) for p, annotation in _path_types(self.page, params).items()}
         self.auth = self.page.auth if self.auth is None else self.auth
         access.needs(self.auth)  # a mistake such as auth="admin" fails when the page is declared
-        if self.paths is not None and not callable(self.paths):
+        if self.paths is not None and not callable(self.paths) and not inspect.isawaitable(self.paths):
             self.paths = list(self.paths)  # a generator could be read only once
 
     def url(self, **params: Any) -> str:
@@ -89,13 +91,13 @@ class PageRoute:
 
         return PATH_PARAM.sub(value, self.path)
 
-    def urls(self) -> list[str]:
-        """Every URL to export: the path itself, or one per entry of ``paths``."""
+    async def urls(self) -> list[str]:
+        """Every URL to export: the path itself, or one per entry of ``paths`` (an async ``paths`` is awaited)."""
         if not self.adapters:
             return [self.path]
         values = self.paths() if callable(self.paths) else self.paths or ()
         urls = []
-        for params in values:
+        for params in await maybe_await(values):
             if set(params) != set(self.adapters):
                 raise ValueError(
                     f"{self.path}: paths entries need exactly {sorted(self.adapters)}, got {sorted(params)}"

@@ -281,7 +281,7 @@ def test_url_for_encodes_what_it_puts_in_the_path():
     assert "name=é x" in TestClient(app).open(app.url_for(User, name="é x")).text
 
 
-def test_paths_from_a_generator_can_be_read_again():
+async def test_paths_from_a_generator_can_be_read_again():
     app = App()
 
     @app.page("/p/{slug}", paths=({"slug": s} for s in ("a", "b")))
@@ -292,7 +292,7 @@ def test_paths_from_a_generator_can_be_read_again():
             return Text(self.slug)
 
     route = app.routes["/p/{slug}"]
-    assert route.urls() == ["/p/a", "/p/b"] == route.urls()
+    assert await route.urls() == ["/p/a", "/p/b"] == await route.urls()
 
 
 def test_a_path_parameter_cannot_use_a_name_that_means_something_else_on_a_page():

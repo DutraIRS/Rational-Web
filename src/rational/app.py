@@ -9,7 +9,7 @@ import logging
 import os
 import secrets
 import traceback
-from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from importlib import resources
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
@@ -270,12 +270,13 @@ class App:
         *,
         title: str | None = None,
         auth: Auth | None = None,
-        paths: PathValues | Callable[[], PathValues] | None = None,
+        paths: PathValues | Callable[[], PathValues | Awaitable[PathValues]] | None = None,
     ) -> Callable[[P], P]:
         """Register a ``Page`` subclass at ``path``. ``{name}`` segments become typed props.
 
         ``paths`` lists the parameter values a static export writes, one page each, such as
-        ``[{"slug": "faq"}, {"slug": "install"}]``; or a function returning them.
+        ``[{"slug": "faq"}, {"slug": "install"}]``; or a function returning them — an ``async
+        def`` works too, so the slugs can come from a database query.
         """
         if self.api_only:
             raise TypeError("this App is api_only=True and serves no pages; remove api_only or use @app.service")
