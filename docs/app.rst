@@ -106,7 +106,7 @@ Styling
 -------
 
 ``theme`` (default ``"modern"``)
-   A preset (``"modern"``, ``"minimal"``, ``"soft"``, ``"professional"``) or a ``Theme``. ``None`` leaves out the
+   A preset (``"modern"``, ``"minimal"``, ``"soft"``, ``"professional"``, ``"retro"``) or a ``Theme``. ``None`` leaves out the
    theme and reset stylesheet, for a site with its own CSS. See :doc:`styling`.
 
 ``theme_mode`` (default ``"system"``)

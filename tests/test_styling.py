@@ -3,7 +3,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from rational.styling import Breakpoint, Style, StyleCompiler, StyleError, StyleSheet, Theme
-from rational.styling.theme import MODERN, PRESETS
+from rational.styling.theme import MODERN, PRESETS, RETRO
 
 
 @pytest.fixture
@@ -230,6 +230,49 @@ def test_presets_compile(name):
     assert "--rw-color-primary:" in css
     assert "prefers-color-scheme: dark" in css
     assert ":focus-visible" in css and "prefers-reduced-motion" in css
+
+
+def _contrast(a: str, b: str) -> float:
+    """The WCAG 2 contrast ratio of two ``#rrggbb`` colors."""
+
+    def luminance(color: str) -> float:
+        channels = (int(color[i : i + 2], 16) / 255 for i in (1, 3, 5))
+        r, g, b = (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    high, low = sorted((luminance(a), luminance(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+TEXT_PAIRS = [
+    ("on_background", "background"),
+    ("on_surface", "surface"),
+    ("on_surface", "surface_alt"),
+    ("muted", "surface"),
+    ("muted", "background"),
+    ("primary", "surface"),
+    ("on_primary", "primary"),
+    ("on_primary", "primary_hover"),
+    ("on_secondary", "secondary"),
+    ("on_danger", "danger"),
+    ("success_text", "surface"),
+    ("warning_text", "surface"),
+    ("danger_text", "surface"),
+]
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_retro_text_is_readable(mode):
+    """Every text color of the retro preset meets WCAG AA (4.5:1) on the background it is used on."""
+    colors = getattr(RETRO, mode)
+    low = {(text, back): round(_contrast(colors[text], colors[back]), 2) for text, back in TEXT_PAIRS}
+    assert {pair: ratio for pair, ratio in low.items() if ratio < 4.5} == {}
+
+
+def test_retro_is_square_flat_and_still():
+    css = RETRO.css("system")
+    assert '--rw-font-body:"Helvetica Neue"' in css and "--rw-radius-md:3px" in css and "--rw-motion:0ms" in css
+    assert PRESETS["retro"] is RETRO
 
 
 def test_fixed_light_mode_still_allows_explicit_dark():
