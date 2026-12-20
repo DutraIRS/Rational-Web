@@ -26,7 +26,7 @@ import logging
 import re
 import smtplib
 import ssl
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from email.message import EmailMessage
 from email.utils import make_msgid, parseaddr
@@ -51,6 +51,24 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("rational.mail")
 
+# A header field name: printable ASCII without the colon (RFC 5322), so it cannot forge the separator.
+_HEADER_NAME = re.compile(r"[!-9;-~]+")
+
+# Headers this module or the standard library writes: a custom one of these would be a mistake.
+_WRITTEN_HERE = frozenset(
+    {"from", "to", "cc", "bcc", "subject", "reply-to", "message-id", "date", "mime-version"}
+)
+
+_RESUBSCRIBE_POST = "List-Unsubscribe=One-Click"
+
+
+def _unsubscribe_headers(url: str) -> dict[str, str]:
+    """The two headers of RFC 8058 one-click unsubscribe, which Gmail and Yahoo require of bulk senders."""
+    target = url.strip()
+    if not target.startswith("<"):
+        target = f"<{target}>"
+    return {"List-Unsubscribe": target, "List-Unsubscribe-Post": _RESUBSCRIBE_POST}
+
 
 class Email(BaseModel):
     """One message, ready to send."""
@@ -63,6 +81,7 @@ class Email(BaseModel):
     cc: list[str] = []
     bcc: list[str] = []
     reply_to: str | None = None
+    headers: dict[str, str] = {}
 
     @field_validator("sender", "to", "cc", "bcc", "subject", "reply_to")
     @classmethod
@@ -70,6 +89,19 @@ class Email(BaseModel):
         for item in value if isinstance(value, list) else [value]:
             if isinstance(item, str) and ("\r" in item or "\n" in item):
                 raise ValueError("must be a single line")
+        return value
+
+    @field_validator("headers")
+    @classmethod
+    def _headers(cls, value: dict[str, str]) -> dict[str, str]:
+        """Check each custom header: a valid name, a single line, and not one the mailer writes itself."""
+        for name, header_value in value.items():
+            if not _HEADER_NAME.fullmatch(name):
+                raise ValueError(f"{name!r} is not a valid header name")
+            if "\r" in name or "\n" in name or "\r" in header_value or "\n" in header_value:
+                raise ValueError(f"{name}: must be a single line")
+            if name.lower() in _WRITTEN_HERE:
+                raise ValueError(f"{name}: the mailer writes this header itself")
         return value
 
     @property
@@ -88,6 +120,8 @@ class Email(BaseModel):
             msg["Reply-To"] = self.reply_to
         msg["Subject"] = self.subject
         msg["Message-ID"] = make_msgid(domain=self.domain)
+        for name, value in self.headers.items():
+            msg[name] = value
         msg.set_content(self.text)
         msg.add_alternative(self.html, subtype="html")
         return msg
@@ -171,6 +205,8 @@ class Resend:
             body["bcc"] = email.bcc
         if email.reply_to:
             body["reply_to"] = email.reply_to
+        if email.headers:
+            body["headers"] = dict(email.headers)
         headers = {"Authorization": f"Bearer {self.api_key}"}
         await _http.request("POST", "https://api.resend.com/emails", json_body=body, headers=headers)
 
@@ -192,6 +228,8 @@ class Postmark:
             body["Bcc"] = ", ".join(email.bcc)
         if email.reply_to:
             body["ReplyTo"] = email.reply_to
+        if email.headers:
+            body["Headers"] = [{"Name": name, "Value": value} for name, value in email.headers.items()]
         headers = {"X-Postmark-Server-Token": self.server_token}
         await _http.request("POST", "https://api.postmarkapp.com/email", json_body=body, headers=headers)
 
@@ -240,12 +278,19 @@ class Mailer:
         cc: Sequence[str] = (),
         bcc: Sequence[str] = (),
         reply_to: str | None = None,
+        headers: Mapping[str, str] | None = None,
+        unsubscribe: str | None = None,
     ) -> None:
         """Send ``body`` (a component, an element tree or trusted HTML) to ``to``.
 
-        ``text`` replaces the plain-text version made from the HTML.
+        ``text`` replaces the plain-text version made from the HTML. ``headers`` adds custom headers
+        (not the ones the mailer writes itself, and one line each). ``unsubscribe`` is an unsubscribe
+        URL: it writes the two ``List-Unsubscribe`` headers of RFC 8058, so Gmail and Yahoo treat the
+        message as list mail and offer one-click unsubscribing.
         """
-        email = await self.compose(to, subject, body, text=text, cc=cc, bcc=bcc, reply_to=reply_to)
+        email = await self.compose(
+            to, subject, body, text=text, cc=cc, bcc=bcc, reply_to=reply_to, headers=headers, unsubscribe=unsubscribe
+        )
         if self._deliver is not None:
             await self._deliver.enqueue(email.model_dump())
         else:
@@ -266,9 +311,14 @@ class Mailer:
         cc: Sequence[str] = (),
         bcc: Sequence[str] = (),
         reply_to: str | None = None,
+        headers: Mapping[str, str] | None = None,
+        unsubscribe: str | None = None,
     ) -> Email:
         """The message ``send`` would deliver, without sending it."""
         html = body if isinstance(body, str) else await render_email(self.app, body, subject)
+        extra = dict(headers or {})
+        if unsubscribe is not None:
+            extra.update(_unsubscribe_headers(unsubscribe))
         return Email(
             sender=self.sender,
             to=[to] if isinstance(to, str) else list(to),
@@ -278,6 +328,7 @@ class Mailer:
             cc=list(cc),
             bcc=list(bcc),
             reply_to=reply_to,
+            headers=extra,
         )
 
     async def _deliver_now(self, email: dict[str, Any]) -> None:

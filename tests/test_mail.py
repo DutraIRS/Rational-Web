@@ -250,3 +250,46 @@ def test_smtp_refuses_a_password_without_encryption_except_on_this_machine():
         SMTP("smtp.example.com", username="ada", password="pw", security="none")
     SMTP("localhost", username="ada", password="pw", security="none")  # a local relay: nothing crosses the network
     SMTP("smtp.example.com", security="none")  # no credentials to leak
+
+
+async def test_a_message_carries_custom_headers_and_an_unsubscribe():
+    outbox = Memory()
+    mailer = Mailer(App(), outbox, sender="Shop <hi@shop.example>")
+    await mailer.send(
+        "ada@example.com",
+        "Digest",
+        Text("Today"),
+        headers={"List-Unsubscribe": "<https://shop.example/unsub>"},
+        unsubscribe="https://shop.example/unsub-2",
+    )
+    email = outbox.outbox[0]
+    # the shortcut wins for its two headers, and writes both of RFC 8058
+    assert email.headers["List-Unsubscribe"] == "<https://shop.example/unsub-2>"
+    assert email.headers["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
+    msg = email.message()  # the headers reach the SMTP message too
+    assert msg["List-Unsubscribe"] == "<https://shop.example/unsub-2>"
+    assert msg["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
+
+
+def test_custom_headers_are_checked_like_every_other_header():
+    base = dict(sender="a@x.example", to=["b@x.example"], subject="Hi", html="<p>Hi</p>", text="Hi")
+    with pytest.raises(ValidationError, match="single line"):
+        Email(**base, headers={"X-Extra": "one\ntwo"})
+    with pytest.raises(ValidationError, match="not a valid header name"):
+        Email(**base, headers={"X Extra": "v"})
+    with pytest.raises(ValidationError, match="writes this header itself"):
+        Email(**base, headers={"Subject": "mine"})
+
+
+async def test_the_api_backends_carry_custom_headers(monkeypatch):
+    calls = []
+
+    async def fake_request(method, url, **kwargs):
+        calls.append(kwargs["json_body"])
+
+    monkeypatch.setattr(_http, "request", fake_request)
+    email = Email(sender="a@x", to=["b@x"], subject="S", html="", text="", headers={"List-Unsubscribe": "<https://x>"})
+    await Resend("k").send(email)
+    await Postmark("t").send(email)
+    assert calls[0]["headers"] == {"List-Unsubscribe": "<https://x>"}  # Resend: an object
+    assert calls[1]["Headers"] == [{"Name": "List-Unsubscribe", "Value": "<https://x>"}]  # Postmark: a list

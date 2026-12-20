@@ -28,3 +28,10 @@ API::
   Without it, ``send`` waits for the server and raises if it fails. Emails sent by
   :class:`~rational.accounts.Accounts` never make the request wait, either way.
 * Line breaks in addresses and subjects are refused, so a form value cannot add headers.
+* ``headers={"X-Alert-Id": ...}`` adds custom headers — each a valid header name, one line, and
+  not one the mailer writes itself (``From``, ``Subject``, ``Message-ID``, ...). All three backends
+  carry them: SMTP through the message, Resend as a ``headers`` object, Postmark as a ``Headers`` list.
+* ``unsubscribe="https://shop.example/unsub?token=..."`` writes the two headers of RFC 8058
+  (``List-Unsubscribe`` and ``List-Unsubscribe-Post: List-Unsubscribe=One-Click``), which Gmail and
+  Yahoo require of bulk senders and filter mail without. They fill (and win over) the same names in
+  ``headers=``.
