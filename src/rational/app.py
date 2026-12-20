@@ -98,6 +98,17 @@ def _theme_css(theme: Theme | None, mode: ThemeMode, adapter: Adapter | None, *,
     return css
 
 
+def _check_error_page(error_page: type[Page] | None) -> None:
+    """The app's error page must be a ``Page`` class with a ``message`` prop; checked when the app is built,
+    so a mistake names the line that made the app, not the first request that fails."""
+    if error_page is None:
+        return
+    if not (isinstance(error_page, type) and issubclass(error_page, Page)):
+        raise TypeError("error_page must be a Page subclass")
+    if "message" not in error_page._rw_props:
+        raise TypeError(f"{error_page.__name__} needs an annotated prop 'message' to be an error page")
+
+
 class App:
     """A Rational Web application, and an ASGI app (``uvicorn module:app``).
 
@@ -149,11 +160,14 @@ class App:
         stylesheets: Sequence[str | Asset] = (),
         scripts: Sequence[str | Asset] = (),
         storage: Storage | None = None,
+        error_page: type[Page] | None = None,
     ) -> None:
         if sync_handlers not in ("loop", "thread"):
             raise ValueError("sync_handlers must be 'loop' or 'thread'")
+        _check_error_page(error_page)
         if "*" in cors_origins and len(cors_origins) > 1:
             raise ValueError("cors_origins: use '*' on its own, or list the allowed origins")
+        self.error_page = error_page
         self.api_only = api_only
         self.fine_patches = fine_patches
         self.websocket = websocket and not api_only

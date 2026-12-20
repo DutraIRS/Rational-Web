@@ -340,11 +340,11 @@ class OAuth:
     async def _login(self, request: Request, provider: str) -> Response:
         chosen = self.providers.get(provider)
         if chosen is None:
-            return self._fail(request, 404, Message("rw.signin.unknown_provider"))
+            return await self._fail(request, 404, Message("rw.signin.unknown_provider"))
         try:
             await chosen.endpoints()
         except (_http.HTTPError, KeyError, TypeError, ValueError):  # ValueError: another issuer answered
-            return self._fail(request, 502, Message("rw.signin.failed", provider=provider))
+            return await self._fail(request, 502, Message("rw.signin.failed", provider=provider))
         verifier = secrets.token_urlsafe(48)
         flow = {
             "provider": provider,
@@ -400,25 +400,25 @@ class OAuth:
     async def _complete(self, request: Request, provider: str, ctx: Context, flow: Any) -> Response:
         chosen = self.providers.get(provider)
         if request.method == "POST" and (chosen is None or chosen.response_mode != "form_post"):
-            return self._fail(request, 405, Message("rw.signin.invalid_link"))
+            return await self._fail(request, 405, Message("rw.signin.invalid_link"))
         query = await _provider_answer(request)  # Apple answers with a form post, the others with a redirect
         if chosen is None or not isinstance(flow, dict) or flow.get("provider") != provider:
-            return self._fail(request, 400, Message("rw.signin.invalid_link"))
+            return await self._fail(request, 400, Message("rw.signin.invalid_link"))
         if not same_text(str(query.get("state", "")), str(flow["state"])):
-            return self._fail(request, 400, Message("rw.signin.invalid_link"))
+            return await self._fail(request, 400, Message("rw.signin.invalid_link"))
         if "error" in query or "code" not in query:
-            return self._fail(request, 400, Message("rw.signin.cancelled"))
+            return await self._fail(request, 400, Message("rw.signin.cancelled"))
         try:
             form_user = query.get("user") if request.method == "POST" else None  # Apple: the name, first time only
             person = await self._person(chosen, provider, query, flow, form_user)
         except (_http.HTTPError, KeyError, TypeError, ValueError, AttributeError):  # a service's unexpected answer
-            return self._fail(request, 502, Message("rw.signin.failed", provider=provider))
+            return await self._fail(request, 502, Message("rw.signin.failed", provider=provider))
         try:
             principal = await maybe_await(self.on_login(ctx, person))
         except RationalError as e:
-            return self._fail(request, e.status, e.message)
+            return await self._fail(request, e.status, e.message)
         if principal is None:
-            return self._fail(request, 403, Message("rw.signin.not_allowed"))
+            return await self._fail(request, 403, Message("rw.signin.not_allowed"))
         ctx.session.login(principal)
         return RedirectResponse(base_path(request) + flow["next"], status_code=303)
 
@@ -440,7 +440,7 @@ class OAuth:
         )
         return await chosen.identify(tokens, nonce=flow["nonce"], form_user=form_user)
 
-    def _fail(self, request: Request, status: int, message: str) -> Response:
+    async def _fail(self, request: Request, status: int, message: str) -> Response:
         from .pages import error_page
 
-        return error_page(self.app, request, status, message)
+        return await error_page(self.app, request, status, message)

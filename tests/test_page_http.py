@@ -2,7 +2,7 @@
 
 import pytest
 
-from rational import App, Button, Component, Page, Text
+from rational import App, Button, Component, Forbidden, NotFound, Page, Text
 from rational.testing import TestClient
 
 
@@ -398,3 +398,76 @@ def test_only_a_get_can_be_cached():
 
     with pytest.raises(ValueError, match="GET"):
         remote(method="POST", cache_control="public, max-age=60")
+
+
+# -- error pages -------------------------------------------------------------------------------------------
+
+def test_the_apps_error_page_answers_404s_and_500s_in_its_own_layout():
+    class Oops(Page):
+        message: str
+
+        def mount(self):
+            self.title = f"Oops {self.status}"
+
+        def render(self):
+            return Text(f"OOPS {self.status}: {self.message}")
+
+    app = App(error_page=Oops)
+
+    @app.page("/gone/{slug}")
+    class Gone(Page):
+        slug: str
+
+        def mount(self):
+            raise NotFound  # a deleted record: a 404 from mount(), not a mistyped address
+
+        def render(self):
+            return Text("never")
+
+    @app.page("/forbidden")
+    class ForbiddenPage(Page):
+        def mount(self):
+            raise Forbidden
+
+        def render(self):
+            return Text("never")
+
+    @app.page("/boom")
+    class Boom(Page):
+        def render(self):
+            raise RuntimeError("exploded")
+
+    client = TestClient(app)
+    missing = client.http.get("/no-such-page", headers={"accept": "text/html"})
+    assert missing.status_code == 404 and "OOPS 404" in missing.text
+    assert "<title>Oops 404</title>" in missing.text  # the app's own document, layout and all
+    gone = client.http.get("/gone/xyz")
+    assert gone.status_code == 404 and "OOPS 404" in gone.text
+    refused = client.http.get("/forbidden")
+    assert refused.status_code == 403 and "OOPS 403" in refused.text
+    with TestClient(app, raise_server_exceptions=False) as failing:
+        answer = failing.http.get("/boom", headers={"accept": "text/html"})
+    assert answer.status_code == 500 and "OOPS 500" in answer.text
+
+
+def test_a_broken_error_page_falls_back_to_the_fixed_one():
+    class Broken(Page):
+        message: str
+
+        def render(self):
+            raise RuntimeError("the error page is broken too")
+
+    app = App(error_page=Broken)
+    response = TestClient(app).http.get("/no-such-page", headers={"accept": "text/html"})
+    assert response.status_code == 404 and "Page not found" in response.text
+
+
+def test_an_error_page_must_be_a_page_with_a_message():
+    with pytest.raises(TypeError, match="Page subclass"):
+        App(error_page=object)
+
+    class Nope(Page):
+        pass
+
+    with pytest.raises(TypeError, match="message"):
+        App(error_page=Nope)

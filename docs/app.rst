@@ -56,6 +56,22 @@ Pages are registered with ``@app.page(path)``, not with an argument. These argum
    ``@app.page`` then raises a ``TypeError``, and ``websocket`` is ignored. See "API-only apps and a
    static front end" in :doc:`running`.
 
+``error_page`` (default ``None``)
+   A ``Page`` class that answers instead of the small fixed error page, so a 404, a 403 or a 500 keeps the
+   site's header, navigation and theme. It takes the message as an annotated ``message: str`` prop, and its
+   ``status`` attribute holds the HTTP status (set for it, and shown with ``self.status``)::
+
+      class ErrorPage(Page):
+          message: str
+
+          def render(self):
+              return Header(..., Main(Text(self.message), ...))
+
+      app = App(error_page=ErrorPage)
+
+   If rendering it fails, the fixed page answers instead. A page at ``/404.html`` is a static export's
+   404 only; live 404s always go through this.
+
 Services and the API
 --------------------
 
