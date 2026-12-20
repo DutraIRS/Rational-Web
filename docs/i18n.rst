@@ -378,6 +378,10 @@ These are the keys. A ``{name}`` in the text is a parameter your translation may
      - Delete for good? This cannot be undone.
    * - ``rw.admin.deleted``
      - Rows deleted: {count}
+   * - ``rw.admin.action_done``
+     - Done.
+   * - ``rw.admin.action_rows``
+     - Ran on {count} rows
    * - ``rw.admin.back``
      - Back to the list
    * - ``rw.admin.empty``

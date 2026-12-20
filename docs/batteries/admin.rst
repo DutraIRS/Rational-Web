@@ -53,6 +53,9 @@ otherwise:
    The text columns the search looks in. The search ignores case and takes ``%`` and ``_`` literally.
 ``label``
    The model's name in the panel (default: the class name).
+``actions``
+   Buttons beyond edit and delete: ``{"Approve": approve}``, each ``async def approve(row) -> str | None``.
+   See the next section.
 
 Some columns stay out unless you name them in one of these options: those whose name says *password*,
 *secret*, *token*, *hash*, *salt*, *private* or *api key*. An admin should not see a password hash, or
@@ -66,6 +69,26 @@ unique column already holds that value), the page says it was not saved, and the
 
 A column's ``info={"label": "..."}`` names it in the panel. Otherwise its name is used, as in
 "Created at" for ``created_at``.
+
+Row actions
+-----------
+
+A review queue needs things that are not field edits: approve a draft, reject one, run an extraction
+again, resend an invitation. Pass them to :meth:`~rational.admin.Admin.register`::
+
+    async def approve(row):
+        await publish(row)
+        return f"Published as #{row.published_id}"
+
+    admin.register(Draft, actions={"Approve": approve, "Reject": reject})
+
+Each appears as a button on the row's page, and on the list once rows are selected, where it runs
+for every selected row in turn (a row deleted while it runs is skipped). The action receives the row
+as the repository loaded it, may be a plain ``def`` too, and returns an optional message the page
+shows; with none, the page says "Done.". The row's values are read again afterwards, so a form that
+stays open shows what the action changed. Like everything else in the panel, an action runs under
+``auth``, and it is logged as ``admin.action`` with the model, the row's key, the user and the
+action's name.
 
 Limits
 ------

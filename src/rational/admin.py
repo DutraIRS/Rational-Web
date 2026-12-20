@@ -21,7 +21,7 @@ import decimal
 import enum
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated, Any
 from urllib.parse import quote, urlencode
@@ -148,6 +148,7 @@ class ModelAdmin:
         readonly: Sequence[str],
         search: Sequence[str] | None,
         label: str | None,
+        actions: Mapping[str, Callable[[Any], Any]] | None = None,
     ) -> None:
         from sqlalchemy import inspect as sa_inspect
 
@@ -179,6 +180,13 @@ class ModelAdmin:
         self.search = [every[n] for n in search] if search is not None else [f for f in visible if f.kind is str]
         self.create_form = self._form("Create", self.fields)
         self.edit_form = self._form("Edit", [f for f in self.fields if f is not self.pk])  # the key stays
+        self.actions: dict[str, Callable[[Any], Any]] = {}
+        for label, action in (actions or {}).items():
+            if not isinstance(label, str) or not label.strip():
+                raise ValueError(f"{model.__name__}: an action needs the label its button shows")
+            if not callable(action):
+                raise TypeError(f"{model.__name__}: the action {label!r} must be a callable that takes the row")
+            self.actions[label] = action
 
     def _form(self, kind: str, fields: list[_Field]) -> type[BaseModel]:
         spec: dict[str, Any] = {f.name: f.pydantic() for f in fields}
@@ -257,6 +265,31 @@ class ModelAdmin:
                 self.admin.record("admin.deleted", self, key, user)
                 gone += 1
         return gone
+
+    async def run(self, name: str, key: Any, user: Any) -> str | None:
+        """Run the action ``name`` on the row with this key, under the panel's auth; its message, if it gave one."""
+        from .concurrency import maybe_await
+
+        action = self.actions.get(name)
+        if action is None:
+            raise ValueError(f"{name!r} is not an action of {self.model.__name__}")
+        row = await self.repo.get(self.key_of(str(key)))
+        if row is None:
+            raise NotFound
+        result = await maybe_await(action(row))
+        self.admin.record("admin.action", self, key, user, action=name)
+        return result if isinstance(result, str) else None
+
+    async def run_all(self, name: str, keys: Sequence[Any], user: Any) -> int:
+        """Run the action ``name`` for each key, skipping rows that are gone; how many it ran on."""
+        done = 0
+        for key in keys:
+            try:
+                await self.run(name, key, user)
+            except NotFound:
+                continue
+            done += 1
+        return done
 
     def values(self, row: Any) -> dict[str, Any]:
         """The row's values for the form, as JSON data: dates as ISO text, enums as their value."""
@@ -359,6 +392,7 @@ class Admin:
         readonly: Sequence[str] = (),
         search: Sequence[str] | None = None,
         label: str | None = None,
+        actions: Mapping[str, Callable[[Any], Any]] | None = None,
     ) -> ModelAdmin:
         """Add pages for ``model``: a list at ``/admin/<table>``, ``/admin/<table>/new`` and one page per row.
 
@@ -367,11 +401,25 @@ class Admin:
         ``search`` the text columns the search looks in (default: all of them). Columns whose name says
         password, secret, token, hash, salt, private or api key are left out unless one of these names them.
 
+        ``actions`` are buttons beyond edit and delete: ``{"Approve": approve}``, each ``async def
+        approve(row) -> str | None`` (a message to show, or ``None``). Each appears on the row's page,
+        and on the list once rows are selected, where it runs for every selected row — under the panel's
+        ``auth``, and logged as ``admin.action`` with who ran it.
+
         Raises ``TypeError`` for a model without a single-column primary key, and ``ValueError`` for a name
         that is not a column, a field a form cannot edit, or a table named ``diagrams`` while the panel has
         its Diagrams page there.
         """
-        spec = ModelAdmin(self, model, columns=columns, fields=fields, readonly=readonly, search=search, label=label)
+        spec = ModelAdmin(
+            self,
+            model,
+            columns=columns,
+            fields=fields,
+            readonly=readonly,
+            search=search,
+            label=label,
+            actions=actions,
+        )
         if spec.slug in self.models or (self.diagrams and spec.slug == _DIAGRAMS):
             raise ValueError(f"{model.__name__}: the admin already has pages at {spec.url}")
         self.models[spec.slug] = spec
@@ -440,9 +488,9 @@ class Admin:
             return uml(self.app, kinds=KINDS if kinds is None else kinds, include=include or None)
         raise ValueError(f"unknown diagram {view!r}: erd or uml")
 
-    def record(self, event: str, spec: ModelAdmin, key: Any, user: Any) -> None:
-        """Log a change: what, which row, and who made it."""
-        self.app.logging.record(event, model=spec.model.__name__, key=str(key), user=str(user))
+    def record(self, event: str, spec: ModelAdmin, key: Any, user: Any, **fields: Any) -> None:
+        """Log a change: what, which row, and who made it (plus whatever else the change says)."""
+        self.app.logging.record(event, model=spec.model.__name__, key=str(key), user=str(user), **fields)
 
 
 class _AdminPage(Page):
@@ -605,10 +653,25 @@ def _search_box(spec: ModelAdmin, query: str, on_input: Any) -> list[Any]:
     ]  # fmt: skip
 
 
-def _notices(saved: bool, failed: bool) -> list[Any]:
-    """What became of the last save, for screen readers too."""
+def _notices(saved: bool, failed: bool, ran: str = "") -> list[Any]:
+    """What became of the last save and action, for screen readers too."""
     out = [Text(render_text("rw.admin.saved"), role="status")] if saved else []
-    return out + ([Text(render_text("rw.admin.not_saved"), role="alert")] if failed else [])
+    out += [Text(render_text("rw.admin.not_saved"), role="alert")] if failed else []
+    return out + ([Text(ran, role="status")] if ran else [])
+
+
+def _status_notes(deleted: int, ran: str) -> list[Any]:
+    """What became of the last delete and action on the list, said once and for screen readers too."""
+    out = [Text(render_text("rw.admin.deleted", count=deleted), role="status")] if deleted else []
+    return out + ([Text(ran, role="status")] if ran else [])
+
+
+def _action_buttons(spec: ModelAdmin, run: Callable[[str], Any]) -> list[Any]:
+    """One button per action of the model; ``run`` receives the action's label."""
+    return [
+        ButtonNode(label, variant="outline", size="sm", on_click=lambda label=label: run(label))
+        for label in spec.actions
+    ]
 
 
 def _list_page(spec: ModelAdmin) -> type[Page]:
@@ -623,6 +686,7 @@ def _list_page(spec: ModelAdmin) -> type[Page]:
         total = State(0)
         selected = State[list[Any]](factory=list)
         deleted = State(0)
+        ran = State("")  # what the last action ran on
 
         async def mount(self) -> None:
             self.title = admin.title_of(spec.label)
@@ -652,6 +716,13 @@ def _list_page(spec: ModelAdmin) -> type[Page]:
             self.selected = []
             await self.load()
 
+        async def run_selected(self, name: str) -> None:
+            """Run one action for every selected row; rows deleted while it ran are skipped."""
+            done = await spec.run_all(name, self.selected, self.context.user)
+            self.selected = []
+            await self.load()
+            self.ran = render_text("rw.admin.action_rows", count=done) if done else ""
+
         def render(self) -> Any:
             view = grid_view(columns, page=self.page, page_size=admin.page_size, sort=self.sort or None)
             delete = ButtonNode(
@@ -660,14 +731,15 @@ def _list_page(spec: ModelAdmin) -> type[Page]:
                 size="sm",
                 on_click=[js.confirm(render_text("rw.admin.confirm_delete")), self.delete_selected],
             )
+            bulk = _action_buttons(spec, self.run_selected)
             tools = Row(
                 *_search_box(spec, self.query, self.search),
-                *([delete] if self.selected else []),  # only once there is something to delete
+                *([*bulk, delete] if self.selected else []),  # only once there is something to act on
                 justify="between",
                 align="center",
                 wrap=True,
             )
-            notice = [Text(render_text("rw.admin.deleted", count=self.deleted), role="status")] if self.deleted else []
+            notice = _status_notes(self.deleted, self.ran)
             grid = DataGrid(
                 columns,
                 self.rows,
@@ -735,6 +807,7 @@ def _edit_page(spec: ModelAdmin) -> type[Page]:
         shown = State[dict[str, Any]](factory=dict)
         saved = State(False)
         failed = State(False)
+        ran = State("")  # the message of the last action, if it gave one
 
         async def mount(self) -> None:
             row = await spec.repo.get(spec.key_of(self.pk))
@@ -765,6 +838,15 @@ def _edit_page(spec: ModelAdmin) -> type[Page]:
             await spec.delete([spec.key_of(self.pk)], self.context.user)
             self.navigate(spec.url)
 
+        async def run_action(self, name: str) -> None:
+            """Run one of the model's actions on this row, and show what it says; the row may have changed."""
+            self.ran = (await spec.run(name, self.pk, self.context.user)) or render_text("rw.admin.action_done")
+            row = await spec.repo.get(spec.key_of(self.pk))
+            if row is None:
+                raise NotFound
+            self.values = spec.values(row)
+            self.shown = {f.label: _plain(getattr(row, f.name)) for f in spec.readonly}
+
         def render(self) -> Any:
             facts = Row(
                 *[Text(Text(name, tag="strong"), " ", "" if v is None else str(v), muted=True)
@@ -772,10 +854,11 @@ def _edit_page(spec: ModelAdmin) -> type[Page]:
                 gap="lg",
                 wrap=True,
             )  # fmt: skip
-            notes = _notices(self.saved, self.failed)
+            notes = _notices(self.saved, self.failed, self.ran)
             form = ModelForm(
                 spec.edit_form, values=self.values, on_submit=self.save, submit_label=render_text("rw.admin.save")
             )
+            acts = _action_buttons(spec, self.run_action)
             delete = ButtonNode(
                 render_text("rw.admin.delete"),
                 variant="danger",
@@ -784,7 +867,7 @@ def _edit_page(spec: ModelAdmin) -> type[Page]:
             )
             back = Link(render_text("rw.admin.back"), href=spec.url)
             panel = Card(*notes, form, style=_PANEL)
-            footer = Row(back, delete, justify="between", align="center", style=_PANEL)
+            footer = Row(back, Row(*acts, delete, gap="sm", wrap=True), justify="between", align="center", style=_PANEL)
             title = f"{spec.label} {self.pk}"
             return admin.frame(title, panel, footer, subtitle=facts if self.shown else None, here=spec.slug)
 
