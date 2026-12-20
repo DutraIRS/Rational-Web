@@ -17,6 +17,7 @@ import asyncio
 import json
 import logging
 import math
+import secrets
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
@@ -337,6 +338,115 @@ class SQLSessionDriver:
                     await conn.execute(delete(self.table).where(self.table.c.expires <= time.time()))
             except Exception:  # the write this follows is done; the next sweep tries again
                 log.exception("could not delete expired sessions")
+
+
+class SQLJobStore:
+    """Jobs and schedules in a SQL database, through SQLAlchemy (``pip install "rational[db]"``).
+
+    Postgres in production (``postgresql+asyncpg://...``, plus ``pip install asyncpg``) or SQLite, the
+    two its tests run against; others SQLAlchemy supports should work. Pass a URL or a
+    :class:`~rational.backend.database.Database` — the app's own one usually, so a Postgres-only
+    deployment needs nothing else. Its tables (``rational_jobs``, and the key-value table that backs
+    ``once``) are created on first use and start with ``rational_``, so the migrations of the app's
+    own tables leave them alone.
+
+    ``claim`` leases the job due first in one ``UPDATE ... RETURNING``, with ``FOR UPDATE SKIP LOCKED``
+    on Postgres, so workers on several servers never take the same job. ``release`` deletes the claimed
+    record and queues the retry in the same transaction, so a worker that dies between the two steps
+    either finished the job or left it queued.
+    """
+
+    def __init__(
+        self, database: str | Database, *, table: str = "rational_jobs", keys_table: str = "rational_job_keys"
+    ) -> None:
+        try:
+            from sqlalchemy import Column, Float, LargeBinary, MetaData, String, Table
+        except ImportError as e:
+            raise ImportError("SQLJobStore needs SQLAlchemy: pip install 'rational[db]'") from e
+        from .backend.database import Database
+
+        self._owns_db = isinstance(database, str)  # a Database passed in belongs to whoever made it
+        self.db = Database(database) if isinstance(database, str) else database
+        self.table = Table(
+            table,
+            MetaData(),
+            Column("id", String(32), primary_key=True),
+            Column("record", LargeBinary, nullable=False),
+            Column("due", Float(precision=53), nullable=False, index=True),  # to the second, in Unix time
+            Column("leased_until", Float(precision=53)),  # NULL while the job waits for a worker
+        )
+        # Schedules claim their slot once per interval through the same small key-value table that rate
+        # limits and once-only claims use elsewhere (compare-and-swap on one row per key).
+        self._keys = SQLSessionDriver(self.db, table=keys_table)
+        self._ready = False
+        self._setup_lock = asyncio.Lock()
+        self._skips_locked: bool | None = None
+
+    async def _setup(self) -> None:
+        if self._ready:
+            return
+        from sqlalchemy import inspect
+        from sqlalchemy.exc import DBAPIError
+
+        async with self._setup_lock:  # first calls in this process create the table once
+            if self._ready:
+                return
+            try:
+                async with self.db.engine.begin() as conn:
+                    await conn.run_sync(self.table.metadata.create_all)  # only if missing
+            except DBAPIError:  # another worker created it a moment ago
+                async with self.db.engine.connect() as conn:
+                    if not await conn.run_sync(lambda c: inspect(c).has_table(self.table.name)):
+                        raise
+            self._skips_locked = self.db.engine.dialect.name == "postgresql"
+            self._ready = True
+
+    async def push(self, record: bytes, due: float) -> None:
+        """Queue ``record`` to become due at time ``due``."""
+        from sqlalchemy import insert
+
+        await self._setup()
+        async with self.db.engine.begin() as conn:
+            await conn.execute(
+                insert(self.table).values(id=secrets.token_hex(16), record=record, due=due, leased_until=None)
+            )
+
+    async def claim(self, now: float, lease: float) -> bytes | None:
+        """Lease the job due first for ``lease`` seconds; ``None`` if none is due."""
+        from sqlalchemy import or_, select, update
+
+        await self._setup()
+        t = self.table
+        due = select(t.c.id).where(t.c.due <= now, or_(t.c.leased_until.is_(None), t.c.leased_until < now))
+        due = due.order_by(t.c.due).limit(1)
+        if self._skips_locked:  # a worker on another server may be claiming the same row right now
+            due = due.with_for_update(skip_locked=True)
+        claim = update(t).where(t.c.id == due.scalar_subquery()).values(leased_until=now + lease).returning(t.c.record)
+        async with self.db.engine.begin() as conn:
+            row = (await conn.execute(claim)).first()
+        return None if row is None else bytes(row[0])
+
+    async def release(self, record: bytes, retry: bytes | None = None, due: float = 0.0) -> None:
+        """Finish a leased job. With ``retry``, queue that record to become due at ``due``, in one transaction."""
+        from sqlalchemy import delete, insert
+
+        await self._setup()
+        t = self.table
+        async with self.db.engine.begin() as conn:
+            await conn.execute(delete(t).where(t.c.record == record))
+            if retry is not None:
+                await conn.execute(insert(t).values(id=secrets.token_hex(16), record=retry, due=due))
+
+    async def once(self, key: str, ttl: float) -> bool:
+        """True for the first caller of ``key`` within ``ttl`` seconds, across every worker."""
+        return await claim_once(self._keys, key, ttl)
+
+    async def close(self) -> None:
+        """Close the database's connections if it was created here (from a URL)."""
+        await self._keys.close()  # holds the same database, and owns it only if this store does
+        if self._owns_db:
+            self._owns_db = False
+            await self.db.dispose()
 
 
 class _Record(NamedTuple):

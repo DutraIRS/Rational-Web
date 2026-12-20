@@ -29,3 +29,22 @@ twice. A schedule runs at the start of each interval, as with cron: starting the
 it, and a moment when no worker is up is skipped. If the store goes away, workers and schedules
 log it and keep trying. In tests, ``await jobs.run_pending()`` runs everything that is due, right
 away.
+
+Three stores ship:
+
+* ``MemoryJobStore`` (the default): this process only, lost on restart.
+* ``RedisJobStore(url="redis://...")`` (``pip install "rational[redis]"``): shared by every worker,
+  kept across restarts.
+* ``SQLJobStore(database)`` (``pip install "rational[db]"``, from ``rational.stores`` or
+  ``rational.jobs``): the same, on the app's SQL database — Postgres in production, SQLite
+  elsewhere — so a deployment with Postgres and no Redis is complete::
+
+      from rational.jobs import Jobs, SQLJobStore
+
+      jobs = Jobs(app, store=SQLJobStore(app.db))
+
+  Its tables (``rational_jobs`` and ``rational_job_keys``) are created on first use and start with
+  ``rational_``, so the app's migrations leave them alone. On Postgres, ``claim`` is one
+  ``UPDATE ... RETURNING`` with ``FOR UPDATE SKIP LOCKED``, so workers on several servers never
+  take the same job; ``release`` deletes the claimed record and queues its retry in the same
+  transaction.
