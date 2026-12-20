@@ -7,6 +7,19 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `CheckboxGroup(label, options, ...)` (issue #26): any number of a set of options, as native checkboxes in a
+  `fieldset` with unique ids, labelled and wired to help and error text like `RadioGroup`. A submit sends the
+  ticked values as a list — `[]` when none is ticked, which used to arrive as a missing key — so the handler's
+  model takes `list[str]`; `on_change` receives the whole selection as it changes, and `bind=` stores a list.
+  Every value the server receives is checked against the options, so a forged request is refused. `columns=n`
+  lays the options out in `n` equal columns; `direction="horizontal"` puts them on one row. `Checkbox` also
+  takes `value=` now, for what its form sends when it is ticked.
+- `Stripe.request(method, path, **params)`, `Stripe.subscription(id, expand=[...])` and extra parameters on
+  `Stripe.portal(customer, return_url=...)` (issue #27): a public way to read a subscription (`GET
+  /v1/subscriptions/{id}?expand[]=default_payment_method` shows the plan, the next payment and the card on
+  file), cancel one, call any other endpoint of the REST API with the same parameter encoding and
+  `StripeError` as the rest, and send a portal session to a configuration or flow of your choosing.
+
 - `Disclosure(summary, *content)` (issue #16): a native `<details>` the theme styles — a toggle with a
   marker that turns when it opens, the Safari marker hidden — so site navigation and filters panels work
   without JavaScript or an app stylesheet. `open=True` starts it open; `open_from="lg"` keeps it open, with
