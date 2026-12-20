@@ -42,9 +42,9 @@ import json
 import logging
 import math
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Any
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -141,17 +141,52 @@ class Stripe:
 
     async def checkout(self, **params: Any) -> dict[str, Any]:
         """Create a Checkout Session directly (in an event handler, say); returns Stripe's answer."""
-        form = _stripe_form(self._absolute(params))
-        return dict(await self._call("POST", "/v1/checkout/sessions", form=form))
+        return await self.request("POST", "/v1/checkout/sessions", **self._absolute(params))
 
-    async def portal(self, customer: str, *, return_url: str | None = None) -> dict[str, Any]:
-        """Create a customer portal session (manage cards, subscriptions, invoices); returns its ``url``."""
-        form = self._absolute({"customer": customer, "return_url": return_url})
-        return dict(await self._call("POST", "/v1/billing_portal/sessions", form=form))
+    async def portal(self, customer: str, *, return_url: str | None = None, **params: Any) -> dict[str, Any]:
+        """Create a customer portal session (manage cards, subscriptions, invoices); returns its ``url``.
+
+        ``return_url`` may be a site path (``Stripe(base_url=...)`` makes it absolute). Any other keyword
+        goes to the API as given, nested values encoded Stripe's way: ``configuration="bpc_123"`` uses a
+        portal configuration you made through the API, and ``flow_data={"type": "payment_method_update"}``
+        sends the visitor straight to updating their payment method.
+        """
+        return await self.request(
+            "POST",
+            "/v1/billing_portal/sessions",
+            **self._absolute({"customer": customer, "return_url": return_url, **params}),
+        )
 
     async def customer(self, customer_id: str) -> dict[str, Any]:
         """The Stripe customer with this id, as returned by the API."""
-        return dict(await self._call("GET", f"/v1/customers/{quote(customer_id, safe='')}"))
+        return await self.request("GET", f"/v1/customers/{quote(customer_id, safe='')}")
+
+    async def subscription(self, subscription_id: str, *, expand: Sequence[str] = ()) -> dict[str, Any]:
+        """The subscription with this id, as returned by the API.
+
+        ``expand=["default_payment_method"]`` asks Stripe to fill the answer with the payment method's
+        details, so an account page can say which card is on file and when the next payment is due.
+        """
+        return await self.request("GET", f"/v1/subscriptions/{quote(subscription_id, safe='')}", expand=list(expand))
+
+    async def request(self, method: str, path: str, **params: Any) -> dict[str, Any]:
+        """Any call to the Stripe REST API, with the same encoding and errors as the methods above.
+
+        ``method`` is ``"GET"``, ``"POST"``, ``"DELETE"``, upper or lower case; ``path`` is the endpoint
+        after ``https://api.stripe.com`` (``"/v1/subscriptions/sub_123"``), quoted as needed. ``params``
+        are the arguments, encoded as Stripe's form (nested dicts and lists become ``a[b][0]=v``): a
+        ``GET`` carries them in the query string, the others in the body. The answer is Stripe's JSON
+        object; ``StripeError`` is raised when it answers with an error status::
+
+            await stripe.request("DELETE", "/v1/subscriptions/sub_123")
+            await stripe.request("GET", "/v1/invoices", customer="cus_123", limit=10)
+        """
+        form = _stripe_form(params) or None
+        method = method.upper()
+        if method == "GET" and form:  # a GET's arguments are query parameters, not a body
+            path = f"{path}?{urlencode(form)}"
+            form = None
+        return dict(await self._call(method, path, form=form))
 
     def _absolute(self, params: dict[str, Any], origin: str = "") -> dict[str, Any]:
         """``params`` with site paths made absolute: Stripe redirects to them from its own site."""
