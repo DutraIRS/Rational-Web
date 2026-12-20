@@ -7,15 +7,18 @@ from pydantic import BaseModel, Field
 from rational import (
     App,
     Button,
+    Checkbox,
     Column,
     Component,
     Event,
     Form,
     Input,
     Page,
+    Select,
     State,
     Style,
     Text,
+    Textarea,
     js,
 )
 from rational.testing import TestClient
@@ -55,6 +58,31 @@ def test_props_required_unknown_and_defaults():
         Greeting()
     with pytest.raises(TypeError, match="unexpected props: nmae"):
         Greeting(name="x", nmae="y")
+
+
+def test_form_controls_take_an_id_of_their_own():
+    # Two forms sharing a field name (a search box in the header, one in the filters) must not
+    # produce duplicate ids: the label, the help and the error slot all follow the id passed.
+    class Home(Page):
+        def render(self):
+            return Column(
+                Form(Input("Search", name="q", id="header-q", help="What are you looking for?")),
+                Form(
+                    Input("Search", name="q", id="filters-q", error="Too short"),
+                    Select("Size", ["S", "M"], name="size", id="filters-size"),
+                    Checkbox("Terms", name="terms", id="dialog-terms"),
+                    Textarea("Message", name="message", id="dialog-message"),
+                ),
+            )
+
+    page = TestClient(make_app(Home)).open("/")
+    html = page.html
+    assert 'id="header-q"' in html and 'for="header-q"' in html and 'id="header-q-help"' in html
+    assert 'id="filters-q"' in html and 'id="filters-q-error"' in html and 'for="filters-q"' in html
+    assert 'id="filters-size"' in html and 'id="dialog-terms"' in html and 'id="dialog-message"' in html
+    assert 'id="q"' not in html
+    ids = [el.attrs["id"] for el in page.dom.find_all() if "id" in el.attrs]
+    assert len(ids) == len(set(ids))
 
 
 def test_state_is_per_instance_and_only_the_owner_rerenders():
