@@ -55,12 +55,10 @@ def make_app():
 
 
 def test_page_errors_reach_the_hooks():
-    from starlette.testclient import TestClient as RawClient
-
     app, reported = make_app()
-    with RawClient(app, raise_server_exceptions=False) as raw:
-        response = raw.get("/boom")
-    assert response.status_code == 500
+    with TestClient(app, raise_server_exceptions=False) as client:  # no re-raise: read the 500 like a visitor
+        response = client.http.get("/boom")
+    assert response.status_code == 500 and response.text == "Internal Server Error"
     assert len(reported) == 1
     info = reported[0]
     assert info.kind == "page" and isinstance(info.exc, ValueError)
