@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
+from .responsive import DEFAULT_BREAKPOINTS
+
 ThemeMode = Literal["light", "dark", "system"]
 
 COLOR_TOKENS = (
@@ -113,7 +115,7 @@ class Theme:
             )
         parts.append(f":root[data-theme=dark]{{{dark}color-scheme:dark;}}")
         parts.append(f":root[data-theme=light]{{{light}color-scheme:light;}}")
-        return "".join(parts) + BASE_CSS
+        return "".join(parts) + BASE_CSS + _OPEN_FROM_CSS
 
 
 def _dash(name: str) -> str:
@@ -167,8 +169,27 @@ BASE_CSS = (
     "color:var(--rw-color-on-primary)}"
     "[role=option][data-current]{font-weight:650}"
     "dialog::backdrop{background:rgba(0,0,0,.5)}"
+    # The Disclosure component (<details>): a themed toggle with a marker that turns when it opens.
+    ".rw-disclosure>summary{display:flex;align-items:center;gap:var(--rw-space-sm);cursor:pointer;"
+    "list-style:none;padding:var(--rw-space-xs) 0;font-weight:600}"
+    ".rw-disclosure>summary::-webkit-details-marker{display:none}"
+    '.rw-disclosure>summary::after{content:"\\25BE";margin-left:auto;color:var(--rw-color-muted);'
+    "transition:transform var(--rw-motion) ease}"
+    ".rw-disclosure[open]>summary::after{transform:rotate(180deg)}"
+    ".rw-disclosure-content{display:flex;flex-direction:column;gap:var(--rw-space-md);"
+    "padding-top:var(--rw-space-xs)}"
     "@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:0.01ms!important;"
     "animation-iteration-count:1!important;transition-duration:0.01ms!important;scroll-behavior:auto!important}}"
+)
+
+# Disclosure(open_from=...): from the named breakpoint up, the content is always shown (the browser
+# hides what a closed <details> holds in ::details-content; this makes it visible) and the toggle is
+# plain text. The conditions come from the framework's default breakpoints, the one place the widths
+# live, so nothing copies them by hand to drift.
+_OPEN_FROM_CSS = "".join(
+    f'@media {bp.condition()}{{.rw-disclosure[data-open-from={name}]>summary{{display:none}}'
+    f'.rw-disclosure[data-open-from={name}]::details-content{{content-visibility:visible;display:contents}}}}'
+    for name, bp in sorted(DEFAULT_BREAKPOINTS.items(), key=lambda item: item[1].sort_key())
 )
 
 

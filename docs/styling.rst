@@ -127,3 +127,11 @@ mobile. ``Card``, ``Container``, ``Spacer``, ``Divider`` and the semantic ``Head
 ``Badge("new", tone="success")`` labels statuses, tags and counts (tones: ``neutral``,
 ``primary``, ``success``, ``warning``, ``danger``). ``Avatar("Ada Lovelace")`` shows a picture,
 or the person's initials when there is no ``src``.
+
+``Disclosure("Filters", *content)`` is a native ``<details>``: clicking the summary shows or hides
+the content without JavaScript, and the theme styles the toggle and its marker (which turns when
+it opens). ``open=True`` starts it open. ``open_from="lg"`` keeps it open, with no toggle, from
+that breakpoint up — folded navigation or filters on phones, an open section on a desktop; the
+widths come from the framework's own breakpoints, not copies. The WAI-ARIA pattern for site
+navigation on small screens is a disclosure like this, not ``role="menu"``, and ``Menu`` needs the
+runtime while ``Disclosure`` does not.

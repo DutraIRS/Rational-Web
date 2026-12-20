@@ -8,6 +8,7 @@ from typing import Any, Literal
 from .._tracking import dom_id
 from ..rendering.builder import h
 from ..rendering.nodes import Node
+from ..styling.responsive import DEFAULT_BREAKPOINTS
 from ..styling.style import Length, Style, merge
 from .basic import Heading
 
@@ -113,6 +114,38 @@ def Container(
     """A box up to ``max_width`` wide, centred, for the content of a page."""
     own = Style(width="100%", max_width=max_width, margin_x="auto", padding_x="md")
     return h(tag, *children, key=key, style=merge(own, style), **attrs)
+
+
+def Disclosure(
+    summary: Any,
+    *content: Any,
+    open: bool = False,
+    open_from: str | None = None,
+    style: Style | None = None,
+    key: str | int | None = None,
+    **attrs: Any,
+) -> Node:
+    """A native disclosure (``<details>``): clicking ``summary`` shows or hides ``content``, with no JavaScript.
+
+    The theme styles the toggle and its marker, which turns when it is open. ``open`` starts it open.
+    ``open_from`` names a breakpoint (``"lg"``): from that width up the content is always shown and
+    the summary becomes plain text — folded navigation or filters on phones, an open section on a
+    desktop. It uses the framework's default widths, so it does not follow ``App(breakpoints=...)``.
+
+    Raises ``ValueError`` for a ``open_from`` that is not a breakpoint name.
+    """
+    if open_from is not None and open_from not in DEFAULT_BREAKPOINTS:
+        raise ValueError(f"unknown breakpoint {open_from!r}; known: {sorted(DEFAULT_BREAKPOINTS)}")
+    return h(
+        "details",
+        h("summary", summary, class_="rw-disclosure-summary"),
+        h("div", *content, class_="rw-disclosure-content"),
+        open=True if open else None,
+        data_open_from=open_from,
+        key=key,
+        style=style,
+        **attrs,
+    )
 
 
 def Spacer(*, style: Style | None = None) -> Node:

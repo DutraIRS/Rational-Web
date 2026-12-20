@@ -10,6 +10,7 @@ from rational import (
     Checkbox,
     Column,
     Component,
+    Disclosure,
     Event,
     Form,
     Input,
@@ -83,6 +84,32 @@ def test_form_controls_take_an_id_of_their_own():
     assert 'id="q"' not in html
     ids = [el.attrs["id"] for el in page.dom.find_all() if "id" in el.attrs]
     assert len(ids) == len(set(ids))
+
+
+def test_a_disclosure_is_a_details_with_the_theme_classes():
+    class Home(Page):
+        def render(self):
+            return Disclosure("Filters", Text("year: 2026"), open=True, open_from="lg")
+
+    page = TestClient(make_app(Home)).open("/")
+    (details,) = page.dom.find_all("details")
+    assert details.attrs["data-open-from"] == "lg" and "open" in details.attrs
+    (summary,) = page.dom.find_all("summary")
+    assert summary.attrs["class"] == "rw-disclosure-summary" and "Filters" in summary.text
+    (content,) = page.dom.find_all("div", **{"class": "rw-disclosure-content"})
+    assert "year: 2026" in content.text
+
+
+def test_a_disclosure_starts_closed_and_open_from_must_be_a_breakpoint():
+    class Home(Page):
+        def render(self):
+            return Disclosure("Menu", Text("items"))
+
+    page = TestClient(make_app(Home)).open("/")
+    (details,) = page.dom.find_all("details")
+    assert "open" not in details.attrs and "data-open-from" not in details.attrs
+    with pytest.raises(ValueError, match="breakpoint"):
+        Disclosure("Menu", Text("items"), open_from="bogus")
 
 
 def test_state_is_per_instance_and_only_the_owner_rerenders():

@@ -145,6 +145,18 @@ def test_table_text_and_filter_properties(compiler):
     assert "border-collapse:separate" in compiler.compile(Style(border_collapse=False)).rules[0]
 
 
+def test_the_theme_styles_the_disclosure_and_its_open_from():
+    css = MODERN.css("system")
+    assert ".rw-disclosure>summary{display:flex" in css and "cursor:pointer" in css
+    assert ".rw-disclosure>summary::-webkit-details-marker{display:none}" in css  # Safari's marker
+    assert '.rw-disclosure>summary::after{content:"\\25BE"' in css  # the indicator, a themed colour
+    assert ".rw-disclosure[open]>summary::after{transform:rotate(180deg)}" in css
+    # open_from=lg: always open from 1024px up, with no toggle; the widths live in responsive.py only
+    assert "@media (min-width: 1024px){.rw-disclosure[data-open-from=lg]>summary{display:none}" in css
+    assert ".rw-disclosure[data-open-from=lg]::details-content{content-visibility:visible;display:contents}}" in css
+    assert css.count("data-open-from") == 16  # two rules per default breakpoint
+
+
 def test_identical_styles_share_one_class(compiler):
     a = compiler.compile(Style(padding=1) | Style(color="red"))
     b = compiler.compile(Style(color="red", padding=1))
