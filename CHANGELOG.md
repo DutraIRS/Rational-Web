@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `Disclosure(summary, *content)` (issue #16): a native `<details>` the theme styles — a toggle with a
+  marker that turns when it opens, the Safari marker hidden — so site navigation and filters panels work
+  without JavaScript or an app stylesheet. `open=True` starts it open; `open_from="lg"` keeps it open, with
+  no toggle, from that breakpoint up (its widths come from the framework's own breakpoints, so nothing
+  copies them by hand).
+- `Mailer.send(..., headers={...}, unsubscribe=url)` (issue #18): custom headers on any message, carried by
+  all three backends (SMTP, Resend, Postmark). Each header is checked like the rest (one line, a valid
+  name) and the ones the mailer writes itself are refused. `unsubscribe=url` writes the two
+  `List-Unsubscribe` headers of RFC 8058, which Gmail and Yahoo require of bulk senders.
+- `SQLJobStore(database)` (issue #19): jobs and schedules on the app's SQL database, for Postgres-only
+  deployments that no longer need Redis. Its tables (`rational_jobs`, `rational_job_keys`) are created on
+  first use and left alone by the app's migrations (they start with `rational_`). `claim` is one
+  `UPDATE ... RETURNING`, with `FOR UPDATE SKIP LOCKED` on Postgres, so workers never take the same job;
+  `release` deletes the claimed record and queues the retry in one transaction. Importable from
+  `rational.stores` or `rational.jobs`.
+- `App(error_page=ErrorPage)` (issue #21): a `Page` (with an annotated `message` prop, and `status` set to
+  the HTTP status) that answers instead of the small fixed error page — a 404 raised in `mount()`, a 403,
+  a path parameter that does not validate, a 500 — keeping the site's header, navigation and theme. If
+  rendering it fails, the fixed page answers instead.
+- `Admin.register(..., actions={"Approve": approve})` (issue #22): buttons beyond edit and delete. Each is
+  `async def approve(row) -> str | None` (a message to show, or `None`), appears on the row's page and, on
+  the list, runs for every selected row. It runs under the panel's `auth` and is logged as `admin.action`
+  with the user and the action's name.
+
 ### Fixed
 - An `async def` given as the `paths=` of a parameter route works now: the sitemap and the static export
   await it before listing the page's URLs. It used to fail with `TypeError: 'coroutine' object is not
@@ -16,7 +41,6 @@ All notable changes to this project are documented here. The format follows
   `rational_*` that are not in the app's metadata out of the comparison, so an `alembic check` step in CI
   passes too. Running such a migration would have signed everyone out. (#25)
 
-### Added
 - `Paged` is exported from `rational.backend`, next to `Database`, `Model`, `Repository`, `Service` and
   `remote`, so a service method that returns a page annotates it without importing from the module. (#23)
 - `TestClient(app, raise_server_exceptions=False)` answers a failing page with its 500 response instead of
