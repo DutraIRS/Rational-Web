@@ -15,8 +15,9 @@ from ..messages import Message
 from ..rendering.builder import EventValue, h
 from ..rendering.nodes import Node
 from ..styling.style import Style, merge
-from ._handlers import a_date, each_handler, one_of, text_of
-from .forms import CHECK_ROW, CONTROL, FIELD, _a11y, _bound, _field, _messages, _name_from
+from ._handlers import a_date, each_handler, many_of, one_of, text_of
+from .forms import CHECK_ROW, CHECKBOX, CONTROL, FIELD, _a11y, _bound, _field, _messages, _name_from
+from .layout import Grid
 
 if TYPE_CHECKING:
     from ..state import Binding
@@ -169,6 +170,98 @@ def RadioGroup(
 def _one_of_options(handler: EventValue, name: str, choices: list[tuple[str, str]]) -> EventValue:
     allowed = {value for value, _ in choices}
     return each_handler(handler, lambda fn: one_of(fn, name, allowed, Message("rw.choice.not_listed")))
+
+
+def CheckboxGroup(
+    label: str,
+    options: Sequence[Option],
+    *,
+    name: str | None = None,
+    value: Sequence[str] = (),
+    columns: int | None = None,
+    direction: Literal["vertical", "horizontal"] = "vertical",
+    required: bool = False,
+    disabled: bool = False,
+    help: str | None = None,
+    error: str | None = None,
+    hide_label: bool = False,
+    on_change: EventValue = None,
+    bind: Binding | None = None,
+    style: Style | None = None,
+    key: str | int | None = None,
+    **attrs: Any,
+) -> Node:
+    """Any number of the options, as native checkboxes in a ``fieldset`` with ``label`` as its legend.
+
+    ``options`` are values or ``(value, label)`` pairs, as for ``Select``; ``value`` is the subset that
+    starts ticked. A submit sends the ticked values as a list under ``name`` — ``[]`` when none is
+    ticked — so the handler's model takes ``list[str]``; ``on_change`` receives the whole list as it
+    changes, and ``bind=`` stores a list. Every value the server receives is checked against the
+    options, so a forged request is refused with a field error and the handler does not run.
+    ``required=True`` asks the browser for at least one ticked box. ``columns=n`` lays the options out
+    in ``n`` equal columns (one on mobile); ``direction="horizontal"`` puts them on one row.
+
+    Raises:
+        ValueError: ``options`` is empty, or an option's value is empty or repeated.
+    """
+    if bind is not None:
+        value, on_change = _bound(bind, on_change, "on_change")
+    choices = _choices(options)
+    if not choices or len(choices) != len(options) or any(not v for v, _ in choices):
+        raise ValueError("CheckboxGroup needs at least one option, each with its own non-empty value")
+    name = name or _name_from(label)
+    control_id = dom_id(name)
+    chosen = set(value)
+    boxes = [
+        h(
+            "label",
+            h(
+                "input",
+                type="checkbox",
+                id=f"{control_id}-{i}",
+                name=name,
+                value=choice,
+                checked=choice in chosen,
+                required=required,
+                disabled=disabled,
+                style=CHECKBOX,
+            ),
+            h("span", text),
+            for_=f"{control_id}-{i}",
+            style=merge(CHECK_ROW, Style(opacity=0.6, cursor="not-allowed") if disabled else None),
+        )
+        for i, (choice, text) in enumerate(choices)
+    ]
+    options_node = (
+        Grid(*boxes, columns=columns) if columns is not None else h("div", *boxes, style=RADIO_OPTIONS[direction])
+    )
+    handler = None if disabled or on_change is None else _many_of_options(on_change, name, choices)
+    group = h(
+        "fieldset",
+        h("legend", label, class_="rw-sr-only" if hide_label else None, style=None if hide_label else LEGEND),
+        options_node,
+        id=control_id,
+        role="group",
+        data_rw_checks=True,
+        aria_required="true" if required else None,
+        **_a11y(control_id, help, error),
+        on_change=handler,
+        style=FIELDSET,
+        **attrs,
+    )
+    return h(
+        "div",
+        group,
+        *_messages(control_id, name, help, error),
+        data_rw_field=True,
+        key=key,
+        style=merge(FIELD, style),
+    )
+
+
+def _many_of_options(handler: EventValue, name: str, choices: list[tuple[str, str]]) -> EventValue:
+    allowed = {value for value, _ in choices}
+    return each_handler(handler, lambda fn: many_of(fn, name, allowed, Message("rw.choice.not_listed")))
 
 
 def DatePicker(

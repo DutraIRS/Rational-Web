@@ -52,6 +52,22 @@ def one_of(handler: Callable[..., Any], field: str, allowed: Collection[str], me
     return checked
 
 
+def many_of(handler: Callable[..., Any], field: str, allowed: Collection[str], message: str) -> Callable[..., Any]:
+    """A handler that passes the browser's list of values on to ``handler`` only if each is in ``allowed``.
+
+    Anything else is refused with a field error (``message``) and ``handler`` does not run.
+    """
+
+    def checked(values: list[str]) -> Any:
+        for value in values:
+            if value not in allowed:
+                raise FieldError(field, message)
+        return handler(values)
+
+    _inherit_marks(handler, checked)
+    return checked
+
+
 def text_of(handler: Callable[..., Any], field: str, check: Callable[[str], str | None]) -> Callable[..., Any]:
     """A handler that passes the browser's text on to ``handler`` unless ``check`` returns a complaint."""
 

@@ -14,7 +14,18 @@ Native radio buttons in a ``fieldset`` (WAI-ARIA *Radio Group*; the browser prov
 
    RadioGroup("Plan", [("free", "Free"), ("pro", "Pro")], bind=self.bind("plan"), direction="horizontal")
 
-``on_change`` receives the chosen value. A forged value is refused.
+``on_change`` receives the chosen value. A forged value is refused. Its sibling ``CheckboxGroup``
+takes any number of the options::
+
+   CheckboxGroup("Opportunity types", [("postdoc", "Postdoc"), ("grant", "Grant"), ("visit", "Visit")],
+                 value=["grant"], columns=2)
+
+A submit sends the ticked values as a list (``[]`` when none is ticked), so the handler's model takes
+``list[str]``; ``on_change`` receives the whole list as it changes, and ``bind=`` stores a list. Every
+value the server receives is checked against the options, and a forged one is refused the same way.
+``columns=n`` lays the options out in ``n`` equal columns (one on mobile), ``direction="horizontal"``
+puts them on one row, and ``required=True`` asks the browser for at least one ticked box. A single
+``Checkbox`` takes ``value=`` for what its form sends when it is ticked.
 
 DatePicker
 ----------

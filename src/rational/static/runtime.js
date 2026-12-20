@@ -132,6 +132,7 @@
   }
 
   function valueOf(el) {
+    if (el.dataset.rwChecks !== undefined) return Array.from(el.querySelectorAll("input:checked"), (o) => o.value);
     if (el.getAttribute("role") === "radiogroup") return el.querySelector("input:checked")?.value ?? null;
     if (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) return el.checked;
     if (el instanceof HTMLSelectElement && el.multiple) return Array.from(el.selectedOptions, (o) => o.value);
@@ -143,6 +144,19 @@
     for (const [k, v] of new FormData(form)) {
       if (typeof v !== "string") continue;
       if (k in out) out[k] = [].concat(out[k], v); else out[k] = v;
+    }
+    // A checkbox group (two or more boxes of one name) sends a list, even when one or none is ticked.
+    // A single checkbox keeps sending its value or nothing, as before.
+    const groups = {};
+    for (const el of form.elements) {
+      if (el instanceof HTMLInputElement && el.type === "checkbox" && el.name && !el.disabled) {
+        groups[el.name] = (groups[el.name] || 0) + 1;
+      }
+    }
+    for (const [name, count] of Object.entries(groups)) {
+      if (count < 2) continue;
+      const value = out[name];
+      out[name] = value === undefined ? [] : Array.isArray(value) ? value : [value];
     }
     return out;
   }

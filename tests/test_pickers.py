@@ -1,11 +1,15 @@
-"""Radio group, date picker and combobox: markup, binding, and refusing values they did not offer."""
+"""Radio group, checkbox group, date picker and combobox: markup, binding, and refusing values they did not offer."""
 
 import datetime
 
 import pytest
+from pydantic import BaseModel
 
 from rational import (
     App,
+    Checkbox,
+    CheckboxGroup,
+    Column,
     Combobox,
     Component,
     DatePicker,
@@ -20,6 +24,7 @@ from rational.bots import limit
 from rational.testing import TestClient
 
 PLANS = [("free", "Free"), ("pro", "Pro"), ("team", "Team")]
+KINDS = [("a", "A"), ("b", "B"), ("c", "C")]
 
 
 def html_of(node):
@@ -469,3 +474,116 @@ def test_components_in_a_component_class_render():
             return [RadioGroup("Plan", PLANS), DatePicker("Start"), Combobox("City", CITIES)]
 
     assert html_of(Home()).count("<label") == 3 + 2
+
+
+# -- CheckboxGroup ---------------------------------------------------------------------------
+
+
+def test_a_checkbox_group_is_a_labelled_fieldset_of_checkboxes():
+    html = html_of(CheckboxGroup("Kinds", KINDS, value=["b"], help="Pick any", required=True))
+    assert "<fieldset" in html and 'role="group"' in html and "data-rw-checks" in html
+    assert "Kinds</legend>" in html
+    assert html.count('type="checkbox"') == 3 and html.count('name="kinds"') == 3
+    assert html.count("checked") == 1 and 'value="b"' in html
+    assert 'aria-required="true"' in html and html.count(" required") == 3
+    assert "Pick any" in html and "-help" in html
+
+
+def test_a_checkbox_group_ids_and_labels_match():
+    page = open_page(type("P", (Page,), {"render": lambda self: CheckboxGroup("Kinds", KINDS)}))
+    boxes = page.dom.find_all("input", type="checkbox")
+    labels = {el.attrs["for"]: el for el in page.dom.find_all("label") if el.attrs.get("for")}
+    assert {b.attrs["id"] for b in boxes} == set(labels)
+    assert [labels[b.attrs["id"]].text for b in boxes] == ["A", "B", "C"]
+
+
+def test_a_checkbox_group_lays_its_options_out_by_columns_or_direction():
+    stacked = html_of(CheckboxGroup("Kinds", KINDS))
+    gridded = html_of(CheckboxGroup("Kinds", KINDS, columns=2))
+    assert "grid-template-columns" not in stacked and "grid-template-columns:repeat(2,minmax(0,1fr))" in gridded
+    assert "flex-direction:row" in html_of(CheckboxGroup("Kinds", KINDS, direction="horizontal"))
+
+
+@pytest.mark.parametrize(
+    "options",
+    [[], ["a", "a"], [("", "None"), "b"]],
+    ids=["empty", "repeated", "empty value"],
+)
+def test_a_checkbox_group_refuses_options_it_cannot_render(options):
+    with pytest.raises(ValueError, match="CheckboxGroup needs"):
+        CheckboxGroup("Kinds", options)
+
+
+def test_a_checkbox_group_change_holds_the_whole_selection():
+    class Home(Page):
+        picked = State[list](factory=list)
+
+        def render(self):
+            return Column(CheckboxGroup("Kinds", KINDS, on_change=self.pick), Text(",".join(self.picked)))
+
+        async def pick(self, values):
+            self.picked = values
+
+    page = open_page(Home)
+    (fieldset,) = page.dom.find_all("fieldset")
+    page.fire(fieldset.attrs["data-rw-on-change"], {"value": ["a", "c"]})
+    assert "a,c" in page.text
+    page.fire(fieldset.attrs["data-rw-on-change"], {"value": []})
+    assert "a" not in page.text  # unticking everything empties the selection
+
+
+def test_a_forged_checkbox_value_is_refused_with_a_field_error():
+    class Home(Page):
+        picked = State[list](factory=list)
+
+        def render(self):
+            return CheckboxGroup("Kinds", KINDS, on_change=self.pick)
+
+        async def pick(self, values):
+            self.picked = values
+
+    page = open_page(Home)
+    (fieldset,) = page.dom.find_all("fieldset")
+    page.fire(fieldset.attrs["data-rw-on-change"], {"value": ["a", "forged"]}, check=False)
+    error = page.last["error"]
+    assert error["code"] == "validation_error" and error["details"][0]["field"] == "kinds"
+
+
+def test_a_checkbox_group_binds_to_a_list_state():
+    class Home(Page):
+        picked = State[list](factory=list)
+
+        def render(self):
+            return CheckboxGroup("Kinds", KINDS, bind=self.bind("picked"))
+
+    page = open_page(Home)
+    (fieldset,) = page.dom.find_all("fieldset")
+    page.fire(fieldset.attrs["data-rw-on-change"], {"value": ["b"]})
+    (ticked,) = page.dom.find_all("input", value="b")
+    assert "checked" in ticked.attrs
+    (other,) = page.dom.find_all("input", value="a")
+    assert "checked" not in other.attrs
+
+
+def test_a_submit_sends_the_ticked_values_as_a_list_even_when_none_is_ticked():
+    class Pick(BaseModel):
+        kinds: list[str] = []
+
+    class Home(Page):
+        done = State("")
+
+        def render(self):
+            return Form(CheckboxGroup("Kinds", KINDS, value=["b"]), Text(self.done), on_submit=self.save)
+
+        async def save(self, data: Pick):
+            self.done = f"picked: [{','.join(data.kinds)}]"
+
+    page = open_page(Home)
+    page.submit({"kinds": ["a", "b"]})
+    assert "picked: [a,b]" in page.text
+    page.submit({"kinds": []})  # nothing ticked: an empty list, not a missing key
+    assert "picked: []" in page.text
+
+
+def test_a_single_checkbox_sends_the_value_it_is_given():
+    assert 'value="postdoc"' in html_of(Checkbox("Postdocs", name="kinds", value="postdoc"))

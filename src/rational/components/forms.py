@@ -266,6 +266,7 @@ def Checkbox(
     *,
     name: str | None = None,
     id: str | None = None,
+    value: str = "true",
     checked: bool = False,
     disabled: bool = False,
     help: str | None = None,
@@ -276,7 +277,7 @@ def Checkbox(
     key: str | int | None = None,
     **attrs: Any,
 ) -> Node:
-    """``on_change`` handlers receive ``True``/``False``."""
+    """``on_change`` handlers receive ``True``/``False``. ``value`` is what the form sends when it is ticked."""
     if bind is not None:
         checked, on_change = _bound(bind, on_change, "on_change")
     name = name or _name_from(label)
@@ -286,7 +287,7 @@ def Checkbox(
         type="checkbox",
         id=control_id,
         name=name,
-        value="true",
+        value=value,
         checked=checked,
         disabled=disabled,
         **_a11y(control_id, help, error),
