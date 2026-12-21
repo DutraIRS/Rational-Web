@@ -28,7 +28,13 @@ session (required for a link that names a ``customer``), and it expires after an
 (``Stripe(link_ttl=...)``). Prefetches and requests from other pages' ``<img>`` tags are refused, so
 only a click creates a Checkout Session. To create one from a ``POST`` instead, call
 ``await stripe.checkout(...)`` in an event handler and ``raise redirect(session["url"])``.
-``stripe.portal(customer_id, return_url=...)`` creates a customer portal session.
+``stripe.portal(customer_id, return_url=...)`` creates a customer portal session; other keywords go
+to the API as given — ``configuration="bpc_123"`` for a portal configuration you made, or
+``flow_data={"type": "payment_method_update"}`` to send the visitor straight to one flow.
+``stripe.customer(id)`` and ``stripe.subscription(id, expand=[...])`` read a customer and a
+subscription (``expand=["default_payment_method"]`` fills in the card on file), and
+``await stripe.request(method, path, **params)`` calls any other endpoint of the REST API with the
+same parameter encoding and ``StripeError`` when Stripe refuses.
 ``base_url`` makes site paths (``/done``) absolute everywhere; without it they must be absolute
 URLs, except in ``--dev`` (a request's ``Host`` header can be forged, and would choose where Stripe
 sends the customer back). Webhook handlers run only after the ``Stripe-Signature`` header is checked

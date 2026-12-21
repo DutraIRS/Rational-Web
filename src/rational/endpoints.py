@@ -3,6 +3,7 @@ the development tools, and the error handlers."""
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
@@ -25,6 +26,8 @@ from .wire import CSRF_PATH, EVENT_PATH, STREAM_PATH, UPLOAD_PATH, WS_PATH
 
 if TYPE_CHECKING:
     from .app import App
+
+log = logging.getLogger("rational")
 
 IMMUTABLE = {"Cache-Control": "public, max-age=31536000, immutable"}
 NO_STORE = {"Cache-Control": "no-store"}
@@ -177,7 +180,7 @@ def _http_error(app: App) -> Callable[[Request, StarletteHTTPException], Awaitab
         wants_html = "text/html" in request.headers.get("accept", "")
         if wants_html and request.method == "GET" and not request.url.path.startswith("/_rational/"):
             message = Message("rw.page.not_found") if exc.status_code == 404 else str(exc.detail)
-            return error_page(app, request, exc.status_code, message)
+            return await error_page(app, request, exc.status_code, message)
         return await http_exception_handler(request, exc)
 
     return http_error
@@ -189,6 +192,11 @@ def _server_error(app: App) -> Callable[[Request, Exception], Awaitable[Response
         context = ctx if isinstance(ctx, Context) else None
         await app.report_error(exc, "page", "unhandled request error", request=request, context=context)
         text = (context or Context(app, request)).localize(Message("rw.error.server"))
+        if app.error_page is not None:  # the site's own 500 page, in its layout; the plain text below is the fallback
+            try:
+                return await error_page(app, request, 500, str(text))
+            except Exception:  # whatever goes wrong now, the visitor still gets an answer
+                log.exception("could not render the app's error page for an unhandled exception")
         response = PlainTextResponse(str(text), status_code=500)
         if context is not None:
             await app.finish(request, response, context)

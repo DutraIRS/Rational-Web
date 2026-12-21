@@ -42,6 +42,7 @@ from pydantic_core import to_jsonable_python
 from .concurrency import cancel_and_wait
 from .redisclient import RedisBacked
 from .stores import MemorySessionDriver, RedisSessionDriver, claim_once
+from .stores import SQLJobStore as SQLJobStore  # re-exported: the SQL store of Jobs, next to the other two
 
 if TYPE_CHECKING:
     from .app import App

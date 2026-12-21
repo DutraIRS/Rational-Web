@@ -1,4 +1,4 @@
-"""Background jobs: queueing, validation, retries, leases, schedules, and both stores."""
+"""Background jobs: queueing, validation, retries, leases, schedules, and all three stores."""
 
 import asyncio
 import inspect
@@ -12,18 +12,24 @@ import pytest
 from pydantic import BaseModel
 
 from rational import App
-from rational.jobs import Jobs, MemoryJobStore, RedisJobStore
+from rational.jobs import Jobs, MemoryJobStore, RedisJobStore, SQLJobStore
 
-STORES = ["memory", "redis"] + (["real-redis"] if os.environ.get("RATIONAL_TEST_REDIS") else [])
+STORES = ["memory", "redis", "sql"] + (["real-redis"] if os.environ.get("RATIONAL_TEST_REDIS") else [])
 
 
 @pytest.fixture(params=STORES)
 def store(request):
     if request.param == "memory":
-        return MemoryJobStore()
-    if request.param == "real-redis":  # a fresh prefix, so tests sharing the server never meet
-        return RedisJobStore(url=os.environ["RATIONAL_TEST_REDIS"], prefix=f"test:{uuid.uuid4().hex}")
-    return RedisJobStore(fakeredis.FakeAsyncRedis())
+        store: MemoryJobStore | RedisJobStore | SQLJobStore = MemoryJobStore()
+    elif request.param == "real-redis":  # a fresh prefix, so tests sharing the server never meet
+        store = RedisJobStore(url=os.environ["RATIONAL_TEST_REDIS"], prefix=f"test:{uuid.uuid4().hex}")
+    elif request.param == "sql":
+        tmp_path = request.getfixturevalue("tmp_path")
+        store = SQLJobStore(f"sqlite+aiosqlite:///{(tmp_path / 'jobs.db').as_posix()}")
+    else:
+        store = RedisJobStore(fakeredis.FakeAsyncRedis())
+    yield store
+    asyncio.run(store.close())  # the SQL store holds the database file: let it go before the cleanup
 
 
 class Order(BaseModel):
@@ -273,3 +279,20 @@ async def test_once_is_granted_again_after_its_time(monkeypatch):
     now = time.monotonic()
     monkeypatch.setattr(time, "monotonic", lambda: now + 61)
     assert await store.once("a", 60)
+
+
+async def test_the_sql_store_runs_queued_jobs_end_to_end(tmp_path):
+    store = SQLJobStore(f"sqlite+aiosqlite:///{(tmp_path / 'jobs.db').as_posix()}")
+    jobs = Jobs(store=store)
+    seen = []
+
+    @jobs.job()
+    async def crawl(url: str) -> None:
+        seen.append(url)
+
+    await crawl.enqueue("https://x.example/a")
+    await crawl.enqueue_in(-1, "https://x.example/b")  # due at once
+    assert await jobs.run_pending() == 2
+    assert sorted(seen) == ["https://x.example/a", "https://x.example/b"]
+    assert await jobs.run_pending() == 0
+    await store.close()

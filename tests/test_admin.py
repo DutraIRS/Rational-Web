@@ -347,3 +347,61 @@ def test_the_bar_marks_the_current_model_and_delete_waits_for_a_selection(tmp_pa
     (box,) = listing.dom.find_all("input", **{"aria-label": "Select 1"})
     listing.fire(box.attrs["data-rw-on-change"], {"value": True})
     assert "Delete the selected rows" in listing.text
+
+
+# -- row actions -------------------------------------------------------------------------------------------
+
+
+def test_an_action_runs_on_a_row_shows_its_message_and_is_logged(tmp_path, caplog):
+    done = []
+
+    async def approve(row):
+        done.append(row.title)
+        return f"approved {row.title}"
+
+    app, db, _ = make(tmp_path, actions={"Approve": approve})
+    (key,) = seed(db, 1)
+    page = client(app).open(f"/admin/notes/{key}")
+    assert "Approve" in page.text
+    with caplog.at_level(logging.INFO, logger="rational"):
+        page.click("Approve")
+    assert done == ["note 0"]
+    assert "approved note 0" in page.text  # the action's message
+    assert ("admin.action", "ada", str(key)) in events(caplog)
+
+
+def test_an_action_without_a_message_says_done_and_an_unknown_one_is_refused(tmp_path):
+    async def star(row): ...
+
+    app, db, admin = make(tmp_path, actions={"Star": star})
+    (key,) = seed(db, 1)
+    page = client(app).open(f"/admin/notes/{key}")
+    page.click("Star")
+    assert "Done." in page.text
+    with pytest.raises(ValueError, match="not an action"):
+        asyncio.run(admin.models["notes"].run("Nope", key, "ada"))
+
+
+def test_an_action_runs_for_every_selected_row_on_the_list(tmp_path):
+    seen = []
+
+    async def poke(row):
+        seen.append(row.id)
+
+    app, db, _ = make(tmp_path, actions={"Poke the rows": poke})
+    keys = seed(db, 3)
+    page = client(app).open("/admin/notes")
+    assert "Poke the rows" not in page.text  # nothing selected yet, nothing to run it on
+    for key in (keys[0], keys[2]):
+        (box,) = page.dom.find_all("input", **{"aria-label": f"Select {key}"})
+        page.fire(box.attrs["data-rw-on-change"], {"value": True})
+    page.click("Poke the rows")
+    assert sorted(seen) == [keys[0], keys[2]] and "Ran on 2 rows" in page.text
+
+def test_bad_actions_are_refused_when_the_model_is_registered(tmp_path):
+    async def approve(row): ...
+
+    with pytest.raises(ValueError, match="needs the label"):
+        make(tmp_path, actions={"": approve})
+    with pytest.raises(TypeError, match="takes the row"):
+        make(tmp_path, actions={"Approve": "nope"})

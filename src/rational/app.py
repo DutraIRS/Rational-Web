@@ -9,12 +9,13 @@ import logging
 import os
 import secrets
 import traceback
-from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from importlib import resources
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
 
 from fastapi import FastAPI, Request, Response
+from fastapi.responses import RedirectResponse
 from starlette.requests import HTTPConnection
 from starlette.types import Receive, Scope, Send
 
@@ -29,21 +30,26 @@ from .context import Context
 from .dev import BOOT_PATH, DEV_SCRIPT_PATH, is_dev_environment
 from .dev import error_page as dev_error_page
 from .devstate import outlive_reloads
-from .errors import ErrorInfo
+from .errors import ErrorInfo, RationalError, Redirect
 from .health import Health
 from .http import (
+    CSRF_HEADER,
     SESSION_COOKIE,
     THEME_COOKIE,
     BodyLimitMiddleware,
     ScopedCORS,
     SecurityHeadersMiddleware,
     StaticDirectory,
+    base_path,
     content_security_policy,
+    csrf_ok,
+    json_error,
 )
 from .i18n import I18n
 from .limits import Limits
 from .livesession import SessionSync
 from .logging import Logging, TelemetryMiddleware, hide_secrets_in_access_log
+from .messages import Message
 from .pages import PageRoute, PathValues
 from .pagestore import PageStore
 from .resume import PageResumer
@@ -73,6 +79,9 @@ log = logging.getLogger("rational")
 P = TypeVar("P", bound=type[Page])
 T = TypeVar("T", bound=type)
 S = TypeVar("S", bound=type)
+F = TypeVar("F", bound=Callable[..., Any])
+
+HTTP_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE"})
 
 
 class Closeable(Protocol):
@@ -96,6 +105,34 @@ def _theme_css(theme: Theme | None, mode: ThemeMode, adapter: Adapter | None, *,
     if view_transitions:  # animated page changes: full loads (supporting browsers) and client navigation
         css += "@view-transition{navigation:auto}"
     return css
+
+
+def _check_error_page(error_page: type[Page] | None) -> None:
+    """The app's error page must be a ``Page`` class with a ``message`` prop; checked when the app is built,
+    so a mistake names the line that made the app, not the first request that fails."""
+    if error_page is None:
+        return
+    if not (isinstance(error_page, type) and issubclass(error_page, Page)):
+        raise TypeError("error_page must be a Page subclass")
+    if "message" not in error_page._rw_props:
+        raise TypeError(f"{error_page.__name__} needs an annotated prop 'message' to be an error page")
+
+
+def _csrf_refusal(request: Request, ctx: Context) -> Response | None:
+    """The answer to a cross-site call with the visitor's cookies: the CSRF check of ``App.endpoint``.
+
+    With a framework session the token must match. Without one, a call that carries cookies must carry the
+    ``X-RW-CSRF`` header anyway (even empty), or an ``Authorization`` header: another site cannot add either
+    without a CORS preflight, which these routes never grant with credentials. Unlike ``@remote`` the body
+    may be any media type: an endpoint is exactly for callers that send something else (a form, a webhook).
+    """
+    session = ctx.peek_session()
+    if session is not None:
+        if not csrf_ok(request, session):
+            return json_error(403, "csrf", Message("rw.error.csrf"), context=ctx)
+    elif request.cookies and CSRF_HEADER not in request.headers and "authorization" not in request.headers:
+        return json_error(403, "csrf", "Missing CSRF header")
+    return None
 
 
 class App:
@@ -149,11 +186,14 @@ class App:
         stylesheets: Sequence[str | Asset] = (),
         scripts: Sequence[str | Asset] = (),
         storage: Storage | None = None,
+        error_page: type[Page] | None = None,
     ) -> None:
         if sync_handlers not in ("loop", "thread"):
             raise ValueError("sync_handlers must be 'loop' or 'thread'")
+        _check_error_page(error_page)
         if "*" in cors_origins and len(cors_origins) > 1:
             raise ValueError("cors_origins: use '*' on its own, or list the allowed origins")
+        self.error_page = error_page
         self.api_only = api_only
         self.fine_patches = fine_patches
         self.websocket = websocket and not api_only
@@ -270,12 +310,13 @@ class App:
         *,
         title: str | None = None,
         auth: Auth | None = None,
-        paths: PathValues | Callable[[], PathValues] | None = None,
+        paths: PathValues | Callable[[], PathValues | Awaitable[PathValues]] | None = None,
     ) -> Callable[[P], P]:
         """Register a ``Page`` subclass at ``path``. ``{name}`` segments become typed props.
 
         ``paths`` lists the parameter values a static export writes, one page each, such as
-        ``[{"slug": "faq"}, {"slug": "install"}]``; or a function returning them.
+        ``[{"slug": "faq"}, {"slug": "install"}]``; or a function returning them — an ``async
+        def`` works too, so the slugs can come from a database query.
         """
         if self.api_only:
             raise TypeError("this App is api_only=True and serves no pages; remove api_only or use @app.service")
@@ -313,6 +354,78 @@ class App:
             return cls
 
         return decorator
+
+    def endpoint(
+        self,
+        path: str,
+        *,
+        methods: Sequence[str] = ("GET",),
+        csrf: bool = True,
+        name: str | None = None,
+    ) -> Callable[[F], F]:
+        """Register a plain HTTP endpoint at ``path``, for callers that are not this app's browser: a mail
+        client's one-click unsubscribe (RFC 8058), another service's webhook.
+
+        The handler receives the request's :class:`~rational.Context` — ``context.request`` is the Starlette
+        request, ``context.session`` the visitor's session when they carry the cookie — and returns a
+        ``Response``; a ``def`` handler runs in a worker thread like any other. The app's ``on_error`` hooks
+        hear of a raising handler (as ``kind="endpoint"``) and the answer is a 500; a ``RationalError`` such
+        as ``redirect("/somewhere")`` or ``NotFound`` becomes its own status and headers. Either way the
+        session is persisted (``app.finish``) before the answer goes out.
+
+        Unlike ``@remote`` there is no JSON-only rule, and with ``csrf=False`` there is no cross-site check
+        at all: the handler authenticates the caller itself (a signed token in the URL, a verified webhook
+        signature) — a mail client's POST carries no cookies and no headers. With ``csrf=True`` (the default)
+        the request must pass the same check ``@remote`` does. ``methods`` is one or more HTTP verbs, and
+        ``name`` is the route's name for ``url_path_for`` (default: the handler's).
+
+            @app.endpoint("/email/unsubscribe", methods=["POST"], csrf=False)
+            async def one_click(context: Context) -> Response:
+                ...  # verify the signed token in the query, mark the address unsubscribed
+                return Response(status_code=200)
+
+        Raises:
+            ValueError: ``methods`` is not a list of HTTP verbs.
+            TypeError: the handler returned something other than a ``Response`` (checked per call, and
+                reported through the error hooks).
+        """
+        verbs = [method.upper() for method in methods]
+        if not verbs or any(method not in HTTP_METHODS for method in verbs):
+            raise ValueError(f"endpoint {path!r} takes HTTP verbs, got {methods!r}")
+
+        def decorate(fn: F) -> F:
+            async def handle(request: Request) -> Response:
+                ctx = await self.context_for(request)
+                try:
+                    refusal = _csrf_refusal(request, ctx) if csrf else None
+                    if refusal is not None:
+                        await self.finish(request, refusal, ctx)
+                        return refusal
+                    result = await maybe_await(fn(ctx))
+                    if not isinstance(result, Response):
+                        raise TypeError(f"the handler of {path!r} returned {type(result).__name__}, not a Response")
+                    await self.finish(request, result, ctx)
+                    return result
+                except Redirect as e:  # on purpose: the answer is the redirect itself
+                    base = base_path(request)
+                    url = base + e.url if e.url.startswith("/") and not e.url.startswith("//") else e.url
+                    answer: Response = RedirectResponse(url, status_code=e.status)
+                    await self.finish(request, answer, ctx)
+                    return answer
+                except RationalError as e:
+                    answer = json_error(e.status, e.code, e.message, details=e.details, headers=e.headers, context=ctx)
+                    await self.finish(request, answer, ctx)
+                    return answer
+                except Exception as e:  # noqa: BLE001 - a 500, and the error hooks hear of it
+                    await self.report_error(e, "endpoint", f"error in endpoint {path}", request=request, context=ctx)
+                    answer = json_error(500, "internal", Message("rw.error.internal"), context=ctx)
+                    await self.finish(request, answer, ctx)
+                    return answer
+
+            self.fastapi.add_api_route(path, handle, methods=verbs, include_in_schema=False, name=name or fn.__name__)
+            return fn
+
+        return decorate
 
     def socket(self, path: str) -> Callable[[S], S]:
         """Register a :class:`~rational.Socket` class to answer WebSocket connections at ``path``."""

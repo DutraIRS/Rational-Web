@@ -38,12 +38,19 @@ from sqlalchemy.pool import NullPool
 db = context.config.attributes["rational_db"]
 
 
+def include_object(obj, name, type_, reflected, compare_to):
+    # Tables Rational's own stores create for themselves (the "rational_" prefix, like the
+    # session store's): they are not the app's to migrate, so autogenerate must leave them be.
+    return not (type_ == "table" and reflected and compare_to is None and name.startswith("rational_"))
+
+
 def run_migrations(connection):
     context.configure(
         connection=connection,
         target_metadata=db.metadata,
         compare_type=True,
         render_as_batch=connection.dialect.name == "sqlite",
+        include_object=include_object,
     )
     with context.begin_transaction():
         context.run_migrations()

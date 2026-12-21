@@ -104,6 +104,104 @@ def test_explicit_display_wins_over_layout(compiler):
     assert css.count("display:") == 1 and "display:inline-flex" in css
 
 
+def test_line_clamp_writes_the_webkit_box(compiler):
+    css = compiler.compile(Style(line_clamp=2)).rules[0]
+    assert "display:-webkit-box" in css
+    assert "-webkit-line-clamp:2" in css
+    assert "-webkit-box-orient:vertical" in css
+    assert "overflow:hidden" in css
+
+
+def test_line_clamp_leaves_an_explicit_display_and_overflow_alone(compiler):
+    css = compiler.compile(Style(line_clamp=3, display="block", overflow="auto")).rules[0]
+    assert "display:block" in css and "overflow:auto" in css
+    assert "display:-webkit-box" not in css and "overflow:hidden" not in css
+    assert "-webkit-line-clamp:3" in css and "-webkit-box-orient:vertical" in css
+
+
+def test_line_clamp_needs_a_number_of_lines():
+    with pytest.raises(StyleError, match="number of lines"):
+        Style(line_clamp="2")
+
+
+def test_table_text_and_filter_properties(compiler):
+    css = compiler.compile(
+        Style(
+            border_collapse=True,
+            vertical_align="top",
+            overflow_wrap="anywhere",
+            word_break="break-word",
+            filter="drop-shadow(0 1px 2px black)",
+        )
+    ).rules[0]
+    for expected in (
+        "border-collapse:collapse",
+        "vertical-align:top",
+        "overflow-wrap:anywhere",
+        "word-break:break-word",
+        "filter:drop-shadow(0 1px 2px black)",
+    ):
+        assert expected in css
+    assert "border-collapse:separate" in compiler.compile(Style(border_collapse=False)).rules[0]
+
+
+def test_the_theme_styles_the_disclosure_and_its_open_from():
+    css = MODERN.css("system")
+    assert ".rw-disclosure>summary{display:flex" in css and "cursor:pointer" in css
+    assert ".rw-disclosure>summary::-webkit-details-marker{display:none}" in css  # Safari's marker
+    assert '.rw-disclosure>summary::after{content:"\\25BE"' in css  # the indicator, a themed colour
+    assert ".rw-disclosure[open]>summary::after{transform:rotate(180deg)}" in css
+    # open_from=lg: always open from 1024px up, with no toggle; the widths live in responsive.py only
+    assert "@media (min-width: 1024px){.rw-disclosure[data-open-from=lg]>summary{display:none}" in css
+    assert ".rw-disclosure[data-open-from=lg]::details-content{content-visibility:visible;display:contents}}" in css
+    assert css.count("data-open-from") == 16  # two rules per default breakpoint
+
+
+# -- readability -------------------------------------------------------------------------------------------
+
+
+def _luminance(hex_color: str) -> float:
+    """The WCAG 2 relative luminance of a ``#rrggbb`` color."""
+    channels = [int(hex_color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4 for channel in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def _contrast(first: str, second: str) -> float:
+    """The WCAG 2 contrast ratio of two ``#rrggbb`` colors: from 1 to 21."""
+    lighter, darker = sorted((_luminance(first), _luminance(second)), reverse=True)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+_TEXT_ON_COLOR = (
+    ("on_background", "background"),
+    ("on_surface", "surface"),
+    ("on_surface", "surface_alt"),
+    ("muted", "surface"),
+    ("muted", "background"),
+    ("primary", "surface"),  # links
+    ("on_primary", "primary"),  # button labels
+    ("on_primary", "primary_hover"),
+    ("on_secondary", "secondary"),
+    ("on_danger", "danger"),
+    ("success_text", "surface"),
+    ("warning_text", "surface"),
+    ("danger_text", "surface"),
+)
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+@pytest.mark.parametrize("name", sorted(PRESETS))
+def test_theme_text_is_readable(name, mode):
+    """WCAG AA for normal text: every theme, in both modes, keeps 4.5:1 on its own colors."""
+    colors = getattr(PRESETS[name], mode)
+    for foreground, background in _TEXT_ON_COLOR:
+        assert _contrast(colors[foreground], colors[background]) >= 4.5, (
+            f"{name} ({mode}): {foreground} ({colors[foreground]}) on {background} ({colors[background]}) "
+            f"is {_contrast(colors[foreground], colors[background]):.2f}:1"
+        )
+
+
 def test_identical_styles_share_one_class(compiler):
     a = compiler.compile(Style(padding=1) | Style(color="red"))
     b = compiler.compile(Style(color="red", padding=1))

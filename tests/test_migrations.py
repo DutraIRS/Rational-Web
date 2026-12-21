@@ -113,3 +113,33 @@ def test_app_without_a_database_is_rejected(tmp_path, monkeypatch):
     main(["db", "init"])
     with pytest.raises(SystemExit, match="no database"):
         main(["db", "upgrade", "plain.py"])
+
+
+def test_autogenerate_leaves_the_framework_tables_alone(project):
+    # SQLSessionDriver creates rational_sessions in the app's own database on first use; the table
+    # is not in the app's metadata, and a migration that dropped it would sign everyone out.
+    (project / "app.py").write_text(
+        textwrap.dedent(APP)
+        + textwrap.dedent(
+            '''
+
+            import asyncio
+
+            from rational.stores import SQLSessionDriver
+
+
+            async def warm_up():
+                await SQLSessionDriver("sqlite+aiosqlite:///notes.db").get("warm-up")  # creates rational_sessions
+
+
+            asyncio.run(warm_up())
+            '''
+        ),
+        encoding="utf-8",
+    )
+    main(["db", "init"])
+    main(["db", "revision", "app.py", "-m", "add notes", "--autogenerate"])
+    (version,) = (project / "migrations" / "versions").glob("*.py")
+    text = version.read_text(encoding="utf-8")
+    assert "notes" in text
+    assert "rational_sessions" not in text  # the session store's table is not the app's to migrate

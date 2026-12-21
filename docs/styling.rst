@@ -26,7 +26,11 @@ Values
   light/dark switching needs no re-render.
 * Shorthands: ``layout="vertical"|"horizontal"``, ``padding_x``/``padding_y``,
   ``margin_x``/``margin_y``, ``columns=3`` (equal grid tracks), ``border=True``,
-  ``transition=True``.
+  ``transition=True``, ``border_collapse=True`` (``False`` is ``separate``),
+  ``line_clamp=2`` (two lines of text, then an ellipsis: it writes the ``-webkit-box`` set,
+  and an explicit ``display``/``overflow`` on the same style wins).
+* Table cells, long text and image filters: ``vertical_align``, ``overflow_wrap`` (``anywhere``),
+  ``word_break``, ``filter`` (``drop-shadow(0 1px 2px black)``).
 * Anything else: ``raw={"text-underline-offset": "3px"}``.
 
 Values containing ``; { } < >`` or ``/*`` are rejected when the ``Style`` is created, so
@@ -123,3 +127,11 @@ mobile. ``Card``, ``Container``, ``Spacer``, ``Divider`` and the semantic ``Head
 ``Badge("new", tone="success")`` labels statuses, tags and counts (tones: ``neutral``,
 ``primary``, ``success``, ``warning``, ``danger``). ``Avatar("Ada Lovelace")`` shows a picture,
 or the person's initials when there is no ``src``.
+
+``Disclosure("Filters", *content)`` is a native ``<details>``: clicking the summary shows or hides
+the content without JavaScript, and the theme styles the toggle and its marker (which turns when
+it opens). ``open=True`` starts it open. ``open_from="lg"`` keeps it open, with no toggle, from
+that breakpoint up — folded navigation or filters on phones, an open section on a desktop; the
+widths come from the framework's own breakpoints, not copies. The WAI-ARIA pattern for site
+navigation on small screens is a disclosure like this, not ``role="menu"``, and ``Menu`` needs the
+runtime while ``Disclosure`` does not.

@@ -296,10 +296,17 @@ class TestClient:
 
     __test__ = False  # not a pytest test class
 
-    def __init__(self, app: App, *, address: str | None = None) -> None:
-        """``address``: the IP address the requests come from, to test what is limited per address."""
+    def __init__(
+        self, app: App, *, address: str | None = None, raise_server_exceptions: bool = True
+    ) -> None:
+        """``address``: the IP address the requests come from, to test what is limited per address.
+
+        ``raise_server_exceptions=False``: a page that fails answers its 500 response instead of the
+        test seeing its exception, so the error page, its status and its headers can be checked.
+        """
         self.app = app
-        self.http = _StarletteClient(app if address is None else _from_address(app, address))
+        target = app if address is None else _from_address(app, address)
+        self.http = _StarletteClient(target, raise_server_exceptions=raise_server_exceptions)
 
     def __enter__(self) -> Self:
         self.http.__enter__()

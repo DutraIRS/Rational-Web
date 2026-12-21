@@ -249,7 +249,8 @@ non-zero if nothing could be exported. The same export is available from code as
 :func:`rational.export.export_site`.
 
 A route with path parameters is exported once per value listed in ``paths`` (a list, or a function
-returning one), so one class can produce a whole documentation site::
+returning one — an ``async def`` works too, so a database query can bring the values), so one class
+can produce a whole documentation site::
 
    @app.page("/docs/{slug}.html", paths=[{"slug": slug} for slug in DOCS])
    class Doc(Page):

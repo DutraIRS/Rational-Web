@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
 import re
 import secrets
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote, urlencode
@@ -17,6 +18,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from . import access, dev
 from .component import Page
+from .concurrency import maybe_await
 from .context import Context
 from .devstate import carry_over
 from .document import render_document
@@ -63,7 +65,7 @@ class PageRoute:
     page: type[Page]
     title: str | None = None
     auth: Auth | None = None
-    paths: PathValues | Callable[[], PathValues] | None = None  # parameter values to export
+    paths: PathValues | Callable[[], PathValues | Awaitable[PathValues]] | None = None  # parameter values to export
     adapters: dict[str, TypeAdapter[Any]] = field(init=False)
 
     def __post_init__(self) -> None:
@@ -78,7 +80,7 @@ class PageRoute:
         self.adapters = {p: TypeAdapter(annotation) for p, annotation in _path_types(self.page, params).items()}
         self.auth = self.page.auth if self.auth is None else self.auth
         access.needs(self.auth)  # a mistake such as auth="admin" fails when the page is declared
-        if self.paths is not None and not callable(self.paths):
+        if self.paths is not None and not callable(self.paths) and not inspect.isawaitable(self.paths):
             self.paths = list(self.paths)  # a generator could be read only once
 
     def url(self, **params: Any) -> str:
@@ -89,13 +91,13 @@ class PageRoute:
 
         return PATH_PARAM.sub(value, self.path)
 
-    def urls(self) -> list[str]:
-        """Every URL to export: the path itself, or one per entry of ``paths``."""
+    async def urls(self) -> list[str]:
+        """Every URL to export: the path itself, or one per entry of ``paths`` (an async ``paths`` is awaited)."""
         if not self.adapters:
             return [self.path]
         values = self.paths() if callable(self.paths) else self.paths or ()
         urls = []
-        for params in values:
+        for params in await maybe_await(values):
             if set(params) != set(self.adapters):
                 raise ValueError(
                     f"{self.path}: paths entries need exactly {sorted(self.adapters)}, got {sorted(params)}"
@@ -127,7 +129,7 @@ class PageRoute:
         try:
             page = self.build(request.path_params)
         except ValidationError:
-            return await self._finish(request, ctx, error_page(app, request, 404, Message("rw.page.not_found")))
+            return await self._finish(request, ctx, await error_page(app, request, 404, Message("rw.page.not_found")))
         refusal = await self._refusal(request, ctx)
         if refusal is not None:
             return await self._finish(request, ctx, refusal)
@@ -136,7 +138,7 @@ class PageRoute:
             try:
                 runtime, root = await self._render_first(runtime, request)
             except Exception as e:  # noqa: BLE001 - an error page, and the error hooks hear of it
-                return await self._finish(request, ctx, self._render_failure(request, e))
+                return await self._finish(request, ctx, await self._render_failure(request, e))
             return await self._respond(runtime, root, request, ctx)
         finally:
             if not runtime.served:
@@ -178,25 +180,25 @@ class PageRoute:
         try:
             await app.limiter.check(self.page, ctx)
         except RationalError as e:
-            return error_page(app, request, e.status, e.message, e.headers)
+            return await error_page(app, request, e.status, e.message, e.headers)
         error = await access.refusal(ctx, self.auth)
         if error is None:
             return None
         if isinstance(error, Forbidden):  # signed in, but not for this page: nothing says what is here
-            return error_page(app, request, error.status, error.message)
+            return await error_page(app, request, error.status, error.message)
         if app.login_path:
             target = urlencode({"next": request_target(request)}, safe="/")
             return RedirectResponse(f"{base_path(request)}{app.login_path}?{target}", status_code=303)
-        return error_page(app, request, 401, Message("rw.page.sign_in_required"))
+        return await error_page(app, request, 401, Message("rw.page.sign_in_required"))
 
-    def _render_failure(self, request: Request, exc: Exception) -> Response:
+    async def _render_failure(self, request: Request, exc: Exception) -> Response:
         """The answer to an exception raised while rendering; re-raises one the app does not expect."""
         if isinstance(exc, Redirect):
             base = base_path(request)
             url = base + exc.url if exc.url.startswith("/") and not exc.url.startswith("//") else exc.url
             return RedirectResponse(url, status_code=exc.status)
         if isinstance(exc, RationalError):
-            return error_page(self.app, request, exc.status, exc.message, exc.headers)
+            return await error_page(self.app, request, exc.status, exc.message, exc.headers)
         if self.app.debug:
             return dev.error_page(request, exc)
         raise exc
@@ -271,7 +273,7 @@ class PageRoute:
                     await app.limiter.hit("rational.new_visitor_pages", spec, ctx)
                 except RationalError as e:  # no cookie either: the next try counts as a new visitor again
                     ctx.discard_session()  # nor a session, which would push out those of real first-time visitors
-                    return error_page(app, request, e.status, e.message, e.headers)
+                    return await error_page(app, request, e.status, e.message, e.headers)
             app.pages.put(runtime, new=new)
             runtime.served = True
             if app.resume is not None:
@@ -332,7 +334,19 @@ def _icon(favicon: str | Literal[False] | None, base: str) -> str | Literal[Fals
     return with_base(favicon, base) if isinstance(favicon, str) else favicon
 
 
-def error_page(
+async def error_page(
+    app: App, request: Request, status: int, message: str, headers: Mapping[str, str] | None = None
+) -> HTMLResponse:
+    """What answers instead of a page: the app's own (``App(error_page=...)``), else a small fixed one."""
+    if app.error_page is not None:
+        try:
+            return await _app_error_page(app, request, app.error_page, status, message, headers)
+        except Exception:  # whatever goes wrong, the visitor still gets an answer
+            log.exception("the app's error page failed to render; the fixed one answers instead")
+    return _fixed_error_page(app, request, status, message, headers)
+
+
+def _fixed_error_page(
     app: App, request: Request, status: int, message: str, headers: Mapping[str, str] | None = None
 ) -> HTMLResponse:
     """A small HTML page that answers with ``status`` and ``message``, in the visitor's language."""
@@ -361,3 +375,41 @@ def error_page(
     response = HTMLResponse(html, status_code=status, headers=headers)
     app.apply_csp(response, nonce, inline_styles=True)
     return response
+
+
+async def _app_error_page(
+    app: App,
+    request: Request,
+    page_type: type[Page],
+    status: int,
+    message: str,
+    headers: Mapping[str, str] | None,
+) -> HTMLResponse:
+    """The app's error page as a whole document, so it keeps the site's header, navigation and theme."""
+    from .runtime import PageRuntime
+
+    ctx = Context(app, request)
+    page = page_type(message=str(ctx.localize(message)))
+    page.status = status  # the page's own status attribute, to serve and to show (as ``self.status``)
+    runtime = PageRuntime(page, ctx, StyleSheet(app.compiler))
+    runtime.base = base_path(request)
+    try:
+        root = await runtime.render_page()
+        base, nonce = base_path(request), secrets.token_urlsafe(16) if app.csp else None
+        html = render_document(
+            body=to_html(root),
+            title=page.title or f"{status} · {app.title}",
+            lang=page.lang or ctx.locale,
+            theme_href=base + app.theme_href if app.theme_href else None,
+            page_css="".join(runtime.sheet.drain()),
+            data_theme=app.data_theme(request),
+            nonce=nonce,
+            favicon=_icon(app.favicon if page.favicon is None else page.favicon, base),
+            head_extra=app.head_extra(nonce, base) + page.head_end,
+            dir=page.dir,
+        )
+        response = HTMLResponse(html, status_code=status, headers=headers)
+        app.apply_csp(response, nonce)
+        return response
+    finally:
+        runtime.dispose()  # never kept: an error page holds no handlers the browser could call

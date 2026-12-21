@@ -3,6 +3,11 @@
 Every control has a visible (or screen-reader-only) ``<label>``, a stable id,
 and an error slot wired through ``aria-describedby`` that the browser runtime
 fills when a submit handler's payload fails validation.
+
+The id comes from the field's ``name`` (``dom_id``); pass ``id=`` to replace it
+when the same field name appears twice on a page (a search box in the header and
+one in a filters sidebar, a sign-in form on the page and in a dialog): the
+``-help`` and ``-error`` ids follow the id you pass, so no two elements share one.
 """
 
 from __future__ import annotations
@@ -132,6 +137,7 @@ def Input(
     label: str,
     *,
     name: str | None = None,
+    id: str | None = None,
     value: str | float | None = None,
     type: str = "text",
     placeholder: str | None = None,
@@ -153,7 +159,7 @@ def Input(
     if bind is not None:
         value, on_input = _bound(bind, on_input, "on_input")
     name = name or _name_from(label)
-    control_id = dom_id(name)
+    control_id = id or dom_id(name)
     control = h(
         "input",
         id=control_id,
@@ -178,6 +184,7 @@ def Textarea(
     label: str,
     *,
     name: str | None = None,
+    id: str | None = None,
     value: str | None = None,
     rows: int = 4,
     placeholder: str | None = None,
@@ -196,7 +203,7 @@ def Textarea(
     if bind is not None:
         value, on_input = _bound(bind, on_input, "on_input")
     name = name or _name_from(label)
-    control_id = dom_id(name)
+    control_id = id or dom_id(name)
     control = h(
         "textarea",
         value or "",
@@ -219,6 +226,7 @@ def Select(
     options: Sequence[str | tuple[str, str]],
     *,
     name: str | None = None,
+    id: str | None = None,
     value: str | None = None,
     required: bool = False,
     help: str | None = None,
@@ -234,7 +242,7 @@ def Select(
     if bind is not None:
         value, on_change = _bound(bind, on_change, "on_change")
     name = name or _name_from(label)
-    control_id = dom_id(name)
+    control_id = id or dom_id(name)
     option_nodes = []
     for option in options:
         opt_value, opt_label = option if isinstance(option, tuple) else (option, option)
@@ -257,6 +265,8 @@ def Checkbox(
     label: str,
     *,
     name: str | None = None,
+    id: str | None = None,
+    value: str = "true",
     checked: bool = False,
     disabled: bool = False,
     help: str | None = None,
@@ -267,17 +277,17 @@ def Checkbox(
     key: str | int | None = None,
     **attrs: Any,
 ) -> Node:
-    """``on_change`` handlers receive ``True``/``False``."""
+    """``on_change`` handlers receive ``True``/``False``. ``value`` is what the form sends when it is ticked."""
     if bind is not None:
         checked, on_change = _bound(bind, on_change, "on_change")
     name = name or _name_from(label)
-    control_id = dom_id(name)
+    control_id = id or dom_id(name)
     box = h(
         "input",
         type="checkbox",
         id=control_id,
         name=name,
-        value="true",
+        value=value,
         checked=checked,
         disabled=disabled,
         **_a11y(control_id, help, error),
@@ -297,6 +307,7 @@ def FileInput(
     *,
     on_upload: EventValue,
     name: str | None = None,
+    id: str | None = None,
     accept: Sequence[str] | str | None = None,
     max_size: int | None = None,
     multiple: bool = False,
@@ -336,7 +347,7 @@ def FileInput(
     types = TypeRules.parse(accept)
     entries = [accept] if isinstance(accept, str) else list(accept or ())
     name = name or _name_from(label)
-    control_id = dom_id(name)
+    control_id = id or dom_id(name)
     control = h(
         "input",
         id=control_id,

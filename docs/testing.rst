@@ -24,5 +24,9 @@ validation and patches included — without a browser. Install the ``testing`` e
 ``dom`` (a small queryable tree). Use ``with TestClient(app) as client:`` when the app
 has startup hooks (for example creating database tables).
 
+``TestClient(app, raise_server_exceptions=False)`` answers a failing page with its 500 response
+instead of raising, so a test can check what a visitor gets: the status, the headers, the text —
+after the ``app.on_error`` hooks ran.
+
 For real-browser tests, the project's own suite uses Playwright
 (``pip install "rational[browser]"``); see ``tests/browser``.

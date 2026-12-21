@@ -10,6 +10,7 @@ from .layout import (
     Card,
     Column,
     Container,
+    Disclosure,
     Divider,
     Footer,
     Grid,
@@ -24,7 +25,7 @@ from .layout import (
 from .lists import VirtualList
 from .modelform import ModelForm
 from .overlay import Menu, MenuItem, Modal, Table, Tabs, Toast, Toasts
-from .pickers import Combobox, DatePicker, RadioGroup
+from .pickers import CheckboxGroup, Combobox, DatePicker, RadioGroup
 from .sortable import SortableList
 from .suspense import Skeleton, Suspense
 
@@ -37,11 +38,13 @@ __all__ = [
     "ButtonLink",
     "Card",
     "Checkbox",
+    "CheckboxGroup",
     "Column",
     "Combobox",
     "Container",
     "DataGrid",
     "DatePicker",
+    "Disclosure",
     "Divider",
     "ErrorBoundary",
     "FileInput",

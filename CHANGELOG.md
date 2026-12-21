@@ -4,6 +4,86 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/) (pre-1.0: minor versions may break the API).
 
+## [Unreleased]
+
+### Added
+- `Component.refresh()` (issue #30): a public way to ask for a redraw. Only `State` changes are tracked, so
+  a handler that changed data kept outside a `State` — a fresh database read assigned to a plain attribute —
+  used to redraw nothing, silently (the reply carried no patches and nothing was logged). Assign the new
+  data and call `self.refresh()`, or keep the data in a `State`. In `--dev`, a warning names the handler and
+  the attributes when a handler finishes having changed plain attributes and drawn nothing.
+- `App.endpoint(path, methods=..., csrf=...)` (issue #29): a public decorator for plain HTTP endpoints, for
+  callers that are not the app's browser — the `POST` a mail client sends for RFC 8058 one-click
+  unsubscribes (form-encoded body, no cookies, no CSRF token), and webhooks. The handler receives the
+  request's `Context` and returns a `Response`; a raising handler is reported to the `on_error` hooks (as
+  `kind="endpoint"`) and answered with a 500, `redirect(...)` and the Rational errors become their own
+  answers, and the session is persisted before the answer goes out. With `csrf=False` there is no cross-site
+  check (authenticating the caller is the handler's job); with `csrf=True` (the default) the request must
+  pass the same check `@remote` does, minus the JSON-only rule. `rational.stripe` registers its checkout and
+  webhook routes this way now.
+- `CheckboxGroup(label, options, ...)` (issue #26): any number of a set of options, as native checkboxes in a
+  `fieldset` with unique ids, labelled and wired to help and error text like `RadioGroup`. A submit sends the
+  ticked values as a list — `[]` when none is ticked, which used to arrive as a missing key — so the handler's
+  model takes `list[str]`; `on_change` receives the whole selection as it changes, and `bind=` stores a list.
+  Every value the server receives is checked against the options, so a forged request is refused. `columns=n`
+  lays the options out in `n` equal columns; `direction="horizontal"` puts them on one row. `Checkbox` also
+  takes `value=` now, for what its form sends when it is ticked.
+- `Stripe.request(method, path, **params)`, `Stripe.subscription(id, expand=[...])` and extra parameters on
+  `Stripe.portal(customer, return_url=...)` (issue #27): a public way to read a subscription (`GET
+  /v1/subscriptions/{id}?expand[]=default_payment_method` shows the plan, the next payment and the card on
+  file), cancel one, call any other endpoint of the REST API with the same parameter encoding and
+  `StripeError` as the rest, and send a portal session to a configuration or flow of your choosing.
+
+- `Disclosure(summary, *content)` (issue #16): a native `<details>` the theme styles — a toggle with a
+  marker that turns when it opens, the Safari marker hidden — so site navigation and filters panels work
+  without JavaScript or an app stylesheet. `open=True` starts it open; `open_from="lg"` keeps it open, with
+  no toggle, from that breakpoint up (its widths come from the framework's own breakpoints, so nothing
+  copies them by hand).
+- `Mailer.send(..., headers={...}, unsubscribe=url)` (issue #18): custom headers on any message, carried by
+  all three backends (SMTP, Resend, Postmark). Each header is checked like the rest (one line, a valid
+  name) and the ones the mailer writes itself are refused. `unsubscribe=url` writes the two
+  `List-Unsubscribe` headers of RFC 8058, which Gmail and Yahoo require of bulk senders.
+- `SQLJobStore(database)` (issue #19): jobs and schedules on the app's SQL database, for Postgres-only
+  deployments that no longer need Redis. Its tables (`rational_jobs`, `rational_job_keys`) are created on
+  first use and left alone by the app's migrations (they start with `rational_`). `claim` is one
+  `UPDATE ... RETURNING`, with `FOR UPDATE SKIP LOCKED` on Postgres, so workers never take the same job;
+  `release` deletes the claimed record and queues the retry in one transaction. Importable from
+  `rational.stores` or `rational.jobs`.
+- `App(error_page=ErrorPage)` (issue #21): a `Page` (with an annotated `message` prop, and `status` set to
+  the HTTP status) that answers instead of the small fixed error page — a 404 raised in `mount()`, a 403,
+  a path parameter that does not validate, a 500 — keeping the site's header, navigation and theme. If
+  rendering it fails, the fixed page answers instead.
+- `Admin.register(..., actions={"Approve": approve})` (issue #22): buttons beyond edit and delete. Each is
+  `async def approve(row) -> str | None` (a message to show, or `None`), appears on the row's page and, on
+  the list, runs for every selected row. It runs under the panel's `auth` and is logged as `admin.action`
+  with the user and the action's name.
+- `Paged` is exported from `rational.backend`, next to `Database`, `Model`, `Repository`, `Service` and
+  `remote`, so a service method that returns a page annotates it without importing from the module. (#23)
+- `TestClient(app, raise_server_exceptions=False)` answers a failing page with its 500 response instead of
+  raising, so a test can check what a visitor gets: the status, the headers, the text — after the
+  `app.on_error` hooks ran. (#24)
+- `Input`, `Select`, `Checkbox`, `Textarea` and `FileInput` take an `id=` that replaces the id derived
+  from the field's name; the `-help` and `-error` ids follow it. Two forms sharing a field name (a search
+  box in the header and one in the filters, a sign-in form in a dialog and on the page) used to produce
+  duplicate ids, which are invalid HTML: clicking the second label focused the first input, and assistive
+  technology read the wrong form's help and error text. (#17)
+- `Style` has `vertical_align`, `border_collapse`, `overflow_wrap`, `word_break`, `filter`, and a
+  `line_clamp=n` shorthand that writes the `-webkit-box` declarations (an explicit `display`/`overflow`
+  on the same style wins). Those needed `raw=` before, which skips the property checks and resolves no
+  theme tokens. (#15)
+
+### Fixed
+- The `soft` preset in light mode (issue #31): `primary` is `#0f766e` now and `primary_hover` `#115e59`, so white `on_primary` text on a primary button is 5.47:1 (WCAG AA) instead of 3.74:1, and `primary` used as a link color on `surface` reads too. A test checks every pair of theme colors that meet as text and background (button labels, links, muted text, the status colors) in every preset and mode, so this cannot come back.
+- An `async def` given as the `paths=` of a parameter route works now: the sitemap and the static export
+  await it before listing the page's URLs. It used to fail with `TypeError: 'coroutine' object is not
+  iterable`, which kept database-backed pages — the ones a site most wants listed — out of the sitemap
+  and made apps keep a synchronous cache of slugs for a background task to refresh. (#20)
+- `rational db revision --autogenerate` no longer writes a migration that drops the `rational_sessions`
+  table `SQLSessionDriver` creates in the app's own database. The generated `env.py` leaves tables named
+  `rational_*` that are not in the app's metadata out of the comparison, so an `alembic check` step in CI
+  passes too. Running such a migration would have signed everyone out. (#25)
+
+
 ## [0.6.2a1] - 2026-12-07
 
 ### Added

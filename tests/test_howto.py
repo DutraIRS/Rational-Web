@@ -129,9 +129,9 @@ def test_state_kept_in_the_query(routing):
         assert {"op": "query", "name": "q", "value": "milk"} in page.input("Search", "milk")["actions"]
 
 
-def test_export_paths_list_the_pages_to_write(routing):
+async def test_export_paths_list_the_pages_to_write(routing):
     route = routing.app.routes["/docs/{slug}.html"]
-    assert route.urls() == ["/docs/intro.html", "/docs/setup.html"]
+    assert await route.urls() == ["/docs/intro.html", "/docs/setup.html"]
 
 
 # -- sign-in -----------------------------------------------------------------------------------------------

@@ -175,18 +175,24 @@ class StyleCompiler:
             "text_transform": h.plain("text-transform"),
             "text_decoration": h.plain("text-decoration"),
             "white_space": h.plain("white-space"),
+            "vertical_align": h.plain("vertical-align"),
+            "overflow_wrap": h.plain("overflow-wrap"),
+            "word_break": h.plain("word-break"),
+            "line_clamp": h.line_clamp,
             "color": h.color("color"),
             "background": h.color("background"),
             "border_color": h.color("border-color"),
             "border_width": h.length("border-width"),
             "border_style": h.plain("border-style"),
             "border_radius": h.length("border-radius", self.theme.radius, "radius"),
+            "border_collapse": h.border_collapse,
             "outline": h.plain("outline"),
             "shadow": h.shadow,
             "opacity": h.plain("opacity"),
             "cursor": h.plain("cursor"),
             "transition": h.transition,
             "transform": h.plain("transform"),
+            "filter": h.plain("filter"),
             "pointer_events": h.plain("pointer-events"),
             "user_select": h.plain("user-select"),
             "list_style": h.plain("list-style"),
@@ -255,6 +261,21 @@ class _Handlers:
             return [(css, _safe(str(v)))]
 
         return fn
+
+    def border_collapse(self, _s: Style, v: Any) -> list[tuple[str, str]]:
+        return [("border-collapse", "collapse" if v is True else "separate" if v is False else _safe(str(v)))]
+
+    def line_clamp(self, s: Style, v: Any) -> list[tuple[str, str]]:
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise StyleError(f"line_clamp must be a number of lines, not {v!r}")
+        out = []
+        if s.display is None:  # clamping needs the webkit box; an explicit display stays as written
+            out.append(("display", "-webkit-box"))
+        out.append(("-webkit-line-clamp", str(v)))
+        out.append(("-webkit-box-orient", "vertical"))
+        if s.overflow is None:  # an explicit overflow stays as written
+            out.append(("overflow", "hidden"))
+        return out
 
     def layout(self, s: Style, v: Any) -> list[tuple[str, str]]:
         if v not in ("vertical", "horizontal"):

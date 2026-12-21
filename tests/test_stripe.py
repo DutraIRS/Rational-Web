@@ -337,3 +337,62 @@ def test_checkout_links_expire(monkeypatch):
     real_time = time.time
     monkeypatch.setattr(time, "time", lambda: real_time() + 61)
     assert client.http.get(link, follow_redirects=False).status_code == 404
+
+
+async def test_request_calls_any_endpoint_and_encodes_like_the_rest(monkeypatch):
+    calls = []
+
+    async def fake(method, url, **kwargs):
+        calls.append((method, url, kwargs.get("form")))
+        return {}
+
+    monkeypatch.setattr(_http, "request", fake)
+    stripe = Stripe(App(), secret_key="sk_test_x")
+    await stripe.request("get", "/v1/subscriptions/sub_123", expand=["default_payment_method"])
+    await stripe.request("DELETE", "/v1/subscriptions/sub_123")
+    await stripe.request("POST", "/v1/invoices", customer="cus_1", metadata={"order": "7"})
+    (get, delete, post) = calls
+    assert get[0] == "GET" and get[2] is None  # a GET's arguments are query parameters, not a body
+    assert "expand%5B0%5D=default_payment_method" in get[1]
+    assert delete[0] == "DELETE" and delete[2] is None  # nothing to send: no body at all
+    assert post[2] == {"customer": "cus_1", "metadata[order]": "7"}  # nested values encode Stripe's way
+
+
+async def test_subscription_reads_one_subscription(monkeypatch):
+    calls = []
+
+    async def fake(method, url, **kwargs):
+        calls.append((method, url))
+        return {"id": "sub_9", "status": "active"}
+
+    monkeypatch.setattr(_http, "request", fake)
+    stripe = Stripe(App(), secret_key="sk_test_x")
+    answer = await stripe.subscription("sub_9", expand=["default_payment_method"])
+    assert answer["id"] == "sub_9"
+    ((method, url),) = calls
+    assert method == "GET"
+    assert url.endswith("/v1/subscriptions/sub_9?expand%5B0%5D=default_payment_method")
+
+
+async def test_portal_takes_the_portals_own_parameters(monkeypatch):
+    calls = []
+
+    async def fake(method, url, **kwargs):
+        calls.append(kwargs.get("form"))
+        return {}
+
+    monkeypatch.setattr(_http, "request", fake)
+    stripe = Stripe(App(), secret_key="sk_test_x", base_url="https://shop.example")
+    await stripe.portal("cus_1", return_url="/account", configuration="bpc_1")
+    assert calls[0]["configuration"] == "bpc_1" and calls[0]["customer"] == "cus_1"
+    assert calls[0]["return_url"] == "https://shop.example/account"  # made absolute like checkout's urls
+
+
+async def test_a_request_stripe_refuses_raises_a_stripe_error(monkeypatch):
+    async def fake(method, url, **kwargs):
+        raise _http.HTTPError(402, json.dumps({"error": {"message": "Your card was declined."}}), url)
+
+    monkeypatch.setattr(_http, "request", fake)
+    stripe = Stripe(App(), secret_key="sk_test_x")
+    with pytest.raises(StripeError, match="card was declined"):
+        await stripe.request("POST", "/v1/charges", amount=10)

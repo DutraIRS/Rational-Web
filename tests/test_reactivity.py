@@ -1,6 +1,7 @@
 """Derived state (computed), reactions (watch), two-way binding (bind) and provide/inject."""
 
 import functools
+import logging
 
 import pytest
 from pydantic import BaseModel
@@ -365,3 +366,67 @@ def test_an_annotation_that_cannot_be_resolved_is_refused():
     exec("def handler(form: 'NoSuchModel'): ...", namespace)
     with pytest.raises(TypeError, match="cannot be resolved"):
         bind_payload(namespace["handler"], "submit", {"form": {"a": 1}})
+
+
+# -- data kept outside State --------------------------------------------------------------------------------
+
+
+def make_board(refresh: bool, **app_options):
+    """A board whose handler reloads its cards into a plain attribute, outside ``State``."""
+    app = App(**app_options)
+
+    class Board(Page):
+        keep_drawn = refresh
+
+        def mount(self):
+            self._cards = ["todo"]
+
+        def render(self):
+            return Column(Text(",".join(self._cards)), Button("Move", on_click=self.move))
+
+        async def move(self):
+            self._cards = [*self._cards, "done"]
+            if self.keep_drawn:
+                self.refresh()
+
+    app.page("/")(Board)
+    return app
+
+
+def test_refresh_draws_data_kept_outside_state():
+    page = TestClient(make_board(refresh=True)).open("/")
+    page.click("Move")
+    assert "todo,done" in page.text
+
+
+def test_in_dev_a_silent_change_is_named_with_the_attribute_and_the_fix(caplog):
+    page = TestClient(make_board(refresh=False, debug=True)).open("/")
+    with caplog.at_level(logging.WARNING, logger="rational"):
+        reply = page.click("Move")
+    assert reply["patches"] == []  # the database changed, the page did not
+    (record,) = [r for r in caplog.records if "nothing was redrawn" in r.getMessage()]
+    assert "Board.move" in record.getMessage() and "'_cards'" in record.getMessage()
+    assert "self.refresh()" in record.getMessage()
+
+
+def test_no_warning_when_something_was_drawn(caplog):
+    page = TestClient(make_board(refresh=True, debug=True)).open("/")
+    with caplog.at_level(logging.WARNING, logger="rational"):
+        page.click("Move")
+    assert [r for r in caplog.records if "nothing was redrawn" in r.getMessage()] == []
+
+
+def test_outside_dev_a_silent_change_is_not_reported(caplog):
+    page = TestClient(make_board(refresh=False)).open("/")
+    with caplog.at_level(logging.WARNING, logger="rational"):
+        page.click("Move")
+    assert "done" not in page.text  # still stale, as before
+    assert [r for r in caplog.records if "nothing was redrawn" in r.getMessage()] == []
+
+
+def test_refresh_outside_the_tree_does_nothing():
+    class Lone(Page):
+        def render(self):
+            return Text("x")
+
+    Lone().refresh()  # not mounted: nothing to mark, and nothing raises

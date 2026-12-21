@@ -26,6 +26,10 @@ have handlers and wires everything up for you.
 Clicks are one of many events: typing, keys, focus, pointer movement, scrolling, touch and drag and drop
 work the same way, and a handler can ask for a typed payload. They are listed on :doc:`../events`.
 
+Only ``State`` changes redraw. If a handler changes data kept outside a ``State`` — a fresh
+database read in a plain attribute — call ``self.refresh()`` after assigning, or the page keeps
+showing the old picture (``--dev`` warns about it in the terminal).
+
 Forms and validation
 --------------------
 

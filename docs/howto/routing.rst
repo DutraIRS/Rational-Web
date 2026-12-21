@@ -174,7 +174,8 @@ Static export
 -------------
 
 ``python app.py --export site/`` writes a page for each URL it can list. A route with parameters
-needs ``paths=`` (a list, or a function returning one) saying which values to write:
+needs ``paths=`` (a list, or a function returning one — ``async def`` included) saying which
+values to write:
 
 .. literalinclude:: code/routing.py
    :pyobject: Doc

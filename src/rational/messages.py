@@ -142,6 +142,8 @@ MESSAGES: dict[str, str] = {
     "rw.admin.delete_selected": "Delete the selected rows",
     "rw.admin.confirm_delete": "Delete for good? This cannot be undone.",
     "rw.admin.deleted": "Rows deleted: {count}",
+    "rw.admin.action_done": "Done.",
+    "rw.admin.action_rows": "Ran on {count} rows",
     "rw.admin.back": "Back to the list",
     "rw.admin.empty": "No rows yet",
     # The admin panel's Diagrams page (rational.diagrams)
