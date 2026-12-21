@@ -157,6 +157,51 @@ def test_the_theme_styles_the_disclosure_and_its_open_from():
     assert css.count("data-open-from") == 16  # two rules per default breakpoint
 
 
+# -- readability -------------------------------------------------------------------------------------------
+
+
+def _luminance(hex_color: str) -> float:
+    """The WCAG 2 relative luminance of a ``#rrggbb`` color."""
+    channels = [int(hex_color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4 for channel in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def _contrast(first: str, second: str) -> float:
+    """The WCAG 2 contrast ratio of two ``#rrggbb`` colors: from 1 to 21."""
+    lighter, darker = sorted((_luminance(first), _luminance(second)), reverse=True)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+_TEXT_ON_COLOR = (
+    ("on_background", "background"),
+    ("on_surface", "surface"),
+    ("on_surface", "surface_alt"),
+    ("muted", "surface"),
+    ("muted", "background"),
+    ("primary", "surface"),  # links
+    ("on_primary", "primary"),  # button labels
+    ("on_primary", "primary_hover"),
+    ("on_secondary", "secondary"),
+    ("on_danger", "danger"),
+    ("success_text", "surface"),
+    ("warning_text", "surface"),
+    ("danger_text", "surface"),
+)
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+@pytest.mark.parametrize("name", sorted(PRESETS))
+def test_theme_text_is_readable(name, mode):
+    """WCAG AA for normal text: every theme, in both modes, keeps 4.5:1 on its own colors."""
+    colors = getattr(PRESETS[name], mode)
+    for foreground, background in _TEXT_ON_COLOR:
+        assert _contrast(colors[foreground], colors[background]) >= 4.5, (
+            f"{name} ({mode}): {foreground} ({colors[foreground]}) on {background} ({colors[background]}) "
+            f"is {_contrast(colors[foreground], colors[background]):.2f}:1"
+        )
+
+
 def test_identical_styles_share_one_class(compiler):
     a = compiler.compile(Style(padding=1) | Style(color="red"))
     b = compiler.compile(Style(color="red", padding=1))
