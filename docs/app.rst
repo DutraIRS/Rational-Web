@@ -212,6 +212,8 @@ What you set after creating the app
 Some settings are methods or attributes, because they take code:
 
 * ``@app.page``, ``@app.service``, ``@app.socket`` and ``app.include(router)`` register what the app serves.
+* ``app.endpoint(path, methods=..., csrf=...)`` registers a plain HTTP endpoint for callers that are not
+  this app's browser (a one-click unsubscribe, a webhook). See :doc:`services`.
 * ``@app.on_startup``, ``@app.on_shutdown`` and ``@app.on_error`` register hooks.
 * ``@app.authenticate`` says who is calling, and ``@app.roles`` where roles come from (:doc:`roles`).
 * ``app.static(url, folder)`` serves a folder.

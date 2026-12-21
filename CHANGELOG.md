@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `App.endpoint(path, methods=..., csrf=...)` (issue #29): a public decorator for plain HTTP endpoints, for
+  callers that are not the app's browser — the `POST` a mail client sends for RFC 8058 one-click
+  unsubscribes (form-encoded body, no cookies, no CSRF token), and webhooks. The handler receives the
+  request's `Context` and returns a `Response`; a raising handler is reported to the `on_error` hooks (as
+  `kind="endpoint"`) and answered with a 500, `redirect(...)` and the Rational errors become their own
+  answers, and the session is persisted before the answer goes out. With `csrf=False` there is no cross-site
+  check (authenticating the caller is the handler's job); with `csrf=True` (the default) the request must
+  pass the same check `@remote` does, minus the JSON-only rule. `rational.stripe` registers its checkout and
+  webhook routes this way now.
 - `CheckboxGroup(label, options, ...)` (issue #26): any number of a set of options, as native checkboxes in a
   `fieldset` with unique ids, labelled and wired to help and error text like `RadioGroup`. A submit sends the
   ticked values as a list — `[]` when none is ticked, which used to arrive as a missing key — so the handler's
