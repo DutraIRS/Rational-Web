@@ -54,6 +54,11 @@ The events
      - A file was chosen in a ``FileInput`` (see :doc:`uploads`)
      - :class:`~rational.storage.UploadedFile`
 
+Only ``State`` changes redraw. A handler that changes data kept outside ``State`` — a fresh
+database read assigned to a plain attribute — leaves the page with the old picture, silently.
+Assign the new data and call ``self.refresh()`` to draw the component again, or keep the data in
+a ``State``. In ``--dev``, the terminal names the handler and the attributes when this happens.
+
 Typed payloads
 --------------
 

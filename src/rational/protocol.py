@@ -33,8 +33,58 @@ from .wire import POLICY_VIOLATION, PROTOCOL_VERSION, SERVICE_RESTART, STREAM_KE
 
 if TYPE_CHECKING:
     from .app import App
+    from .component import Component
     from .push import Queue
     from .session import Session
+
+log = logging.getLogger("rational")
+
+# Attributes the runtime itself keeps on a component: never the data a handler changed.
+_FRAMEWORK_ATTRS = frozenset({"children", "key", "style", "cid", "path"})
+
+
+def _plain_attributes(component: Component) -> dict[str, Any]:
+    """The component's own plain attributes and their values: not ``State``, not the framework's.
+
+    ``State`` values live in ``_rw_state`` and are tracked; these are the ones a handler may change
+    without the runtime noticing.
+    """
+    return {
+        name: value
+        for name, value in vars(component).items()
+        if not name.startswith("_rw_") and name not in _FRAMEWORK_ATTRS
+    }
+
+
+def _warn_about_silent_changes(
+    app: App,
+    runtime: PageRuntime,
+    owner: Component | None,
+    before: dict[str, Any],
+    handler: str,
+    patches: list[dict[str, Any]],
+    error: dict[str, Any] | None,
+) -> None:
+    """In ``--dev``, say it out loud when a handler changed plain attributes and nothing was redrawn.
+
+    Only ``State`` changes are tracked, so data kept outside one (a database read held in a plain
+    attribute) silently leaves the page stale. Nothing is reported in production, a handler that
+    answered with an error is never suspected, and one that drew something (a ``State`` changed, or
+    it called ``self.refresh()``) has nothing to explain.
+    """
+    if not app.debug or error is not None or patches or runtime.dirty or owner is None:
+        return
+    after = _plain_attributes(owner)
+    changed = sorted(name for name in set(before) | set(after) if before.get(name) is not after.get(name))
+    if not changed:
+        return
+    names = ", ".join(repr(name) for name in changed)
+    log.warning(
+        "%s changed %s, but nothing was redrawn: render reads no State that changed. "
+        "Keep the data in a State, or call self.refresh().",
+        handler,
+        names,
+    )
 
 
 class EventRequest(BaseModel):
@@ -188,6 +238,8 @@ async def _handle(
 ) -> tuple[Response, bool]:
     """Run the event's handler on its page: the reply with what changed, and whether the handler ran to the end."""
     runtime.refresh_session_state()
+    (owner, handler_fn, _) = runtime.handlers.get(event.handler, (None, None, None))
+    before = _plain_attributes(owner) if owner is not None else {}
     error, status = await _dispatch(app, runtime, event, request, ctx, limited)
     patches: list[dict[str, Any]] = []
     try:
@@ -197,6 +249,8 @@ async def _handle(
         failure = await _failure(app, runtime, e, request, ctx, event.handler)
         if failure[0] is not None:
             error, status = failure
+    handler_name = getattr(handler_fn, "__qualname__", event.handler)
+    _warn_about_silent_changes(app, runtime, owner, before, handler_name, patches, error)
     response = await _reply(app, runtime, ctx, patches, error, status)
     await app.finish(request, response, ctx)
     return response, error is None and response.status_code == 200

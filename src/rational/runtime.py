@@ -408,6 +408,18 @@ class PageRuntime:
         if self.tasks:
             self.push.schedule()
 
+    def refresh(self, component: Component) -> None:
+        """Draw ``component`` again on the next flush, though no ``State`` it reads has changed.
+
+        For a handler that changed data kept outside ``State`` (a fresh database read held in a plain
+        attribute, say): only ``State`` changes mark components dirty, so without this the page would
+        silently keep the old picture.
+        """
+        if component.cid:
+            self.dirty.add(component.cid)
+            if self.tasks:
+                self.push.schedule()
+
     # -- background tasks and server push ------------------------------------------------------
 
     def spawn(
