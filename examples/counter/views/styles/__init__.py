@@ -2,7 +2,7 @@
 
 from rational import Style
 
-THEME = "modern"  # a preset: modern, minimal, soft or professional
+THEME = "modern"  # a preset: modern, minimal, soft, professional or retro
 
 PAGE = Style(layout="vertical", gap="lg", padding_y="xl")
 COUNT = Style(font_size="3xl", font_weight=700)

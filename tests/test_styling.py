@@ -3,7 +3,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from rational.styling import Breakpoint, Style, StyleCompiler, StyleError, StyleSheet, Theme
-from rational.styling.theme import MODERN, PRESETS
+from rational.styling.theme import MODERN, PRESETS, RETRO
 
 
 @pytest.fixture
@@ -275,6 +275,12 @@ def test_presets_compile(name):
     assert "--rw-color-primary:" in css
     assert "prefers-color-scheme: dark" in css
     assert ":focus-visible" in css and "prefers-reduced-motion" in css
+
+
+def test_retro_is_square_flat_and_still():
+    css = RETRO.css("system")
+    assert '--rw-font-body:"Helvetica Neue"' in css and "--rw-radius-md:3px" in css and "--rw-motion:0ms" in css
+    assert PRESETS["retro"] is RETRO
 
 
 def test_fixed_light_mode_still_allows_explicit_dark():

@@ -406,7 +406,77 @@ PROFESSIONAL = Theme(
     density=0.9,
 )
 
-PRESETS: dict[str, Theme] = {t.name: t for t in (MODERN, MINIMAL, SOFT, PROFESSIONAL)}
+# The solid job-board and portal look of the mid-2010s: a strong blue, white panels with 1px borders on light
+# grey, Helvetica, square-ish corners, flat shadows and no animation. Dark mode keeps it, in navy.
+_HELVETICA = '"Helvetica Neue", Helvetica, Arial, sans-serif'
+
+RETRO = Theme(
+    name="retro",
+    light={
+        "success_text": "#3c763d",
+        "warning_text": "#8a6d3b",
+        "danger_text": "#a94442",
+        "primary": "#1f6fb2",
+        "primary_hover": "#185a91",
+        "on_primary": "#ffffff",
+        "secondary": "#f1f3f5",
+        "secondary_hover": "#e3e7eb",
+        "on_secondary": "#2b3540",
+        "background": "#eef0f2",
+        "on_background": "#2b3540",
+        "surface": "#ffffff",
+        "surface_alt": "#f7f8f9",
+        "on_surface": "#2b3540",
+        "border": "#d5dae0",
+        "muted": "#5f6a76",
+        "danger": "#c9302c",
+        "danger_hover": "#ac2925",
+        "on_danger": "#ffffff",
+        "success": "#3a8a3f",
+        "warning": "#d9822b",
+        "focus": "#1f6fb2",
+    },
+    dark={
+        "success_text": "#a3d9a3",
+        "warning_text": "#f5d29b",
+        "danger_text": "#f2b8b6",
+        "primary": "#5aa7e6",
+        "primary_hover": "#7dbbec",
+        "on_primary": "#0b1620",
+        "secondary": "#1f2d3c",
+        "secondary_hover": "#283a4d",
+        "on_secondary": "#d3dde7",
+        "background": "#111a24",
+        "on_background": "#e3e8ed",
+        "surface": "#17222e",
+        "surface_alt": "#1d2a38",
+        "on_surface": "#e3e8ed",
+        "border": "#2c3b4b",
+        "muted": "#9aa7b4",
+        "danger": "#e5605c",
+        "danger_hover": "#ec817e",
+        "on_danger": "#1a0606",
+        "success": "#5cb85c",
+        "warning": "#f0ad4e",
+        "focus": "#7dbbec",
+    },
+    radius={**RADIUS, "sm": "2px", "md": "3px", "lg": "4px", "xl": "4px"},
+    font_size={
+        **FONT_SIZE,
+        "md": "0.9375rem",
+        "lg": "1.0625rem",
+        "xl": "1.25rem",
+        "2xl": "1.5rem",
+        "3xl": "1.875rem",
+        "4xl": "2.25rem",
+    },
+    fonts={**FONTS, "body": _HELVETICA, "heading": _HELVETICA},
+    shadows={**SHADOWS, "sm": "0 1px 1px rgb(0 0 0 / 0.04)", "md": "0 1px 2px rgb(0 0 0 / 0.08)"},
+    motion="0ms",
+    density=0.9,
+)
+
+PRESETS: dict[str, Theme] = {t.name: t for t in (MODERN, MINIMAL, SOFT, PROFESSIONAL, RETRO)}
 
 
 def get_theme(theme: str | Theme) -> Theme:

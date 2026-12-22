@@ -57,6 +57,11 @@ All notable changes to this project are documented here. The format follows
   `async def approve(row) -> str | None` (a message to show, or `None`), appears on the row's page and, on
   the list, runs for every selected row. It runs under the panel's `auth` and is logged as `admin.action`
   with the user and the action's name.
+- A `retro` theme preset (`App(theme="retro")`, `rational.styling.theme.RETRO`): the solid job-board and portal
+  look of the mid-2010s. A strong blue, white panels with 1px borders on light grey, Helvetica, square-ish
+  corners, flat shadows and no animation, with a navy dark mode. Every text color meets WCAG AA (4.5:1) on the
+  background it is used on, in both modes, and a test keeps it so. It comes from AcademicRadar, an app built on
+  Rational.
 - `Paged` is exported from `rational.backend`, next to `Database`, `Model`, `Repository`, `Service` and
   `remote`, so a service method that returns a page annotates it without importing from the module. (#23)
 - `TestClient(app, raise_server_exceptions=False)` answers a failing page with its 500 response instead of

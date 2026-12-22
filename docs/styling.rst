@@ -73,10 +73,12 @@ Themes
 ------
 
 ``App(theme=...)`` takes a preset — ``modern``, ``minimal``, ``soft``,
-``professional`` — or a :class:`~rational.Theme`. ``theme_mode`` is ``"system"``
+``professional``, ``retro`` — or a :class:`~rational.Theme`. ``retro`` is the solid portal look of the
+mid-2010s: a strong blue, white panels with 1px borders on light grey, Helvetica, square corners, flat
+shadows and no animation, with a navy dark mode. ``theme_mode`` is ``"system"``
 (follows the OS), ``"light"`` or ``"dark"``. Customize a preset::
 
-   from rational.styling.theme import MODERN   # also MINIMAL, SOFT, PROFESSIONAL
+   from rational.styling.theme import MODERN   # also MINIMAL, SOFT, PROFESSIONAL, RETRO
 
    brand = MODERN.with_colors(light={"primary": "#ff0066"}, dark={"primary": "#ff5c9a"})
    app = App(theme=brand)
