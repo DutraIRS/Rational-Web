@@ -368,3 +368,68 @@ def test_event_data_is_a_dictionary_in_client_code():
     component = type("Dotted", (ClientComponent,), {"note": State(""), "render": render, "mark": mark})
     with pytest.raises(ClientCompileError, match=r'use item\["x"\] for dictionaries'):
         compile_component(component, StyleCompiler("modern"), lambda _cls: None)
+
+
+class Operations(ClientComponent):
+    """``js.*`` operations whose arguments are only known in the browser (issue #33)."""
+
+    languages = State(factory=lambda: ["pt", "en"])
+
+    def rename(self, text: str):
+        self.run_js(js.set_text(text, "#label"), js.focus("#label"), js.set_value(target="#field", value=text))
+
+    def render(self):
+        return h(
+            "div",
+            [h("button", tag, on_click=js.set_locale(tag)) for tag in self.languages],
+            h("button", "Both", on_click=[js.hide("#label"), js.add_class(self.languages[0])]),
+            h("input", id="field", on_input=self.rename),
+        )
+
+
+def test_operations_take_values_known_only_in_the_browser():
+    code = compile_component(Operations, StyleCompiler("modern"), lambda _cls: None).js
+    # In an event: built with the values of that render, run when the event fires
+    assert '$rt.on($c, ((op) => () => $rt.runjs($c, [op]))(["set_locale",null,tag]))' in code
+    # In run_js, next to constant operations; every argument where the operation puts it (target first)
+    assert '$rt.runjs($c, [["set_text","#label",text],["focus","#label"],["set_value","#field",text]])' in code
+    assert '"data-rw-js-click": "[[\\"hide\\",\\"#label\\"]]"' in code  # constant operations stay data
+
+
+def checked_attribute(self):
+    return h("a", "x", on_click=js.set_attr("href", self.note))
+
+
+def checked_theme(self):
+    self.run_js(js.set_theme(self.note))
+    return h("div")
+
+
+def late_confirm(self):
+    return h("button", "x", on_click=js.confirm(self.note))
+
+
+def wrong_arguments(self):
+    return h("button", "x", on_click=js.set_locale(self.note, "en"))
+
+
+def not_an_operation(self):
+    self.run_js(self.note)
+    return h("div")
+
+
+@pytest.mark.parametrize(
+    ("render", "message"),
+    [
+        (checked_attribute, "js.set_attr() needs constant arguments in client code"),
+        (checked_theme, "js.set_theme() needs constant arguments in client code"),
+        (late_confirm, "js.confirm() needs constant arguments in client code"),
+        (wrong_arguments, "js.set_locale(): "),
+        (not_an_operation, "run_js() takes js.* operations"),
+    ],
+)
+def test_operations_python_checks_keep_constant_arguments(render, message):
+    component = type("Broken", (ClientComponent,), {"note": State(""), "render": render})
+    with pytest.raises(ClientCompileError) as info:
+        compile_component(component, StyleCompiler("modern"), lambda _cls: None)
+    assert message in str(info.value), str(info.value)
