@@ -237,3 +237,9 @@ def callable_name(fn: Any) -> str:
 def is_op(fn: Any) -> bool:
     """True for a ``js.*`` operation."""
     return getattr(fn, "__qualname__", "").startswith("js.")
+
+
+# js.* operations whose arguments must be known when the page is built: Python checks them there (an attribute's
+# name and value, a theme mode), ``optimistic`` holds other operations, and ``confirm`` decides whether the
+# operations and handlers after it run, which only the page's own list of operations can do.
+CONSTANT_OPS = frozenset({"confirm", "optimistic", "set_attr", "set_theme", "toggle_attr"})

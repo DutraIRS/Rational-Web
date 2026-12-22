@@ -34,4 +34,5 @@ API::
 * ``unsubscribe="https://shop.example/unsub?token=..."`` writes the two headers of RFC 8058
   (``List-Unsubscribe`` and ``List-Unsubscribe-Post: List-Unsubscribe=One-Click``), which Gmail and
   Yahoo require of bulk senders and filter mail without. They fill (and win over) the same names in
-  ``headers=``.
+  ``headers=``. The link the mail client posts to is a plain HTTP endpoint of yours —
+  :meth:`~rational.App.endpoint` with ``csrf=False`` is what it is for (see :doc:`/services`).

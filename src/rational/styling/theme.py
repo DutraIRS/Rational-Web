@@ -305,8 +305,8 @@ SOFT = Theme(
         "success_text": "#065f46",
         "warning_text": "#92400e",
         "danger_text": "#9f1239",
-        "primary": "#0d9488",
-        "primary_hover": "#0f766e",
+        "primary": "#0f766e",  # dark enough for white text at 5.47:1 (WCAG AA); #0d9488 was 3.74:1
+        "primary_hover": "#115e59",
         "on_primary": "#ffffff",
         "secondary": "#e6f4f1",
         "secondary_hover": "#d3ece7",

@@ -17,11 +17,11 @@ if TYPE_CHECKING:
 class ErrorInfo:
     """What ``app.on_error`` receives: an unhandled exception and where it happened.
 
-    ``kind`` is one of ``"page"``, ``"event"``, ``"remote"``, ``"job"``, ``"task"`` (a page's
-    background task or push) or ``"socket"``. ``request`` is the incoming request for the first
-    three and ``None`` for the others. ``context`` is the page or request context when one
-    exists. ``extra`` carries per-kind detail: the handler id for events, the service and method
-    for remotes, the job name and attempt for jobs, the class for sockets.
+    ``kind`` is one of ``"page"``, ``"event"``, ``"remote"``, ``"endpoint"`` (a raw ``@app.endpoint``),
+    ``"job"``, ``"task"`` (a page's background task or push) or ``"socket"``. ``request`` is the incoming
+    request for the first four and ``None`` for the others. ``context`` is the page or request context when
+    one exists. ``extra`` carries per-kind detail: the handler id for events, the service and method for
+    remotes, the job name and attempt for jobs, the class for sockets.
     """
 
     exc: BaseException

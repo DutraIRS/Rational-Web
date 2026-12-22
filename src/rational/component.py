@@ -143,6 +143,16 @@ class Component:
         """An instance of ``service`` bound to the current request context."""
         return service(self.context)
 
+    def refresh(self) -> None:
+        """Draw this component again on the next flush, though no ``State`` it reads has changed.
+
+        A handler that changes data kept outside ``State`` — a database read assigned to a plain
+        attribute — redraws nothing on its own: only ``State`` changes are tracked. Assign the new
+        data, then call this; or keep the data in a ``State`` and let the runtime notice by itself.
+        """
+        if self._rw_runtime is not None:
+            self._rw_runtime.refresh(self)
+
     def bind(self, name: str) -> Binding:
         """Tie a form control to State ``name`` both ways: ``Input("Name", bind=self.bind("name"))``."""
         return Binding(self, name)

@@ -60,7 +60,10 @@ State
 
 Events
    ``on_click=self.method``, a ``lambda`` (``lambda item=item: self.remove(item)``) or ``js.*``
-   operations, alone or in a list. As on the server, ``on_input`` and ``on_change`` handlers receive
+   operations, alone or in a list. An operation takes values of the render too
+   (``on_click=js.set_locale(tag)`` in a loop over the languages), and so does ``self.run_js(...)``;
+   only ``js.confirm``, ``js.optimistic``, ``js.set_attr``, ``js.toggle_attr`` and ``js.set_theme`` need
+   constant arguments, because they are checked or arranged when the page is built. As on the server, ``on_input`` and ``on_change`` handlers receive
    the value, ``on_submit`` the form's fields as a dict, and a parameter annotated ``int``, ``float``,
    ``bool`` or ``str`` is converted. The pointer, hover, focus, key, scroll, touch and drag events of
    :doc:`events` work too. A handler that asks for their payload (``pointer: Pointer``) is given a

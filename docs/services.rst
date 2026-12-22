@@ -95,6 +95,30 @@ By default the authenticated principal is whatever you store with
 Pages can require it: ``@app.page("/admin", auth="required")``, with
 ``App(login_path="/login")`` to redirect instead of answering 401.
 
+Raw endpoints
+-------------
+
+``@remote`` routes speak JSON to this app's own browser, so they check the CSRF token and refuse
+other media types. For callers that are not that browser — a mail client's one-click
+unsubscribe (RFC 8058, ``POST`` with a form-encoded body, no cookies, no headers), another
+service's webhook — :meth:`~rational.App.endpoint` registers a plain HTTP endpoint::
+
+   @app.endpoint("/email/unsubscribe", methods=["POST"], csrf=False)
+   async def one_click(context) -> Response:
+       ...  # verify the signed token in the query, mark the address unsubscribed
+       return Response(status_code=200)
+
+The handler receives the request's ``Context`` (``context.request`` is the Starlette request)
+and returns a ``Response``; a ``def`` handler runs in a worker thread. The app's ``on_error``
+hooks hear of a raising handler (as ``kind="endpoint"``) and the answer is a 500;
+``redirect(...)`` and the other Rational errors become their own status and headers; the session
+is persisted before the answer goes out. With ``csrf=False`` there is no cross-site check at all:
+authenticating the caller is the handler's job (a signed token in the URL, a verified webhook
+signature). With ``csrf=True`` (the default) the request must pass the same check ``@remote``
+does — minus the JSON-only rule, since an endpoint is exactly for callers that send something
+else. ``methods=`` is one or more HTTP verbs. ``rational.stripe`` registers its checkout and
+webhook routes this way.
+
 Databases
 ---------
 

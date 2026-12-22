@@ -7,6 +7,20 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `Component.refresh()` (issue #30): a public way to ask for a redraw. Only `State` changes are tracked, so
+  a handler that changed data kept outside a `State` — a fresh database read assigned to a plain attribute —
+  used to redraw nothing, silently (the reply carried no patches and nothing was logged). Assign the new
+  data and call `self.refresh()`, or keep the data in a `State`. In `--dev`, a warning names the handler and
+  the attributes when a handler finishes having changed plain attributes and drawn nothing.
+- `App.endpoint(path, methods=..., csrf=...)` (issue #29): a public decorator for plain HTTP endpoints, for
+  callers that are not the app's browser — the `POST` a mail client sends for RFC 8058 one-click
+  unsubscribes (form-encoded body, no cookies, no CSRF token), and webhooks. The handler receives the
+  request's `Context` and returns a `Response`; a raising handler is reported to the `on_error` hooks (as
+  `kind="endpoint"`) and answered with a 500, `redirect(...)` and the Rational errors become their own
+  answers, and the session is persisted before the answer goes out. With `csrf=False` there is no cross-site
+  check (authenticating the caller is the handler's job); with `csrf=True` (the default) the request must
+  pass the same check `@remote` does, minus the JSON-only rule. `rational.stripe` registers its checkout and
+  webhook routes this way now.
 - `CheckboxGroup(label, options, ...)` (issue #26): any number of a set of options, as native checkboxes in a
   `fieldset` with unique ids, labelled and wired to help and error text like `RadioGroup`. A submit sends the
   ticked values as a list — `[]` when none is ticked, which used to arrive as a missing key — so the handler's
@@ -48,17 +62,6 @@ All notable changes to this project are documented here. The format follows
   corners, flat shadows and no animation, with a navy dark mode. Every text color meets WCAG AA (4.5:1) on the
   background it is used on, in both modes, and a test keeps it so. It comes from AcademicRadar, an app built on
   Rational.
-
-### Fixed
-- An `async def` given as the `paths=` of a parameter route works now: the sitemap and the static export
-  await it before listing the page's URLs. It used to fail with `TypeError: 'coroutine' object is not
-  iterable`, which kept database-backed pages — the ones a site most wants listed — out of the sitemap
-  and made apps keep a synchronous cache of slugs for a background task to refresh. (#20)
-- `rational db revision --autogenerate` no longer writes a migration that drops the `rational_sessions`
-  table `SQLSessionDriver` creates in the app's own database. The generated `env.py` leaves tables named
-  `rational_*` that are not in the app's metadata out of the comparison, so an `alembic check` step in CI
-  passes too. Running such a migration would have signed everyone out. (#25)
-
 - `Paged` is exported from `rational.backend`, next to `Database`, `Model`, `Repository`, `Service` and
   `remote`, so a service method that returns a page annotates it without importing from the module. (#23)
 - `TestClient(app, raise_server_exceptions=False)` answers a failing page with its 500 response instead of
@@ -73,6 +76,25 @@ All notable changes to this project are documented here. The format follows
   `line_clamp=n` shorthand that writes the `-webkit-box` declarations (an explicit `display`/`overflow`
   on the same style wins). Those needed `raw=` before, which skips the property checks and resolves no
   theme tokens. (#15)
+
+### Fixed
+- `js.*` operations in a client component take values that are only known in the browser (issue #33).
+  `on_click=js.set_locale(tag)` in a loop over the languages, or `self.run_js(js.set_text(name, "#label"))`
+  in a method, used to fail to compile ("js.set_locale() cannot be called in client code", "run_js() takes
+  constant js.* operations"): only operations written with constants worked. The operation is now built when
+  the component renders, with that render's values, and run on the event. `js.confirm`, `js.optimistic`,
+  `js.set_attr`, `js.toggle_attr` and `js.set_theme` still need constant arguments there, since Python checks
+  or arranges them when the page is built, and say so.
+- The `soft` preset in light mode (issue #31): `primary` is `#0f766e` now and `primary_hover` `#115e59`, so white `on_primary` text on a primary button is 5.47:1 (WCAG AA) instead of 3.74:1, and `primary` used as a link color on `surface` reads too. A test checks every pair of theme colors that meet as text and background (button labels, links, muted text, the status colors) in every preset and mode, so this cannot come back.
+- An `async def` given as the `paths=` of a parameter route works now: the sitemap and the static export
+  await it before listing the page's URLs. It used to fail with `TypeError: 'coroutine' object is not
+  iterable`, which kept database-backed pages — the ones a site most wants listed — out of the sitemap
+  and made apps keep a synchronous cache of slugs for a background task to refresh. (#20)
+- `rational db revision --autogenerate` no longer writes a migration that drops the `rational_sessions`
+  table `SQLSessionDriver` creates in the app's own database. The generated `env.py` leaves tables named
+  `rational_*` that are not in the app's metadata out of the comparison, so an `alembic check` step in CI
+  passes too. Running such a migration would have signed everyone out. (#25)
+
 
 ## [0.6.2a1] - 2026-12-07
 

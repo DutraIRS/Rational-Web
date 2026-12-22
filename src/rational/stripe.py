@@ -105,8 +105,20 @@ class Stripe:
         self.api_url = api_url.rstrip("/")
         self.path = "/" + path.strip("/")
         self.handlers: list[Handler] = []
-        app.fastapi.add_api_route(f"{self.path}/checkout", self._checkout, methods=["GET"], include_in_schema=False)
-        app.fastapi.add_api_route(f"{self.path}/webhook", self._webhook, methods=["POST"], include_in_schema=False)
+        app.endpoint(f"{self.path}/checkout", methods=["GET"], csrf=False)(self._checkout_route)
+        app.endpoint(f"{self.path}/webhook", methods=["POST"], csrf=False)(self._webhook_route)
+
+    async def _checkout_route(self, context: Context) -> Response:
+        """The checkout link's landing route, through :meth:`App.endpoint`: the app's context and error
+        reporting are in play, and no CSRF check (it is a GET navigation, and the link is signed)."""
+        assert context.request is not None, "the checkout route was called without a request"
+        return await self._checkout(context.request)
+
+    async def _webhook_route(self, context: Context) -> Response:
+        """Stripe's webhook calls, through :meth:`App.endpoint`: no CSRF check — the ``Stripe-Signature``
+        header is what authenticates them."""
+        assert context.request is not None, "the webhook route was called without a request"
+        return await self._webhook(context.request)
 
     @property
     def _signer(self) -> Signer:
