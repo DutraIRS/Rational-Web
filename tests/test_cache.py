@@ -757,3 +757,19 @@ def test_cached_service_methods_keep_their_routes_and_never_cross_users():
     assert {p["name"] for p in schema["parameters"]} == {"topic", "limit"}  # the wrapper kept the signature
     assert client.get("/api/notes/about").json() == "public" and client.get("/api/notes/about").json() == "public"
     assert calls.count("about") == 1
+
+
+async def test_a_cancelled_call_does_not_cancel_the_next_caller():
+    @cached(ttl=60)
+    async def slow(x: int) -> int:
+        try:
+            await asyncio.sleep(0.05)
+        finally:
+            await asyncio.sleep(0.05)  # giving a connection back, say
+        return x
+
+    first = asyncio.create_task(slow(1))
+    await asyncio.sleep(0.01)
+    first.cancel()
+    await asyncio.sleep(0.01)  # the work is winding down
+    assert await asyncio.create_task(slow(1)) == 1

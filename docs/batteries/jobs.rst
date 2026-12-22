@@ -25,7 +25,8 @@ Arguments are stored as JSON (numbers, strings, lists, dicts, Pydantic models) a
 against the function's annotations when the job runs; wrong arguments fail at ``enqueue``.
 A plain ``def`` job runs in a worker thread. Delivery is *at least once*: a job cut off by a crash
 or a deploy runs again after its lease (5 minutes by default), so a job should be safe to run
-twice. A schedule runs at the start of each interval, as with cron: starting the app does not run
+twice. A job that is still running renews its lease, however long it takes (a store of your own needs a
+``renew`` method for that, see :class:`~rational.jobs.JobStore`). A schedule runs at the start of each interval, as with cron: starting the app does not run
 it, and a moment when no worker is up is skipped. If the store goes away, workers and schedules
 log it and keep trying. In tests, ``await jobs.run_pending()`` runs everything that is due, right
 away.

@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from .component import Component
 from .rendering import h
 from .state import State
+from .stores import TableSetup
 from .styling import Style
 
 if TYPE_CHECKING:
@@ -41,6 +42,8 @@ if TYPE_CHECKING:
     from .mail import Mailer
     from .rendering.nodes import Node
     from .webpush import WebPush
+
+MAX_DEVICES = 20  # push subscriptions kept per user
 
 log = logging.getLogger("rational")
 
@@ -188,17 +191,7 @@ class SQLNotificationStore:
             Column("user_id", String(255), nullable=False, index=True),
             Column("data", Text, nullable=False),
         )
-        self._ready = False
-        self._lock = asyncio.Lock()
-
-    async def _setup(self) -> None:
-        if self._ready:
-            return
-        async with self._lock:
-            if not self._ready:
-                async with self.db.engine.begin() as conn:
-                    await conn.run_sync(self.items.metadata.create_all)
-                self._ready = True
+        self._setup = TableSetup(self.db, metadata)
 
     async def add(self, notification: Notification) -> None:
         """Keep ``notification``, and drop the user's notifications past the newest ``keep``."""
@@ -396,30 +389,40 @@ class Notifier:
         except PushError as e:
             log.warning("refused a push subscription for user %s: %s", user_id, e)
             raise PushError(Message("rw.push.unavailable")) from None
-        await self.store.add_subscription(str(user_id), checked)
+        user = str(user_id)
+        others = [s["endpoint"] for s in await self.store.subscriptions(user) if s["endpoint"] != checked["endpoint"]]
+        for endpoint in others[: max(0, len(others) + 1 - MAX_DEVICES)]:  # each one costs a request per notification
+            await self.store.remove_subscription(endpoint)
+        await self.store.add_subscription(user, checked)
 
     async def unsubscribe(self, endpoint: str) -> None:
         """Forget a device's subscription."""
         await self.store.remove_subscription(endpoint)
 
     async def _push(self, notification: Notification) -> None:
-        from .webpush import PushError
-
-        assert self.web_push is not None
         message = {
             "title": notification.title,
             "body": notification.body,
             "url": notification.url,
             "tag": notification.id,
         }
-        for subscription in await self.store.subscriptions(notification.user_id):
-            try:
-                await self.web_push.send(subscription, message)
-            except PushError as e:
-                if e.gone:
-                    await self.store.remove_subscription(subscription["endpoint"])
-                else:
-                    log.warning("web push to user %s failed: %s", notification.user_id, e)
+        devices = await self.store.subscriptions(notification.user_id)
+        await asyncio.gather(*(self._push_to(device, message, notification.user_id) for device in devices))
+
+    async def _push_to(self, subscription: dict[str, Any], message: dict[str, Any], user: str) -> None:
+        """Push to one device. Never raises: what a browser subscribed with must not stop the sender's work."""
+        from .webpush import PushError
+
+        assert self.web_push is not None
+        try:
+            await self.web_push.send(subscription, message)
+        except PushError as e:
+            if e.gone:
+                await self.store.remove_subscription(subscription["endpoint"])
+            else:
+                log.warning("web push to user %s failed: %s", user, e)
+        except Exception:
+            log.exception("web push to user %s failed", user)
 
     # -- open pages ----------------------------------------------------------------------------------------
 

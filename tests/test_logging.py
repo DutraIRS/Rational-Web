@@ -110,3 +110,13 @@ def test_secrets_in_links_stay_out_of_the_servers_access_log():
         record.args = ("1.2.3.4:5", "GET", "/auth/google/callback?state=s1&code=4%2F0Ad", "1.1", 302)
         assert all(f.filter(record) for f in access.filters)
         assert "4%2F0Ad" not in record.getMessage() and "state=s1" in record.getMessage()
+        record.args = ("1.2.3.4:5", "GET", "/_rational/files/WzE3.sig-na_ture", "1.1", 200)
+        assert all(f.filter(record) for f in access.filters)
+        assert "/_rational/files/[hidden]" in record.getMessage()  # whoever has the link has the file
+
+
+def test_a_files_link_stays_out_of_the_structured_log(caplog):
+    with caplog.at_level(logging.INFO, logger="rational"):
+        TestClient(make_app()).http.get("/_rational/files/WzE3.sig-na_ture")
+    paths = [r.rational_path for r in caplog.records if hasattr(r, "rational_path")]
+    assert paths == ["/_rational/files/[hidden]"]

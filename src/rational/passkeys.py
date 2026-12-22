@@ -36,7 +36,6 @@ the server and nothing to type into a fake site.
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import secrets
@@ -49,8 +48,8 @@ from urllib.parse import urlsplit
 from .errors import RationalError
 from .messages import Message
 from .rendering import h
-from .security import InvalidToken, Signer
-from .stores import KeyValueStore, MemorySessionDriver, PersistentSessionStore, claim_once
+from .security import InvalidToken, Signer, b64url_decode, b64url_encode
+from .stores import KeyValueStore, claim_once, store_for
 
 if TYPE_CHECKING:
     from .app import App
@@ -114,9 +113,6 @@ class Passkeys:
         challenge_ttl: float = 15 * 60,
         store: KeyValueStore | None = None,
     ) -> None:
-        if store is None:
-            sessions = app.sessions
-            store = sessions.driver if isinstance(sessions, PersistentSessionStore) else MemorySessionDriver()
         origins = tuple(o.rstrip("/") for o in (origin, *extra_origins))
         for address in origins:
             parsed = urlsplit(address)
@@ -128,7 +124,7 @@ class Passkeys:
         self.rp_id = rp_id or urlsplit(origins[0]).hostname or ""
         self.rp_name = rp_name or app.title
         self.challenge_ttl = challenge_ttl
-        self.store: KeyValueStore = store
+        self.store = store_for(app, store)
 
     # -- the buttons -----------------------------------------------------------------------------------
 
@@ -148,7 +144,11 @@ class Passkeys:
         to :meth:`verify_registration`."""
         options = {
             "rp": {"name": self.rp_name, "id": self.rp_id},
-            "user": {"id": _b64(_user_handle(user_id)), "name": user_name, "displayName": display_name or user_name},
+            "user": {
+                "id": b64url_encode(_user_handle(user_id)),
+                "name": user_name,
+                "displayName": display_name or user_name,
+            },
             "challenge": self._challenge("create", user_id),
             "pubKeyCredParams": [{"type": "public-key", "alg": alg} for alg in (ES256, EDDSA, RS256)],
             "timeout": 120_000,
@@ -200,8 +200,8 @@ class Passkeys:
         _public_key(auth.public_key)  # a key type we can check signatures with, or PasskeyError now
         transports = response.get("response", {}).get("transports") or ()
         return Passkey(
-            credential_id=_b64(auth.credential_id),
-            public_key=_b64(auth.public_key),
+            credential_id=b64url_encode(auth.credential_id),
+            public_key=b64url_encode(auth.public_key),
             sign_count=auth.sign_count,
             user_id=user_id,
             transports=tuple(t for t in transports if isinstance(t, str)),
@@ -245,7 +245,7 @@ class Passkeys:
 
     def _challenge(self, purpose: str, user_id: Any) -> str:
         token = self._signer().sign([purpose, None if user_id is None else str(user_id), secrets.token_hex(8)])
-        return _b64(token.encode())
+        return b64url_encode(token.encode())
 
     async def _use_challenge(self, client: dict[str, Any], purpose: str, user_id: Any) -> None:
         try:
@@ -339,14 +339,10 @@ def _user_handle(user_id: Any) -> bytes:
     return handle
 
 
-def _b64(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
-
-
 def _unb64(text: str) -> bytes:
     try:
-        return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
-    except (ValueError, TypeError):
+        return b64url_decode(text)
+    except InvalidToken:
         raise PasskeyError(MALFORMED) from None
 
 

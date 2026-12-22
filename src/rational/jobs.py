@@ -15,8 +15,8 @@
 
 Arguments are stored as JSON and validated against the function's annotations when the job runs.
 Delivery is *at least once*: a job cut off mid-run (a crash, a deploy) runs again once its lease
-expires, so write jobs that can safely run twice. The memory store loses queued jobs when the
-process stops; a persistent store keeps them.
+expires, so write jobs that can safely run twice. A job that is still running keeps its lease, however
+long it takes. The memory store loses queued jobs when the process stops; a persistent store keeps them.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ import json
 import logging
 import secrets
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Generic, ParamSpec, Protocol, TypeVar
 
@@ -54,7 +54,12 @@ R = TypeVar("R")
 
 
 class JobStore(Protocol):
-    """Where queued jobs wait. ``claim`` hands a due job to one worker for ``lease`` seconds."""
+    """Where queued jobs wait. ``claim`` hands a due job to one worker for ``lease`` seconds.
+
+    A store may also have ``async def renew(self, record: bytes, until: float) -> None``, which makes the
+    lease of a claimed record last until then. With it, a job may run for longer than its lease; without
+    it, another worker takes such a job for lost and starts it a second time.
+    """
 
     async def push(self, record: bytes, due: float) -> None:
         """Queue ``record`` to become due at time ``due``."""
@@ -108,6 +113,11 @@ class MemoryJobStore:
         if retry is not None:
             await self.push(retry, due)
 
+    async def renew(self, record: bytes, until: float) -> None:
+        """Make the lease of a claimed job last until ``until``."""
+        if record in self.leased:
+            self.leased[record] = until
+
     async def once(self, key: str, ttl: float) -> bool:
         """True for the first caller of ``key`` within ``ttl`` seconds."""
         return await claim_once(self._claims, key, ttl)
@@ -159,6 +169,10 @@ class RedisJobStore(RedisBacked):
     async def release(self, record: bytes, retry: bytes | None = None, due: float = 0.0) -> None:
         """Finish a leased job. With ``retry``, queue that record to become due at ``due``."""
         await self.client.eval(_RELEASE, 2, *self.keys, record, retry or b"", due)
+
+    async def renew(self, record: bytes, until: float) -> None:
+        """Make the lease of a claimed job last until ``until`` (only if it still has one)."""
+        await self.client.zadd(self.keys[1], {record: until}, xx=True)
 
     async def once(self, key: str, ttl: float) -> bool:
         """True for the first caller of ``key`` within ``ttl`` seconds, across every worker."""
@@ -356,7 +370,8 @@ class Jobs:
             await self.store.release(record)
             return
         try:
-            await job._run(args, kwargs)
+            async with self._keeping_lease(record):
+                await job._run(args, kwargs)
         except asyncio.CancelledError:
             raise  # stopping: the lease runs out and another worker takes the job
         except Exception as exc:  # noqa: BLE001 - reported, and retried until the last attempt
@@ -371,6 +386,25 @@ class Jobs:
             return
         self._count(job, "succeeded")
         await self.store.release(record)
+
+    @contextlib.asynccontextmanager
+    async def _keeping_lease(self, record: bytes) -> AsyncIterator[None]:
+        """Renew the lease of a job for as long as it runs: once it ran out, another worker would start the
+        same job again while this one is still at it."""
+        keeper = asyncio.create_task(self._renew_forever(record))
+        try:
+            yield
+        finally:
+            await cancel_and_wait([keeper])
+
+    async def _renew_forever(self, record: bytes) -> None:
+        renew = getattr(self.store, "renew", None)  # optional: see JobStore
+        while renew is not None:
+            await asyncio.sleep(self.lease / 3)
+            try:
+                await renew(record, time.time() + self.lease)
+            except Exception:
+                log.exception("could not renew the lease of a running job; trying again")
 
     def _count(self, job: Job[Any, Any], outcome: str) -> None:
         if self.app is not None and self.app.metrics is not None:

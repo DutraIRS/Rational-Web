@@ -1,7 +1,8 @@
 """Controls that pick a value from a known set: radio group, date picker and combobox.
 
 They are labelled, wired to help and error text, and bound to state exactly like ``Input`` and ``Select``.
-The server checks every value they send against what they offered, so a forged request never reaches a handler.
+The server checks every value their own handler or ``bind=`` gets against what they offered. A form's submit is
+validated by the model its handler takes: give the field a ``Literal``, an ``Enum`` or a validator there.
 """
 
 from __future__ import annotations
@@ -196,8 +197,9 @@ def CheckboxGroup(
     ``options`` are values or ``(value, label)`` pairs, as for ``Select``; ``value`` is the subset that
     starts ticked. A submit sends the ticked values as a list under ``name`` — ``[]`` when none is
     ticked — so the handler's model takes ``list[str]``; ``on_change`` receives the whole list as it
-    changes, and ``bind=`` stores a list. Every value the server receives is checked against the
-    options, so a forged request is refused with a field error and the handler does not run.
+    changes, and ``bind=`` stores a list. What ``on_change`` and ``bind=`` receive is checked against the
+    options: a forged value is refused with a field error and the handler does not run. For a submit, say
+    what is allowed in the model (``list[Literal["a", "b"]]``).
     ``required=True`` asks the browser for at least one ticked box. ``columns=n`` lays the options out
     in ``n`` equal columns (one on mobile); ``direction="horizontal"`` puts them on one row.
 

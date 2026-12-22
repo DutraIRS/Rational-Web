@@ -12,7 +12,7 @@ import secrets
 import time
 import weakref
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Iterator, MutableMapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping, MutableMapping
 from typing import Any, Generic, Protocol, TypeVar
 
 from ._tracking import track_read
@@ -36,6 +36,13 @@ def hashed_id(sid: str) -> str:
     return hashlib.sha256(sid.encode()).hexdigest()
 
 
+def user_key(user: Any) -> str:
+    """What tells one user from another: their ``id`` (or a token's ``sub``), whatever else about them changes."""
+    if isinstance(user, Mapping):
+        return str(user.get("id", user.get("sub", user)))
+    return str(getattr(user, "id", user))
+
+
 class Session(MutableMapping[str, Any]):
     """Per-browser key/value data. Reads during render are tracked like state."""
 
@@ -53,6 +60,7 @@ class Session(MutableMapping[str, Any]):
         self.version = 0
         self.saved_revision = -1
         self.touched_at: float | None = None
+        self.started_at = time.time()  # when it got its id, and the browser the cookie that names it
         # Page runtimes and sockets that want to hear about changes; weak, so they can expire.
         self.listeners: weakref.WeakSet[SessionListener] = weakref.WeakSet()
         # A first-time visitor's session, until the browser comes back with the cookie (see rational.limits).
@@ -90,7 +98,14 @@ class Session(MutableMapping[str, Any]):
         return self.get(USER_KEY)
 
     def login(self, user: Any) -> None:
-        """Store the authenticated principal and rotate the session id (anti-fixation)."""
+        """Store the authenticated principal and rotate the session id (anti-fixation).
+
+        What an anonymous visitor kept (a cart) stays. If somebody else was signed in, their data goes first.
+        """
+        previous = self.data.get(USER_KEY)
+        if previous is not None and user_key(previous) != user_key(user):
+            self.data.clear()
+            self.state.clear()
         self[USER_KEY] = user
         self.rotated = True
 
@@ -264,7 +279,7 @@ class SessionStore:
     async def rotate(self, session: Session) -> None:
         """Give the session a new id and CSRF token, and keep it in the main pool."""
         self._drop(session.id)
-        session.id = secrets.token_urlsafe(32)
+        session.id, session.started_at = secrets.token_urlsafe(32), time.time()
         session.csrf = secrets.token_urlsafe(24)
         session.fresh = False  # a sign-in or sign-out: a visitor who uses the site
         self._store.put(session.id, session)

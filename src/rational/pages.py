@@ -23,7 +23,7 @@ from .context import Context
 from .devstate import carry_over
 from .document import render_document
 from .errors import Forbidden, RationalError, Redirect
-from .http import base_path, cache_control, from_a_visitor, request_target
+from .http import base_path, cache_control, from_a_visitor, redirect_response, request_target
 from .messages import Message, browser_strings, translation_bundle
 from .rendering.html import escape_attr, escape_text, to_html
 from .rendering.nodes import with_base
@@ -194,9 +194,7 @@ class PageRoute:
     async def _render_failure(self, request: Request, exc: Exception) -> Response:
         """The answer to an exception raised while rendering; re-raises one the app does not expect."""
         if isinstance(exc, Redirect):
-            base = base_path(request)
-            url = base + exc.url if exc.url.startswith("/") and not exc.url.startswith("//") else exc.url
-            return RedirectResponse(url, status_code=exc.status)
+            return redirect_response(request, exc)
         if isinstance(exc, RationalError):
             return await error_page(self.app, request, exc.status, exc.message, exc.headers)
         if self.app.debug:

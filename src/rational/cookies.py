@@ -59,7 +59,9 @@ class Cookies:
         if not (signed or encrypted):
             return raw
         try:
-            return self._box().open(raw) if encrypted else self._signer().unsign(raw, max_age=max_age)
+            if encrypted:
+                return self._box(name).open(raw, max_age=max_age)
+            return self._signer(name).unsign(raw, max_age=max_age)
         except InvalidToken:
             return default
 
@@ -79,7 +81,7 @@ class Cookies:
         if name.startswith(RESERVED_PREFIX):
             raise ValueError(f"{name!r} is used by the framework; pick another cookie name")
         if signed or encrypted:
-            text = self._box().seal(value) if encrypted else self._signer().sign(value)
+            text = self._box(name).seal(value, dated=True) if encrypted else self._signer(name).sign(value)
         elif isinstance(value, str):
             text = value
         else:
@@ -111,11 +113,13 @@ class Cookies:
                     path=c.path,
                 )
 
-    def _signer(self) -> Signer:
-        return self._app().signer("rational.cookie")
+    # The key depends on the cookie's name: a value the visitor may choose in one cookie (a draft) is
+    # worth nothing when they copy it into another that the app trusts (a role).
+    def _signer(self, name: str) -> Signer:
+        return self._app().signer(f"rational.cookie:{name}")
 
-    def _box(self) -> Box:
-        return self._app().box("rational.cookie")
+    def _box(self, name: str) -> Box:
+        return self._app().box(f"rational.cookie:{name}")
 
     def _app(self) -> App:
         return self._context.require_app("signed and encrypted cookies")

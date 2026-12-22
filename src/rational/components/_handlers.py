@@ -12,7 +12,9 @@ from datetime import date
 from typing import Any
 
 from .. import markers
+from ..binding import bind_payload, check_signature
 from ..errors import FieldError
+from ..events import Event
 from ..rendering.builder import EventValue
 
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -37,6 +39,31 @@ def each_handler(value: EventValue, wrap: Callable[[Callable[..., Any]], Callabl
     return wrap(value) if callable(value) else value
 
 
+def _call(handler: Callable[..., Any], value: Any) -> Any:
+    """Run ``handler`` with ``value`` as with any event's: not at all if it takes no argument, and validated
+    as its annotation says if it has one."""
+    return handler(*bind_payload(handler, "change", {"value": value}))
+
+
+def form_of(
+    handler: Callable[..., Any], *, hidden: Collection[str], blank_is_none: Collection[str]
+) -> Callable[..., Any]:
+    """A submit handler that does not see the ``hidden`` fields, whoever sent them, and sees ``None`` for the
+    ``blank_is_none`` ones left empty."""
+    check_signature(handler, "submit")  # as h() does: a wrong handler is an error as the page renders
+
+    def submitted(event: Event) -> Any:
+        form = {
+            name: None if value == "" and name in blank_is_none else value
+            for name, value in event.form.items()
+            if name not in hidden
+        }
+        return handler(*bind_payload(handler, "submit", {"form": form}))
+
+    _inherit_marks(handler, submitted)
+    return submitted
+
+
 def one_of(handler: Callable[..., Any], field: str, allowed: Collection[str], message: str) -> Callable[..., Any]:
     """A handler that passes the browser's value on to ``handler`` only if it is in ``allowed``.
 
@@ -46,7 +73,7 @@ def one_of(handler: Callable[..., Any], field: str, allowed: Collection[str], me
     def checked(value: str) -> Any:
         if value not in allowed:
             raise FieldError(field, message)
-        return handler(value)
+        return _call(handler, value)
 
     _inherit_marks(handler, checked)
     return checked
@@ -62,7 +89,7 @@ def many_of(handler: Callable[..., Any], field: str, allowed: Collection[str], m
         for value in values:
             if value not in allowed:
                 raise FieldError(field, message)
-        return handler(values)
+        return _call(handler, values)
 
     _inherit_marks(handler, checked)
     return checked
@@ -75,7 +102,7 @@ def text_of(handler: Callable[..., Any], field: str, check: Callable[[str], str 
         complaint = check(value)
         if complaint is not None:
             raise FieldError(field, complaint)
-        return handler(value)
+        return _call(handler, value)
 
     _inherit_marks(handler, checked)
     return checked
@@ -94,7 +121,7 @@ def a_date(
         if value == "":
             if required:
                 raise FieldError(field, "Choose a date.")
-            return handler(None)
+            return _call(handler, None)
         try:
             if not _ISO_DATE.fullmatch(value):
                 raise ValueError(value)  # fromisoformat also takes forms a date input never sends
@@ -105,7 +132,7 @@ def a_date(
             raise FieldError(field, f"Choose a date on or after {minimum.isoformat()}.")
         if maximum is not None and chosen > maximum:
             raise FieldError(field, f"Choose a date on or before {maximum.isoformat()}.")
-        return handler(chosen)
+        return _call(handler, chosen)
 
     _inherit_marks(handler, checked)
     return checked

@@ -42,7 +42,7 @@ class HoleError(AttributeError):
         self.hole = hole
 
 
-class Hole:  # noqa: PLW1641 - unhashable on purpose: comparing stays symbolic
+class Hole:
     """A browser-side value passed through a primitive. Any inspection raises ``HoleError``."""
 
     __slots__ = ("js", "label")

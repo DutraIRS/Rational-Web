@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import threading
 import time
 
 import fakeredis
@@ -268,3 +269,24 @@ async def test_the_database_check_leaves_no_connection_open(tmp_path):
     app.health.cache_seconds = 0
     assert (await app.health.run())["database"] is True
     await db.dispose()
+
+
+async def test_a_plain_check_that_hangs_takes_one_thread_however_often_it_is_probed():
+    app = make_app()
+    app.health.timeout = 0.02
+    release, calls = threading.Event(), []
+
+    @app.health.check
+    def warehouse():
+        calls.append(1)
+        release.wait(10)
+
+    try:
+        for _ in range(5):
+            assert (await app.health.run())["warehouse"] is False
+        assert len(calls) == 1
+    finally:
+        release.set()
+    async with asyncio.timeout(5):
+        while not (await app.health.run())["warehouse"]:  # it answers again: so does the check
+            await asyncio.sleep(0.01)

@@ -6,19 +6,22 @@ are verified, redirects are not followed, and every call has a time limit.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import http.client
 import json
 import urllib.error
 import urllib.request
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
-import anyio.to_thread
-
 USER_AGENT = "rational-web"
 MAX_ANSWER_BYTES = 8 * 1024 * 1024
+
+# Threads of their own: calls waiting on a slow service must not hold the ones that serve files and handlers.
+_sending = ThreadPoolExecutor(max_workers=32, thread_name_prefix="rational-http")
 
 
 class HTTPError(Exception):
@@ -88,4 +91,4 @@ async def request(
         except ValueError:
             raise HTTPError(status, text, url) from None
 
-    return await anyio.to_thread.run_sync(send)
+    return await asyncio.get_running_loop().run_in_executor(_sending, send)

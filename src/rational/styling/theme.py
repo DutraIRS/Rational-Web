@@ -187,8 +187,8 @@ BASE_CSS = (
 # plain text. The conditions come from the framework's default breakpoints, the one place the widths
 # live, so nothing copies them by hand to drift.
 _OPEN_FROM_CSS = "".join(
-    f'@media {bp.condition()}{{.rw-disclosure[data-open-from={name}]>summary{{display:none}}'
-    f'.rw-disclosure[data-open-from={name}]::details-content{{content-visibility:visible;display:contents}}}}'
+    f"@media {bp.condition()}{{.rw-disclosure[data-open-from={name}]>summary{{display:none}}"
+    f".rw-disclosure[data-open-from={name}]::details-content{{content-visibility:visible;display:contents}}}}"
     for name, bp in sorted(DEFAULT_BREAKPOINTS.items(), key=lambda item: item[1].sort_key())
 )
 

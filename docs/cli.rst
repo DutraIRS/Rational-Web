@@ -67,7 +67,8 @@ The environment
 ``FORWARDED_ALLOW_IPS``
    ``--prod`` only: the addresses of the proxies whose ``X-Forwarded-*`` headers are believed. Default:
    ``127.0.0.1``. Set it to the address of a proxy that runs on another machine, or every visitor seems to come
-   from the proxy.
+   from the proxy. The proxy must replace the ``X-Forwarded-For`` a visitor sends, not add to it, if you set
+   this to ``*`` (:doc:`howto/proxy`).
 
 ``RATIONAL_SECRET_KEY`` and ``RATIONAL_OLD_SECRET_KEYS`` are read by the app, not by the command line:
 see :doc:`/batteries/secrets-and-cookies`.

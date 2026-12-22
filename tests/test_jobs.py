@@ -296,3 +296,51 @@ async def test_the_sql_store_runs_queued_jobs_end_to_end(tmp_path):
     assert sorted(seen) == ["https://x.example/a", "https://x.example/b"]
     assert await jobs.run_pending() == 0
     await store.close()
+
+
+async def test_a_running_job_keeps_its_lease_and_a_finished_one_does_not_get_it_back(store):
+    await store.push(b'{"id":"1"}', due=0)
+    assert await store.claim(now=10, lease=30) == b'{"id":"1"}'
+    await store.renew(b'{"id":"1"}', until=70)
+    assert await store.claim(now=60, lease=30) is None  # its first lease ran out at 40
+    await store.release(b'{"id":"1"}')
+    await store.renew(b'{"id":"1"}', until=200)
+    assert await store.claim(now=300, lease=30) is None
+
+
+async def test_a_job_that_takes_longer_than_its_lease_runs_once(store):
+    jobs = Jobs(store=store, lease=0.6, poll=0.02, concurrency=3)
+    started = []
+
+    @jobs.job()
+    async def charge(order: int) -> None:
+        started.append(order)
+        await asyncio.sleep(1.5)
+
+    await charge.enqueue(1)
+    await jobs.start()
+    await asyncio.sleep(1.7)
+    await jobs.stop(1)
+    assert started == [1]
+
+
+async def test_a_store_that_cannot_renew_leases_still_works_and_one_that_fails_to_is_logged(caplog):
+    class Plain(MemoryJobStore):
+        renew = None
+
+    class Flaky(MemoryJobStore):
+        async def renew(self, record, until):
+            raise ConnectionError("store away")
+
+    for store in (Plain(), Flaky()):
+        jobs = Jobs(store=store, lease=0.05)
+        done = []
+
+        @jobs.job()
+        async def work() -> None:
+            await asyncio.sleep(0.1)
+            done.append(1)  # noqa: B023 - called within this turn of the loop
+
+        await work.enqueue()
+        assert await jobs.run_pending() == 1 and done == [1]
+    assert "could not renew the lease" in caplog.text

@@ -402,6 +402,7 @@ def test_only_a_get_can_be_cached():
 
 # -- error pages -------------------------------------------------------------------------------------------
 
+
 def test_the_apps_error_page_answers_404s_and_500s_in_its_own_layout():
     class Oops(Page):
         message: str

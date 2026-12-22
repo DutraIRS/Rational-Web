@@ -133,8 +133,6 @@ class State(Generic[T]):
             value: T = convert_like(raw, self.default)
         except ValueError:
             return self._initial()  # a hand-edited or outdated link: start from the default
-        if isinstance(value, float) and not math.isfinite(value):
-            return self._initial()
         return value
 
     def _initial(self) -> T:
@@ -375,13 +373,21 @@ class Binding:
 
 
 def convert_like(value: Any, current: Any) -> Any:
-    """``value`` (from a form control) converted to the type of ``current``."""
+    """``value`` (from a form control or a URL) converted to the type of ``current``.
+
+    Raises:
+        ValueError: it is not one. ``nan`` and ``inf`` are not numbers here: every comparison with ``nan`` is
+            false, so an amount of ``nan`` would pass a check such as ``amount > balance``.
+    """
     if isinstance(current, bool):
         return value if isinstance(value, bool) else str(value).strip().lower() in ("true", "on", "1", "yes")
     if isinstance(current, int):
         return int(str(value).strip())
     if isinstance(current, float):
-        return float(str(value).strip())
+        number = float(str(value).strip())
+        if not math.isfinite(number):
+            raise ValueError(f"{value!r} is not a finite number")
+        return number
     if isinstance(current, str):
         return "" if value is None else str(value)
     return value

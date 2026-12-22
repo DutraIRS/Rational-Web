@@ -28,6 +28,7 @@ import importlib
 import importlib.util
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -429,7 +430,9 @@ def supervise(
     if args.log_level:
         command += ["--log-level", args.log_level]
     # What the app's processes keep across restarts (sessions, page state): this run's, deleted when it ends.
-    state = os.path.join(tempfile.gettempdir(), f"rational-dev-{os.getpid()}.sqlite3")
+    # In a folder only this user can open: the sessions' secrets are in it.
+    folder = tempfile.mkdtemp(prefix="rational-dev-")
+    state = os.path.join(folder, "state.sqlite3")
     env = {
         **os.environ,
         DEV_ENV: "1",
@@ -449,9 +452,7 @@ def supervise(
             pass
         finally:
             _stop(child)
-            for leftover in (state, state + "-journal"):
-                with contextlib.suppress(OSError):
-                    os.remove(leftover)
+            shutil.rmtree(folder, ignore_errors=True)
     for signum in received[:1]:
         signal.raise_signal(signum)  # the child is gone: now end the way that signal ends a process
 

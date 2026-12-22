@@ -36,6 +36,7 @@ import base64
 import hashlib
 import hmac
 import io
+import logging
 import secrets
 import struct
 import time
@@ -47,11 +48,13 @@ from urllib.parse import quote, urlencode
 from .rendering.html import escape_attr
 from .rendering.nodes import RawHTML
 from .security import same_text
-from .stores import KeyValueStore, MemorySessionDriver, PersistentSessionStore, claim_once
+from .stores import KeyValueStore, claim_once, count_up, store_for
 
 if TYPE_CHECKING:
     from .app import App
     from .session import Session
+
+log = logging.getLogger("rational.twofactor")
 
 PENDING_KEY = "rw.two_factor"  # the session's half-signed-in user
 RECOVERY_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"  # no 0/o, 1/l/i: read aloud and typed by hand
@@ -113,7 +116,9 @@ class TwoFactor:
     ``issuer`` names the site in the authenticator app (default: the app's title). ``window`` accepts codes
     from that many 30-second periods before and after now, for phones whose clock is a little off. A person
     has ``pending_ttl`` seconds and ``max_attempts`` tries to type a code after their password; then they
-    start over. ``store`` remembers used codes, so a code works once on every worker: it defaults to the
+    start over. However often they do, one account gets ``attempts_per_hour`` codes checked an hour, so whoever
+    has the password cannot try codes until one fits. ``store`` counts those tries and remembers used codes, so
+    a code works once on every worker: it defaults to the
     app's persistent session store's, and to this process's memory without one.
     """
 
@@ -128,17 +133,16 @@ class TwoFactor:
         window: int = 1,
         pending_ttl: float = 5 * 60,
         max_attempts: int = 5,
+        attempts_per_hour: int = 20,
         store: KeyValueStore | None = None,
     ) -> None:
-        if store is None:
-            sessions = app.sessions
-            store = sessions.driver if isinstance(sessions, PersistentSessionStore) else MemorySessionDriver()
         self.app = app
         self.issuer = issuer or app.title
         self.window = window
         self.pending_ttl = pending_ttl
         self.max_attempts = max_attempts
-        self.store: KeyValueStore = store
+        self.attempts_per_hour = attempts_per_hour
+        self.store = store_for(app, store)
 
     new_secret = staticmethod(new_secret)
 
@@ -169,11 +173,17 @@ class TwoFactor:
     async def verify(self, code: str, secret: str, *, user_id: Any, recovery: Sequence[str] = ()) -> Verified | None:
         """Whether ``code`` is right for ``secret`` now, or is one of the ``recovery`` code hashes.
 
-        A code from the app is accepted once: the same code again, in its period, is refused. A recovery code
-        is accepted once too, but only until you remove it from the user's list for good.
+        A code from the app is accepted once: the same code again, in its period, is refused. Past
+        ``attempts_per_hour`` for this user every such code is refused. A recovery code, too long to guess,
+        still works then; it is accepted once too, but only until you remove it from the user's list for good.
         """
         typed = "".join(code.split())
         if typed.isdigit() and len(typed) == self.digits:
+            hour = int(time.time() // 3600)
+            tries = f"rational:totp-tries:{user_id}:{hour}"
+            if await count_up(self.store, tries, 3600, most=self.attempts_per_hour) > self.attempts_per_hour:
+                log.warning("too many two-factor codes for user %s this hour: refusing them", user_id)
+                return None
             key = _key(secret)
             now = int(time.time() // self.period)
             for step in range(now - self.window, now + self.window + 1):
@@ -192,8 +202,11 @@ class TwoFactor:
     # -- the second step of signing in ----------------------------------------------------------------
 
     def begin(self, session: Session, user_id: Any) -> None:
-        """The password was right: remember ``user_id`` as half signed in, until :meth:`complete`."""
+        """The password was right: remember ``user_id`` as half signed in, until :meth:`complete`.
+
+        Like ``session.login``, this gives the session a new id."""
         session[PENDING_KEY] = {"user": user_id, "until": time.time() + self.pending_ttl, "tries": 0}
+        session.rotated = True
 
     def pending(self, session: Session) -> Any | None:
         """The half-signed-in user's id, or ``None`` (nobody, too late or too many tries: sign in again)."""

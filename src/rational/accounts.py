@@ -43,10 +43,9 @@ from urllib.parse import urlencode
 from .components.basic import ButtonLink, Heading, Text
 from .components.layout import Column
 from .errors import FieldError
-from .jobs import MemoryJobStore, RedisJobStore
 from .messages import Message
 from .security import InvalidToken, Signer, ahash_password
-from .stores import KeyValueStore, MemorySessionDriver, PersistentSessionStore, claim_once
+from .stores import KeyValueStore, claim_once, store_for
 
 if TYPE_CHECKING:
     from .app import App
@@ -82,22 +81,16 @@ class Accounts(ABC):
         secret: str | None = None,
         store: KeyValueStore | None = None,
     ) -> None:
-        if isinstance(store, (MemoryJobStore, RedisJobStore)):
-            raise TypeError(
-                "Accounts(store=...) takes a key-value store, such as RedisSessionDriver(url=...), not a job "
-                "store; leave it out to use the app's persistent session store"
-            )
-        if store is None:
-            sessions = app.sessions
-            store = sessions.driver if isinstance(sessions, PersistentSessionStore) else MemorySessionDriver()
         self.app = app
         self.mailer = mailer
         self.base_url = base_url.rstrip("/")
         self._secret = secret
-        self.store: KeyValueStore = store
+        self.store = store_for(app, store)
 
-    async def _once(self, key: str, ttl: float) -> bool:
-        return await claim_once(self.store, f"rational:accounts:{key}", ttl)
+    async def _once(self, purpose: str, value: str, ttl: float) -> bool:
+        # Hashed: typed addresses are of any length, and must not be readable in a copy of the store.
+        key = hashlib.sha256(value.encode()).hexdigest()
+        return await claim_once(self.store, f"rational:accounts:{purpose}:{key}", ttl)
 
     # -- your user model ----------------------------------------------------------------------------
 
@@ -165,20 +158,21 @@ class Accounts(ABC):
         """Email a password reset link, if ``email`` belongs to an account."""
         user = await self._recipient("reset", email)
         if user is not None:
-            link = self._link(self.reset_path, "reset", user, self.password_of(user))
+            link = self._link(self.reset_path, "reset", user, self._credentials(user))
             await self._send(user, self.reset_message(user, link))
 
     async def reset(self, token: str, password: str) -> Any:
         """Set a new password from a reset link and return the user. Raises ``InvalidToken`` or ``FieldError``."""
         if len(password) < self.min_password_length:
             raise FieldError("password", Message("rw.accounts.password_too_short", count=self.min_password_length))
-        user = await self._check("reset", token, self.reset_ttl, self.password_of)
+        user = await self._check("reset", token, self.reset_ttl, self._credentials)
+        await self._use(token, self.reset_ttl)
         await self.save_password(user, await ahash_password(password))
         return user
 
     async def send_verification(self, user: Any) -> None:
         """Email a link that confirms the user's address."""
-        if await self._once(f"verify:{self.email_of(user).lower()}", self.resend_after):
+        if await self._once("verify", self.email_of(user).lower(), self.resend_after):
             link = self._link(self.verify_path, "verify", user, self.email_of(user))
             await self._send(user, self.verify_message(user, link))
 
@@ -192,7 +186,7 @@ class Accounts(ABC):
         """Email a one-time sign-in link, if ``email`` belongs to an account."""
         user = await self._recipient("sign_in", email)
         if user is not None:
-            link = self._link(self.sign_in_path, "sign_in", user, "")
+            link = self._link(self.sign_in_path, "sign_in", user, self.email_of(user))
             await self._send(user, self.sign_in_message(user, link))
 
     async def sign_in(self, token: str) -> Any:
@@ -200,12 +194,24 @@ class Accounts(ABC):
 
         Sign them in yourself: ``self.context.session.login(accounts.user_id(user))``.
         """
-        user = await self._check("sign_in", token, self.sign_in_ttl, lambda _: "")
-        if not await self._once(f"used:{token.rpartition('.')[2]}", self.sign_in_ttl):
-            raise InvalidToken("already used")
+        user = await self._check("sign_in", token, self.sign_in_ttl, self.email_of)
+        await self._use(token, self.sign_in_ttl)
         return user
 
+    def session_stamp(self, user: Any) -> str:
+        """A short text that changes when the user's password does. Keep it in the session at sign-in, and have
+        your authenticator refuse a session with another one: a new password then signs out every other browser."""
+        return self._fingerprint("session", self.password_of(user))
+
     # -- internals ----------------------------------------------------------------------------------
+
+    def _credentials(self, user: Any) -> str:
+        """What a reset link is tied to: it dies with the password it replaces, and with the address it was sent to."""
+        return f"{self.password_of(user)}\0{self.email_of(user)}"
+
+    async def _use(self, token: str, ttl: float) -> None:
+        if not await self._once("used", token.rpartition(".")[2], ttl):
+            raise InvalidToken("already used")
 
     def _signer(self, purpose: str) -> Signer:
         salt = f"rational.accounts.{purpose}"
@@ -228,7 +234,7 @@ class Accounts(ABC):
         return user
 
     async def _recipient(self, purpose: str, email: str) -> Any | None:
-        if not await self._once(f"{purpose}:{email.strip().lower()}", self.resend_after):
+        if not await self._once(purpose, email.strip().lower(), self.resend_after):
             return None  # sent a moment ago: do not flood the inbox
         return await self.find(email.strip())
 

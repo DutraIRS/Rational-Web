@@ -19,14 +19,17 @@ the REST API directly (``pip install`` nothing extra)::
 
     @stripe.handler
     async def on_stripe(event):                          # only verified events reach here
-        if event["type"] == "checkout.session.completed":
-            ...
+        if event["type"] in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
+            order = event["data"]["object"]
+            if order["payment_status"] != "unpaid":      # a bank debit completes the checkout before it pays
+                ...
 
 ``stripe.checkout_url`` signs the parameters, so nothing is sent to Stripe while the page
 renders and the link cannot be altered. Given the page's context it works only in this visitor's
 session (required for a link that names a ``customer``), and it expires after an hour
 (``Stripe(link_ttl=...)``). Prefetches and requests from other pages' ``<img>`` tags are refused, so
-only a click creates a Checkout Session. To create one from a ``POST`` instead, call
+only a click creates a Checkout Session, and one address may do so 60 times a minute
+(``Stripe.checkout_rate``). To create one from a ``POST`` instead, call
 ``await stripe.checkout(...)`` in an event handler and ``raise redirect(session["url"])``.
 ``stripe.portal(customer_id, return_url=...)`` creates a customer portal session; other keywords go
 to the API as given — ``configuration="bpc_123"`` for a portal configuration you made, or

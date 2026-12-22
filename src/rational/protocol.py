@@ -13,7 +13,7 @@ import contextlib
 import json
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -21,11 +21,13 @@ from fastapi import Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ValidationError
 from starlette.requests import HTTPConnection
+from starlette.types import Receive, Scope, Send
 
 from . import access, dev
+from .concurrency import cancel_and_wait
 from .context import Context
 from .errors import Forbidden, InvalidInput, RationalError, Redirect
-from .http import csrf_ok, declared_length, json_error, same_origin
+from .http import csrf_ok, declared_length, json_error, parse_json, same_origin
 from .messages import Message
 from .metrics import refused
 from .runtime import PageRuntime, StaleHandlerError
@@ -34,7 +36,7 @@ from .wire import POLICY_VIOLATION, PROTOCOL_VERSION, SERVICE_RESTART, STREAM_KE
 if TYPE_CHECKING:
     from .app import App
     from .component import Component
-    from .push import Queue
+    from .push import Batch, Queue
     from .session import Session
 
 log = logging.getLogger("rational")
@@ -239,7 +241,7 @@ async def _handle(
     """Run the event's handler on its page: the reply with what changed, and whether the handler ran to the end."""
     runtime.refresh_session_state()
     (owner, handler_fn, _) = runtime.handlers.get(event.handler, (None, None, None))
-    before = _plain_attributes(owner) if owner is not None else {}
+    before = _plain_attributes(owner) if app.debug and owner is not None else {}
     error, status = await _dispatch(app, runtime, event, request, ctx, limited)
     patches: list[dict[str, Any]] = []
     try:
@@ -262,7 +264,7 @@ async def _read_event(app: App, request: Request) -> EventRequest | Response:
     if declared_length(request) > limit or len(body := await request.body()) > limit:
         return _error(413, "too_large", Message("rw.event.too_large"), Context(app, request))
     try:
-        event = EventRequest.model_validate(json.loads(body))
+        event = EventRequest.model_validate(parse_json(body))
     except (ValueError, ValidationError):
         return _error(400, "bad_request", "Malformed event", Context(app, request))
     if event.v != PROTOCOL_VERSION:
@@ -363,11 +365,7 @@ async def handle_stream(app: App, request: Request) -> Response:
     queue = runtime.push.subscribe()
     if queue is None:
         return _error(429, "too_many_streams", "Too many open streams for this page", Context(app, request))
-    return StreamingResponse(
-        _server_sent_events(app, request, runtime, queue),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
-    )
+    return _PushStream(app, request, runtime, queue)
 
 
 async def _still_allowed(app: App, conn: HTTPConnection, runtime: PageRuntime) -> bool:
@@ -380,26 +378,66 @@ async def _still_allowed(app: App, conn: HTTPConnection, runtime: PageRuntime) -
     return await access.refusal(await app.context_for(conn, session), runtime.auth) is None
 
 
-async def _server_sent_events(app: App, conn: HTTPConnection, runtime: PageRuntime, queue: Queue) -> AsyncIterator[str]:
-    def frame(data: dict[str, Any]) -> str:
+async def _batches(
+    app: App, conn: HTTPConnection, runtime: PageRuntime, queue: Queue
+) -> AsyncGenerator[Batch | None, None]:
+    """What an open stream sends: each batch of patches, and ``None`` when it has been quiet for a while.
+
+    It ends with the page, or when the visitor may no longer follow it. That is asked every
+    ``STREAM_KEEPALIVE_SECONDS`` and whenever the session changed, *however busy the stream is*: a page that
+    updates every second must not outlive a sign-out. The same moment keeps the page view alive, which a
+    visitor who only watches never does with an event.
+    """
+    session = runtime.session
+    seen = session.revision if session is not None else 0
+    due = time.monotonic() + STREAM_KEEPALIVE_SECONDS
+    while True:
+        quiet = False
+        batch: Batch | None = None
+        try:
+            batch = await asyncio.wait_for(queue.get(), max(0.0, due - time.monotonic()))
+        except TimeoutError:
+            quiet = True
+        if batch is None and not quiet:
+            return  # the page is gone, or the server is stopping
+        changed = runtime.auth is not None and session is not None and session.revision != seen
+        if changed or time.monotonic() >= due:
+            app.pages.get(runtime.id)
+            if not await _still_allowed(app, conn, runtime):
+                return
+            seen = session.revision if session is not None else 0
+            due = time.monotonic() + STREAM_KEEPALIVE_SECONDS
+        yield batch
+
+
+class _PushStream(StreamingResponse):
+    """Server-sent events: a page's batches for as long as the browser listens."""
+
+    def __init__(self, app: App, request: Request, runtime: PageRuntime, queue: Queue) -> None:
+        self.runtime = runtime
+        self.queue = queue
+        super().__init__(
+            self._events(app, request),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )
+
+    async def _events(self, app: App, request: Request) -> AsyncGenerator[str, None]:
+        yield self._frame({"hello": self.runtime.seq})
+        async for batch in _batches(app, request, self.runtime, self.queue):
+            yield ": keepalive\n\n" if batch is None else self._frame(batch)
+
+    @staticmethod
+    def _frame(data: dict[str, Any]) -> str:
         return f"data: {json.dumps(data, separators=(',', ':'))}\n\n"
 
-    try:
-        yield frame({"hello": runtime.seq})
-        while True:
-            try:
-                batch = await asyncio.wait_for(queue.get(), STREAM_KEEPALIVE_SECONDS)
-            except TimeoutError:
-                app.pages.get(runtime.id)  # an open stream keeps the page alive
-                if not await _still_allowed(app, conn, runtime):
-                    return
-                yield ": keepalive\n\n"
-                continue
-            if batch is None:
-                return
-            yield frame(batch)
-    finally:
-        runtime.push.unsubscribe(queue)
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Send the stream. The place it takes on the page is free again even if the browser left at once,
+        before the first event was asked for."""
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.runtime.push.unsubscribe(self.queue)
 
 
 async def handle_websocket(app: App, websocket: WebSocket) -> None:
@@ -432,23 +470,17 @@ async def _forward(app: App, websocket: WebSocket, runtime: PageRuntime, queue: 
             while True:
                 await websocket.receive_text()  # clients send nothing; this only notices the close
 
-    watcher = asyncio.create_task(watch_disconnect())
+    async def send_batches() -> None:
+        with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+            await websocket.send_json({"hello": runtime.seq})
+            async for batch in _batches(app, websocket, runtime, queue):
+                if batch is not None:  # the server's own pings keep a quiet socket open
+                    await websocket.send_json(batch)
+
+    watcher, sender = asyncio.create_task(watch_disconnect()), asyncio.create_task(send_batches())
     try:
-        await websocket.send_json({"hello": runtime.seq})
-        while not watcher.done():
-            getter = asyncio.ensure_future(queue.get())
-            await asyncio.wait({getter, watcher}, timeout=STREAM_KEEPALIVE_SECONDS, return_when=asyncio.FIRST_COMPLETED)
-            if not getter.done():
-                getter.cancel()
-                app.pages.get(runtime.id)  # an open socket keeps the page alive
-                if not await _still_allowed(app, websocket, runtime):
-                    break
-                continue
-            batch = getter.result()
-            if batch is None:
-                break
-            await websocket.send_json(batch)
-    except (WebSocketDisconnect, RuntimeError):
-        pass
+        await asyncio.wait({watcher, sender}, return_when=asyncio.FIRST_COMPLETED)
+        if sender.done():
+            sender.result()  # an error in it (the session store is down, say) is this connection's
     finally:
-        watcher.cancel()
+        await cancel_and_wait({watcher, sender})

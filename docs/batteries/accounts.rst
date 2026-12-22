@@ -26,13 +26,25 @@ Then, from your pages and services:
 
 * ``await accounts.send_reset(email)`` emails a link to ``/reset-password?token=...``, where
   ``await accounts.reset(token, new_password)`` sets the new password. The link is tied to the old
-  password, so it works once, for an hour.
+  password and to the address it was sent to, so it works once, for an hour, and not after either changes.
 * ``await accounts.send_verification(user)`` and ``await accounts.verify(token)`` confirm an
   address (the link stops working if the address changes).
 * ``await accounts.send_sign_in_link(email)`` and ``user = await accounts.sign_in(token)`` sign in
   without a password: the link works once, for 15 minutes. Follow it with
   ``session.login(accounts.user_id(user))``. Mail scanners open links to check them, so have the
   page at that link ask for a click before calling ``sign_in``.
+
+A new password should end the sessions opened with the old one. Keep ``accounts.session_stamp(user)`` in the
+session when somebody signs in, and have the authenticator refuse a session whose stamp is another::
+
+    session.login(user.id)
+    session["stamp"] = accounts.session_stamp(user)
+    ...
+    if session.get("stamp") != accounts.session_stamp(user):   # in @app.authenticate
+        return None
+
+A reset link and a sign-in link prove who reads the mailbox, not who holds the phone: if the user has a second
+factor, follow them with ``two_factor.begin(session, user.id)`` instead of ``session.login`` (:doc:`two-factor`).
 
 A bad, expired or used link raises :class:`~rational.security.InvalidToken`; a too-short password
 raises ``FieldError("password", ...)``. The ``send_*`` methods behave the same whether or not the

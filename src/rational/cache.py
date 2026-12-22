@@ -269,6 +269,8 @@ class _Cache:
         except asyncio.CancelledError:
             flight.waiters -= 1
             if flight.waiters == 0:
+                if self.flights.get(key) is flight:  # it may take a while to stop: whoever asks now starts another
+                    del self.flights[key]
                 flight.task.cancel()  # nobody waits any more: stop the work
             raise
 

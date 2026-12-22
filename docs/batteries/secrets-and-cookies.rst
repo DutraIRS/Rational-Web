@@ -32,5 +32,6 @@ and services alike::
     cookies.delete("last_tab")
 
 Defaults: ``HttpOnly``, ``SameSite=Lax``, ``Secure`` over HTTPS. A forged or tampered signed cookie
-reads as missing. Names starting with ``rw_`` belong to the framework (``rw_sid``, ``rw_theme``,
+reads as missing, and so does the value of one cookie copied into another. ``get(..., max_age=60)`` refuses a
+signed or encrypted value set more than a minute ago, whatever the browser says. Names starting with ``rw_`` belong to the framework (``rw_sid``, ``rw_theme``,
 ``rw_lang``, ``rw_oauth``), so they cannot be overwritten by accident.

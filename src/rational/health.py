@@ -73,6 +73,7 @@ class Health:
         self.cache_seconds = cache_seconds
         self._checks: dict[str, _Registered] = {}
         self._failing: set[str] = set()
+        self._on_threads: dict[str, asyncio.Task[Any]] = {}  # calls of plain functions that have not ended
         self._lock = asyncio.Lock()
         self._answer: tuple[float, dict[str, bool]] | None = None
 
@@ -142,7 +143,7 @@ class Health:
         limit = self.timeout if registered.timeout is None else registered.timeout
         try:
             async with asyncio.timeout(limit):
-                outcome = await _call(registered.fn)
+                outcome = await self._call(name, registered.fn)
         except TimeoutError:
             self._report(name, f"health check {name} did not answer within {limit} s", None)
             return False
@@ -156,6 +157,22 @@ class Health:
             self._failing.discard(name)
             log.info("health check %s passes again", name)
         return True
+
+    async def _call(self, name: str, fn: Check) -> Any:
+        if inspect.iscoroutinefunction(fn):
+            return await fn()
+        # A plain function may block, so it runs on a thread. Nothing can stop it there: while it still hangs,
+        # later probes wait for the same call instead of taking one more thread each.
+        call = self._on_threads.get(name)
+        if call is None:
+            call = self._on_threads[name] = asyncio.create_task(asyncio.to_thread(fn))
+            call.add_done_callback(lambda done: self._finished(name, done))
+        return await maybe_await(await asyncio.shield(call))
+
+    def _finished(self, name: str, call: asyncio.Task[Any]) -> None:
+        self._on_threads.pop(name, None)
+        if not call.cancelled():
+            call.exception()  # whoever still waits for it reports it; asyncio must not complain if nobody does
 
     def _report(self, name: str, message: str, exc: Exception | None) -> None:
         """Log a failure in full when it starts, and quietly while it goes on: probes come every few seconds."""
@@ -184,13 +201,6 @@ class Health:
         if type(app.limiter.driver) is not MemorySessionDriver:  # in memory, there is nothing to reach
             checks["rate_limiter"] = partial(ping, app.limiter.driver)
         return {name: _Registered(fn, None) for name, fn in checks.items()}
-
-
-async def _call(fn: Check) -> Any:
-    if inspect.iscoroutinefunction(fn):
-        return await fn()
-    result = await asyncio.to_thread(fn)  # a plain function may block: not on the event loop
-    return await maybe_await(result)
 
 
 async def _query(db: Any) -> None:

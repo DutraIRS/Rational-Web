@@ -26,7 +26,7 @@ from rational import (
 )
 from rational.accounts import Accounts
 from rational.backend import Service, remote
-from rational.bots import limit
+from rational.bots import limit, parse_rate
 from rational.mail import Console, Mailer
 from rational.security import InvalidToken, ahash_password, averify_password
 
@@ -51,12 +51,20 @@ async def current_user(ctx):
     deleted account is signed out at its next request."""
     session = ctx.peek_session()
     user = USERS.get(session.user) if session is not None else None
-    return None if user is None else {"id": user["id"], "name": user["name"], "email": user["email"]}
+    if user is None or session.get("stamp") != accounts.session_stamp(user):
+        return None  # nobody, or the password changed since this browser signed in
+    return {"id": user["id"], "name": user["name"], "email": user["email"]}
+
+
+def start_session(session, user):
+    session.login(user["id"])  # also gives the session a new id
+    session["stamp"] = accounts.session_stamp(user)  # ends this session when the password changes
 
 
 # -- sign up and sign in ------------------------------------------------------------------------------
 
 router = Router()
+PER_ACCOUNT = parse_rate("30/hour")  # sign-in attempts on one account
 
 
 class SignUpForm(BaseModel):
@@ -78,6 +86,7 @@ def credentials_form(*fields, button: str, on_submit):
 class SignUp(Page):
     title = "Create an account"
 
+    @limit("10/hour")  # hashing a password is slow on purpose: nobody may ask for it all day
     async def create(self, form: SignUpForm):
         if find_by_email(form.email):
             raise FieldError("email", "An account with this email already exists")
@@ -88,7 +97,7 @@ class SignUp(Page):
             "password": await ahash_password(form.password),  # never store the password itself
         }
         USERS[user["id"]] = user
-        self.context.session.login(user["id"])  # also gives the session a new id
+        start_session(self.context.session, user)
         self.navigate("/account")
 
     def render(self):
@@ -118,12 +127,14 @@ class Login(Page):
 
     @limit("5/minute")  # slows down someone guessing passwords
     async def sign_in(self, form: SignInForm):
-        user = find_by_email(form.email)
+        email = form.email.strip().lower()
+        await app.limiter.hit("sign-in", PER_ACCOUNT, self.context, key=email)  # from however many addresses
+        user = find_by_email(email)
         # With no such user this does the same work and says no, so a failed sign-in takes the same time
         # whether or not the account exists. The message is the same too.
         if not await averify_password(form.password, user["password"] if user else None) or user is None:
             raise FieldError("password", "Wrong email or password")
-        self.context.session.login(user["id"])
+        start_session(self.context.session, user)
         self.navigate(self.next_url)
 
     def render(self):
@@ -254,7 +265,7 @@ class ResetPassword(Page):
             user = await accounts.reset(self.token, form.password)  # FieldError if it is too short
         except InvalidToken:
             raise FieldError("password", "This link has expired or was already used") from None
-        self.context.session.login(user["id"])
+        start_session(self.context.session, user)  # every other browser is signed out: the stamp changed
         self.navigate("/account")
 
     def render(self):

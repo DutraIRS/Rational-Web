@@ -65,7 +65,9 @@ if TYPE_CHECKING:
 log = logging.getLogger("rational")
 
 # Column names hidden unless a register() argument names them: what an admin should not see or overwrite.
-SENSITIVE = re.compile(r"password|passwd|secret|token|hash|salt|api_?key|private", re.IGNORECASE)
+SENSITIVE = re.compile(
+    r"password|passwd|secret|token|hash|salt|api_?key|private|recovery|otp|credential", re.IGNORECASE
+)
 EDITABLE = (str, int, float, bool, decimal.Decimal, datetime.date, datetime.datetime, datetime.time)
 SORTABLE = (str, int, float, decimal.Decimal, datetime.date, datetime.datetime, datetime.time)
 
@@ -213,7 +215,10 @@ class ModelAdmin:
         try:
             if kind in (datetime.date, datetime.datetime, datetime.time):
                 return kind.fromisoformat(text)
-            return kind(text)
+            key = kind(text)
+            if isinstance(key, int) and not -(2**63) <= key < 2**63:
+                raise ValueError(text)  # no database column holds it, and some drivers fail on it
+            return key
         except (TypeError, ValueError):
             raise NotFound from None
 
@@ -257,14 +262,23 @@ class ModelAdmin:
         columns = [getattr(self.model, f.name) for f in self.search]
         return [or_(*(func.lower(c).contains(needle, autoescape=True) for c in columns))]
 
-    async def delete(self, keys: Sequence[Any], user: Any) -> int:
-        """Delete the rows with these keys, logging each one; how many there were to delete."""
-        gone = 0
+    async def delete(self, keys: Sequence[Any], user: Any) -> tuple[int, int]:
+        """Delete the rows with these keys, logging each one: how many went, and how many the database kept
+        (another table refers to them)."""
+        from sqlalchemy.exc import SQLAlchemyError
+
+        gone = kept = 0
         for key in keys:
-            if await self.repo.delete(self.key_of(str(key))):  # as the column's type: a UUID, say
+            try:
+                deleted = await self.repo.delete(self.key_of(str(key)))  # as the column's type: a UUID, say
+            except SQLAlchemyError:
+                log.warning("the admin could not delete %s %s", self.model.__name__, key, exc_info=True)
+                kept += 1
+                continue
+            if deleted:
                 self.admin.record("admin.deleted", self, key, user)
                 gone += 1
-        return gone
+        return gone, kept
 
     async def run(self, name: str, key: Any, user: Any) -> str | None:
         """Run the action ``name`` on the row with this key, under the panel's auth; its message, if it gave one."""
@@ -304,6 +318,22 @@ class ModelAdmin:
                 continue  # the database's default on insert, the current value on update
             out[name] = value
         return out
+
+    async def save(self, key: Any, data: BaseModel, shown: dict[str, Any]) -> Any | None:
+        """Write the submitted values that differ from the ``shown`` ones; the row, or ``None`` if the database
+        refused. Somebody else may have changed the others since the page opened: writing them would undo that.
+        Raises ``NotFound`` if the row is gone."""
+        from sqlalchemy.exc import SQLAlchemyError
+
+        changed = {name: value for name, value in self.to_save(data).items() if _plain(value) != shown.get(name)}
+        try:
+            row = await self.repo.update(key, **changed)
+        except SQLAlchemyError:
+            log.warning("the admin could not save %s %s", self.model.__name__, key, exc_info=True)
+            return None
+        if row is None:  # deleted meanwhile
+            raise NotFound
+        return row
 
     def admin_field(self, name: str) -> _Field:
         """The field called ``name``."""
@@ -660,9 +690,10 @@ def _notices(saved: bool, failed: bool, ran: str = "") -> list[Any]:
     return out + ([Text(ran, role="status")] if ran else [])
 
 
-def _status_notes(deleted: int, ran: str) -> list[Any]:
+def _status_notes(deleted: int, kept: int, ran: str) -> list[Any]:
     """What became of the last delete and action on the list, said once and for screen readers too."""
     out = [Text(render_text("rw.admin.deleted", count=deleted), role="status")] if deleted else []
+    out += [Text(render_text("rw.admin.not_deleted", count=kept), role="alert")] if kept else []
     return out + ([Text(ran, role="status")] if ran else [])
 
 
@@ -686,6 +717,7 @@ def _list_page(spec: ModelAdmin) -> type[Page]:
         total = State(0)
         selected = State[list[Any]](factory=list)
         deleted = State(0)
+        kept = State(0)  # rows the last delete could not remove
         ran = State("")  # what the last action ran on
 
         async def mount(self) -> None:
@@ -712,7 +744,7 @@ def _list_page(spec: ModelAdmin) -> type[Page]:
             self.selected = sorted(keys, key=str)
 
         async def delete_selected(self) -> None:
-            self.deleted = await spec.delete(self.selected, self.context.user)
+            self.deleted, self.kept = await spec.delete(self.selected, self.context.user)
             self.selected = []
             await self.load()
 
@@ -739,7 +771,7 @@ def _list_page(spec: ModelAdmin) -> type[Page]:
                 align="center",
                 wrap=True,
             )
-            notice = _status_notes(self.deleted, self.ran)
+            notice = _status_notes(self.deleted, self.kept, self.ran)
             grid = DataGrid(
                 columns,
                 self.rows,
@@ -810,42 +842,35 @@ def _edit_page(spec: ModelAdmin) -> type[Page]:
         ran = State("")  # the message of the last action, if it gave one
 
         async def mount(self) -> None:
+            self.title = admin.title_of(f"{spec.label} {self.pk}")
+            await self.load()
+
+        async def load(self) -> None:
             row = await spec.repo.get(spec.key_of(self.pk))
             if row is None:
                 raise NotFound
-            self.title = admin.title_of(f"{spec.label} {self.pk}")
             self.values = spec.values(row)
             self.shown = {f.label: _plain(getattr(row, f.name)) for f in spec.readonly}
 
         async def save(self, data: BaseModel) -> None:
-            from sqlalchemy.exc import SQLAlchemyError
-
             key = spec.key_of(self.pk)
-            values = spec.to_save(data)
-            try:
-                row = await spec.repo.update(key, **values)
-            except SQLAlchemyError:
-                log.warning("the admin could not save %s %s", spec.model.__name__, key, exc_info=True)
-                self.saved, self.failed = False, True
-                return
-            if row is None:  # deleted meanwhile
-                raise NotFound
-            admin.record("admin.saved", spec, key, self.context.user)
-            self.values = spec.values(row)
-            self.saved, self.failed = True, False
+            row = await spec.save(key, data, self.values)
+            self.saved, self.failed = row is not None, row is None
+            if row is not None:
+                admin.record("admin.saved", spec, key, self.context.user)
+                self.values = spec.values(row)
 
         async def remove(self) -> None:
-            await spec.delete([spec.key_of(self.pk)], self.context.user)
+            _gone, kept = await spec.delete([spec.key_of(self.pk)], self.context.user)
+            if kept:
+                self.saved, self.failed = False, True
+                return
             self.navigate(spec.url)
 
         async def run_action(self, name: str) -> None:
             """Run one of the model's actions on this row, and show what it says; the row may have changed."""
             self.ran = (await spec.run(name, self.pk, self.context.user)) or render_text("rw.admin.action_done")
-            row = await spec.repo.get(spec.key_of(self.pk))
-            if row is None:
-                raise NotFound
-            self.values = spec.values(row)
-            self.shown = {f.label: _plain(getattr(row, f.name)) for f in spec.readonly}
+            await self.load()
 
         def render(self) -> Any:
             facts = Row(

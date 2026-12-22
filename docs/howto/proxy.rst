@@ -83,9 +83,13 @@ Open http://localhost. Three settings are worth a second look:
    by default. nginx is another container, with another address, so without this setting the app ignores
    its headers. Every visitor then shares one rate limit (including the new-visitor limit, which
    answers 429 past 60 first page views a minute from one address) and cookies lose ``Secure``. ``"*"``
-   trusts every caller, which is only safe when nobody but the proxy can reach the app: here the port is
-   ``expose``\ d to the Compose network, not published to the host. If the app's port is reachable by
-   others, list the proxy's address or network instead (``172.18.0.0/16``).
+   trusts every caller, which is only safe when nobody but the proxy can reach the app *and* the proxy
+   replaces ``X-Forwarded-For``. Here the port is ``expose``\ d to the Compose network, not published to the
+   host, and ``nginx.conf`` sends ``$remote_addr``. With nginx's ``$proxy_add_x_forwarded_for`` instead, whatever
+   address the visitor wrote in the header would come first and be believed: a new one per request, and no
+   limit on sign-in attempts or uploads ever counts. If the app's port is reachable by others, list the
+   proxy's address or network instead (``172.18.0.0/16``). Behind a CDN, nginx's own visitor is the CDN: use
+   its ``realip`` module (``set_real_ip_from``, ``real_ip_header``) so that ``$remote_addr`` is the visitor again.
 ``stop_grace_period``
    When told to stop (``docker stop``, ``docker compose down``), the app ends its live streams at once, gives
    other open requests 30 seconds, runs your ``on_shutdown`` hooks and exits. Docker's default is to kill
@@ -144,7 +148,7 @@ To serve the app at ``https://example.com/shop/``, strip the prefix in nginx and
    location /shop/ {
        proxy_pass http://app:8000/;      # the trailing slash removes /shop from the path
        proxy_set_header Host $http_host;
-       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+       proxy_set_header X-Forwarded-For $remote_addr;
        proxy_set_header X-Forwarded-Proto $scheme;
        proxy_set_header Upgrade $http_upgrade;
        proxy_set_header Connection $connection_upgrade;

@@ -13,6 +13,8 @@ the ``paths=`` of parameter routes) and a static export writes both files.
 
 from __future__ import annotations
 
+import asyncio
+import time
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 from xml.sax.saxutils import escape as xml_escape
@@ -25,6 +27,9 @@ from .rendering.html import escape_attr
 if TYPE_CHECKING:
     from .app import App
     from .component import Page
+
+
+SITEMAP_SECONDS = 60
 
 
 class Seo:
@@ -52,6 +57,8 @@ class Seo:
         self.image = image
         self.twitter = twitter
         self.disallow = tuple(disallow)
+        self._sitemap: tuple[float, bytes] | None = None  # when it was made, and its bytes
+        self._making_sitemap = asyncio.Lock()
         app.seo = self
         app.fastapi.add_api_route("/sitemap.xml", self.sitemap, methods=["GET"], include_in_schema=False)
         app.fastapi.add_api_route("/robots.txt", self.robots, methods=["GET"], include_in_schema=False)
@@ -100,10 +107,18 @@ class Seo:
         return urls
 
     async def sitemap(self) -> Response:
-        """The ``sitemap.xml`` response, listing every public page."""
+        """The ``sitemap.xml`` response, listing every public page; made again at most once a minute."""
+        async with self._making_sitemap:  # anyone may ask, and it can take a query and thousands of URLs
+            now = time.monotonic()
+            if self._sitemap is None or now - self._sitemap[0] > SITEMAP_SECONDS:
+                self._sitemap = now, await self._sitemap_xml()
+        headers = {"Cache-Control": f"public, max-age={SITEMAP_SECONDS}"}
+        return Response(self._sitemap[1], media_type="application/xml", headers=headers)
+
+    async def _sitemap_xml(self) -> bytes:
         entries = "".join(f"<url><loc>{xml_escape(self.absolute(url))}</loc></url>" for url in await self.urls())
-        xml = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{entries}</urlset>'
-        return Response(xml, media_type="application/xml")
+        namespace = "http://www.sitemaps.org/schemas/sitemap/0.9"
+        return f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="{namespace}">{entries}</urlset>'.encode()
 
     async def robots(self) -> Response:
         """The ``robots.txt`` response: a ``Disallow`` line for each path in ``disallow``, and the sitemap's address."""

@@ -29,6 +29,7 @@ Files in subfolders have slugs with a ``/`` (``2026/hello``): route them with ``
 
 from __future__ import annotations
 
+import itertools
 import re
 import unicodedata
 from collections.abc import Callable, Iterator
@@ -126,16 +127,15 @@ def _slug(path: Path, root: Path) -> str:
 def _render(md: Any, body: str) -> tuple[str, tuple[Heading, ...]]:
     tokens = md.parse(body)
     headings: list[Heading] = []
-    used: dict[str, int] = {}
+    used: set[str] = set()
     for i, token in enumerate(tokens):
         if token.type != "heading_open":
             continue
         text = "".join(child.content for child in tokens[i + 1].children or () if child.type in ("text", "code_inline"))
-        anchor = slugify(text)
-        count = used.get(anchor, 0)
-        used[anchor] = count + 1
-        if count:
-            anchor = f"{anchor}-{count}"
+        base = slugify(text)
+        numbered = (f"{base}-{n}" for n in itertools.count(1))
+        anchor = next(a for a in itertools.chain([base], numbered) if a not in used)
+        used.add(anchor)
         token.attrSet("id", anchor)
         headings.append(Heading(int(token.tag[1]), text, anchor))
     return md.renderer.render(tokens, md.options, {}), tuple(headings)
@@ -183,7 +183,7 @@ class Collection(Generic[M]):
         md = _markdown(self.allow_html)
         entries: dict[str, Entry[M]] = {}
         for path in sorted(self.folder.rglob("*.md")):
-            text = path.read_text(encoding="utf-8")
+            text = path.read_text(encoding="utf-8-sig")  # some editors put a byte order mark first
             data, body = _front_matter(text, path)
             if data.get("draft") is True and not self.drafts:
                 continue

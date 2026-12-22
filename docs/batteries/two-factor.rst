@@ -96,6 +96,9 @@ session, and the code page finishes with ``complete``, which signs them in when 
                await remove_recovery_code(user, result.recovery_code)
            self.navigate("/account")
 
+Every way in needs the second step, not only the password form: after ``accounts.reset``, ``accounts.sign_in``
+and in OAuth's ``on_login``, call ``begin`` and go to the code page when the user has a secret.
+
 The code field accepts a recovery code too. ``two_factor.cancel(session)`` forgets the half-signed-in user,
 for a "Back" button.
 
@@ -105,8 +108,9 @@ What it guards against
 * **A code seen or stolen is used once.** A code from the app is accepted once; the same code again is
   refused, on every worker that shares the store (the app's persistent session store, by default).
 * **Guessing.** After ``max_attempts`` wrong codes (5) the second step ends and the password is needed again;
-  ``@limit`` on the handler slows down each try. ``pending_ttl`` (5 minutes) bounds how long the second step
-  waits.
+  ``@limit`` on the handler slows down each try. However often someone who knows the password starts over,
+  one account gets ``attempts_per_hour`` (20) codes checked an hour, from all browsers together; recovery codes,
+  too long to guess, still work past that. ``pending_ttl`` (5 minutes) bounds how long the second step waits.
 * **A phone whose clock is off.** Codes from the 30-second period before and after now are accepted
   (``window=1``).
 * **Leaking the secrets.** Encrypt the secret at rest and keep only hashes of recovery codes, as above.

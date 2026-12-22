@@ -165,3 +165,33 @@ def test_radio_and_date_fields_validate_on_submit_and_show_errors_under_the_fiel
         assert {d["field"] for d in bad["error"]["details"]} == {"size", "start"}
         view.submit({"size": "m", "start": "2026-03-04"})
         assert "done=m 2026-03-04" in view.text
+
+
+class Trip(BaseModel):
+    name: str
+    nights: int | None = None
+    start: datetime.date | None = None
+    board: Literal["half", "full"] | None = None
+    nickname: str | None = None
+
+
+def test_an_optional_field_left_empty_is_none():
+    got = []
+    app = App()
+
+    @app.page("/")
+    class Home(Page):
+        def save(self, trip: Trip):
+            got.append(trip)
+
+        def render(self):
+            return ModelForm(Trip, on_submit=self.save)
+
+    with TestClient(app) as client:
+        client.open("/").submit({"name": "Rome", "nights": "", "start": "", "board": "", "nickname": ""})
+    assert got == [Trip(name="Rome", nickname="")]  # text may be empty
+
+
+def test_a_wrong_submit_handler_fails_when_the_form_renders():
+    with pytest.raises(TypeError, match="at most one argument"):
+        ModelForm(Trip, on_submit=lambda a, b: None)

@@ -9,6 +9,7 @@ import logging
 import uuid
 
 import pytest
+import sqlalchemy
 from sqlalchemy import ForeignKey, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.pool import NullPool
@@ -398,6 +399,7 @@ def test_an_action_runs_for_every_selected_row_on_the_list(tmp_path):
     page.click("Poke the rows")
     assert sorted(seen) == [keys[0], keys[2]] and "Ran on 2 rows" in page.text
 
+
 def test_bad_actions_are_refused_when_the_model_is_registered(tmp_path):
     async def approve(row): ...
 
@@ -405,3 +407,44 @@ def test_bad_actions_are_refused_when_the_model_is_registered(tmp_path):
         make(tmp_path, actions={"": approve})
     with pytest.raises(TypeError, match="takes the row"):
         make(tmp_path, actions={"Approve": "nope"})
+
+
+def test_saving_does_not_undo_what_somebody_else_changed_meanwhile(tmp_path):
+    app, db, _ = make(tmp_path)
+    (key, *_) = seed(db, 1)
+    theirs = client(app).open(f"/admin/notes/{key}")
+    ours = client(app).open(f"/admin/notes/{key}")
+    ours.submit({"title": "note 0", "done": True, "stars": "0", "body": "", "due": "", "mood": "calm"})
+    theirs.submit({"title": "renamed", "done": False, "stars": "0", "body": "", "due": "", "mood": "calm"})
+    (row,) = rows(db)
+    assert (row.title, row.done) == ("renamed", True)
+
+
+def test_a_row_the_database_keeps_is_said_and_the_others_go(tmp_path, caplog):
+    app, db, _ = make(tmp_path)
+
+    @sqlalchemy.event.listens_for(db.engine.sync_engine, "connect")
+    def enforce(connection, _record):
+        connection.execute("PRAGMA foreign_keys=ON")
+
+    keys = seed(db, 3)
+    asyncio.run(Repository(db, Tag).add(slug="t", note_id=keys[1]))
+    page = client(app).open("/admin/notes")
+    page.fire(page.dom.find_all("thead")[0].find_all("input")[0].attrs["data-rw-on-change"], {"value": True})
+    page.click("Delete the selected rows")
+    assert [r.id for r in rows(db)] == [keys[1]]
+    assert "Not deleted: 1." in page.text and page.html.count('role="alert"') == 1
+    edit = client(app).open(f"/admin/notes/{keys[1]}")
+    edit.click("Delete")
+    assert "Not saved" in edit.text and len(rows(db)) == 1
+
+
+def test_a_key_no_column_can_hold_is_not_found(tmp_path):
+    app, _, _ = make(tmp_path)
+    assert client(app).http.get("/admin/notes/" + "9" * 30).status_code == 404
+
+
+def test_recovery_codes_are_as_secret_as_passwords():
+    from rational.admin import SENSITIVE
+
+    assert all(SENSITIVE.search(name) for name in ("recovery_codes", "totp_secret", "otp", "credential_id"))

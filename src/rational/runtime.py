@@ -18,7 +18,9 @@ from collections import Counter
 from collections.abc import Callable, Coroutine
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
+from . import markers
 from ._tracking import Cell, Frame, current_frame
 from .binding import bind_payload, check_signature
 from .bots import check_submit
@@ -38,6 +40,7 @@ from .rendering.builder import h, normalize_children
 from .rendering.html import to_html
 from .rendering.nodes import AttrValue, Node, RawHTML, TextNode, is_url_attribute, with_base
 from .state import call_watcher, check_page_state, restorable, values_equal
+from .storage import UploadedFile
 from .styling.compiler import StyleSheet
 from .styling.style import merge
 from .wire import PROTOCOL_VERSION
@@ -90,6 +93,7 @@ class PageRuntime:
         self.page_state: dict[str, Any] = {}
         # @watch: cell -> [(component id, method, state name)], and calls waiting for the next flush.
         self.watchers: dict[Cell, list[tuple[str, str, str]]] = {}
+        self.component_watches: dict[str, list[Cell]] = {}  # the cells each component's @watch methods follow
         self.pending_watch: dict[tuple[str, str, str], Any] = {}  # first old value wins (batched)
         self.origin: tuple[str, dict[str, str]] | None = None  # route path and its params, for snapshots
         self.restore: dict[str, dict[str, Any]] = {}  # saved component state by path, applied while resuming
@@ -293,6 +297,7 @@ class PageRuntime:
     def _register_watchers(self, comp: Component) -> None:
         for name, methods in type(comp)._rw_watchers.items():
             cell = getattr(type(comp), name)._locate(comp)[2]
+            self.component_watches.setdefault(str(comp.cid), []).append(cell)
             for method in methods:
                 self.watchers.setdefault(cell, []).append((str(comp.cid), method, name))
 
@@ -313,10 +318,12 @@ class PageRuntime:
         raise RuntimeError("@watch methods keep changing the state they watch")
 
     async def _resolve(
-        self, items: tuple[Any, ...], frame: Frame, counts: Counter[str], client: bool = False
+        self, items: tuple[Any, ...], frame: Frame, counts: Counter[str], client: bool = False, scope: str = ""
     ) -> list[Any]:
+        """``scope``: the keyed elements around ``items``, for the ids of the handlers inside (see ``_register``)."""
         out: list[Any] = []
         owner = frame.component
+        group = 0  # which of the component's lists of keyed elements this is, once there is one
         for item in items:
             if isinstance(item, Component):
                 if client and not item._rw_client:
@@ -332,14 +339,22 @@ class PageRuntime:
                     counts[name] += 1
                 out.append(await self._render_component(item, f"{owner.path}/{segment}", owner.cid))
             elif isinstance(item, Node):
-                out.append(await self._resolve_node(item, frame, counts, client=client))
+                inner = scope
+                if item.key is not None:
+                    if not group:
+                        frame.lists += 1
+                        group = frame.lists
+                    inner = f"{scope}{group}-{_id_part(item.key)}."
+                out.append(await self._resolve_node(item, frame, counts, client, inner))
             elif isinstance(item, (TextNode, RawHTML)):
                 out.append(item)
             else:
-                out.extend(await self._resolve(tuple(normalize_children([item])), frame, counts, client))
+                out.extend(await self._resolve(tuple(normalize_children([item])), frame, counts, client, scope))
         return out
 
-    async def _resolve_node(self, node: Node, frame: Frame, counts: Counter[str], client: bool = False) -> Node:
+    async def _resolve_node(
+        self, node: Node, frame: Frame, counts: Counter[str], client: bool = False, scope: str = ""
+    ) -> Node:
         """``client``: the node belongs to a client component's own render, whose handlers run in the browser."""
         base = self.base
         attrs = [
@@ -356,7 +371,7 @@ class PageRuntime:
             self.scripted = True  # the runtime script provides their keyboard support
         if not client:  # a client component's handlers are attached by the browser when it takes over
             for event, handler in node.events:
-                hid = self._register(frame, handler, event)
+                hid = self._register(frame, handler, event, scope)
                 attrs.append((f"data-rw-on-{event}", hid))
                 if (ms := throttle_ms(handler, event)) is not None:
                     attrs.append((f"data-rw-throttle-{event}", ms))
@@ -368,16 +383,25 @@ class PageRuntime:
             self.scripted = True  # run in the browser: no view needed
         if node.key is not None:
             attrs.append(("data-rw-key", node.key))
-        children = await self._resolve(node.children, frame, counts, client and node.tag != "rw-slot")
+        children = await self._resolve(node.children, frame, counts, client and node.tag != "rw-slot", scope)
         return Node(node.tag, attrs=tuple(attrs), children=tuple(children))
 
     # -- handlers & dependencies -----------------------------------------------------------
 
-    def _register(self, frame: Frame, handler: Callable[..., Any], event: str) -> str:
+    def _register(self, frame: Frame, handler: Callable[..., Any], event: str, scope: str = "") -> str:
+        """Give ``handler`` its id on this page: its component, the keys of the elements around it, and a number.
+
+        The keys matter. An event can be on its way while the server draws the page again (a push, the event
+        before it), and by number alone "delete" on the second row would then be "delete" on whatever row is
+        second *now*. With ``key=`` on the rows, the id names the row: it still finds the row it was meant for,
+        or nothing if that row is gone.
+        """
         check_signature(handler, event)
-        frame.handler_seq += 1
+        if event != "submit" and getattr(handler, markers.HUMAN, False):
+            raise TypeError(f"@human checks a form as it is submitted: it cannot protect an on_{event} handler")
+        frame.handlers[scope] += 1
         cid = _mounted(frame.component)
-        hid = f"{cid}.{frame.handler_seq}"
+        hid = f"{cid}.{scope}{frame.handlers[scope]}"
         self.handlers[hid] = (frame.component, handler, event)
         self.component_handlers.setdefault(cid, []).append(hid)
         self.interactive = True
@@ -546,13 +570,10 @@ class PageRuntime:
         assert comp is not None
         self.rendered.pop(cid, None)
         self.dirty.discard(cid)
-        if type(comp)._rw_watchers:
-            for cell, entries in list(self.watchers.items()):
-                kept = [w for w in entries if w[0] != cid]
-                if kept:
-                    self.watchers[cell] = kept
-                else:
-                    del self.watchers[cell]
+        for cell in self.component_watches.pop(cid, ()):
+            kept = [w for w in self.watchers.pop(cell, ()) if w[0] != cid]
+            if kept:
+                self.watchers[cell] = kept
         self.background.cancel_owned_by(cid)
         try:
             comp.unmount()
@@ -572,12 +593,15 @@ class PageRuntime:
         if entry is None:
             raise StaleHandlerError
         _component, handler, event = entry
+        if event == "upload" and not isinstance(payload.get("value"), UploadedFile):
+            raise StaleHandlerError  # a browser event describing a file nobody uploaded: perhaps somebody else's
         app = self.context.app
         if app is not None:
             if not limited:
                 await app.limiter.check(handler, self.context)
-            if event == "submit" and isinstance(payload.get("form"), dict):
-                payload = {**payload, "form": dict(payload["form"])}
+            if event == "submit":  # whatever was sent: a forged event without a form must not skip the check
+                form = payload.get("form")
+                payload = {**payload, "form": dict(form) if isinstance(form, dict) else {}}
                 await check_submit(handler, self.context, payload["form"], self.id)
         args = tuple(bind_payload(handler, event, payload))
         await (invoke(handler, args) if app is None else app.invoke(handler, args))
@@ -698,6 +722,11 @@ class PageRuntime:
     async def _dispose_locked(self) -> None:
         async with self.lock:
             self.dispose()
+
+
+def _id_part(key: str) -> str:
+    """``key`` as one part of a handler id, whose parts end in dots."""
+    return key if key.isalnum() else quote(key, safe=" ").replace(".", "%2E")
 
 
 def _mounted(comp: Component) -> str:

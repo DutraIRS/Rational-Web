@@ -296,9 +296,7 @@ class TestClient:
 
     __test__ = False  # not a pytest test class
 
-    def __init__(
-        self, app: App, *, address: str | None = None, raise_server_exceptions: bool = True
-    ) -> None:
+    def __init__(self, app: App, *, address: str | None = None, raise_server_exceptions: bool = True) -> None:
         """``address``: the IP address the requests come from, to test what is limited per address.
 
         ``raise_server_exceptions=False``: a page that fails answers its 500 response instead of the

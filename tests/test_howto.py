@@ -224,6 +224,28 @@ def test_forgotten_password_end_to_end(signin):
         assert login["actions"]
 
 
+def test_a_new_password_signs_out_the_intruders_browser(signin):
+    with TestClient(signin.app) as owner, TestClient(signin.app) as intruder:
+        sign_up(owner)
+        intruder.open("/login").submit({"email": "ada@example.com", "password": PASSWORD})
+        assert "Hello, Ada" in intruder.open("/account").text
+        owner.open("/forgot-password").submit({"email": "ada@example.com"})
+        token = re.search(r"token=([\w.\-]+)", signin.mailer.backend.outbox[-1].text).group(1)
+        owner.open(f"/reset-password?token={token}").submit({"password": "a brand new password"})
+        assert "Hello, Ada" in owner.open("/account").text
+        assert get(intruder, "/account").status_code == 303
+
+
+def test_one_account_cannot_be_guessed_at_from_many_addresses(signin):
+    refused = 0
+    for n in range(8):
+        page = TestClient(signin.app, address=f"203.0.113.{n}").open("/login")
+        for _ in range(5):
+            answer = page.submit({"email": "Ada@example.com ", "password": "nope"}, check=False)
+            refused += answer["error"]["code"] == "rate_limited"
+    assert refused == 10  # 30 tries an hour, whoever makes them
+
+
 # -- several workers ---------------------------------------------------------------------------------------
 
 
@@ -247,7 +269,7 @@ def test_the_proxy_files_keep_what_the_guide_explains():
     for needed in (
         "proxy_set_header Host $http_host",  # the WebSocket origin check compares Origin with Host
         "proxy_set_header X-Forwarded-Proto $scheme",
-        "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for",
+        "proxy_set_header X-Forwarded-For $remote_addr",
         "proxy_set_header Upgrade $http_upgrade",
         "location = /_rational/stream",
         "proxy_buffering off",
@@ -255,6 +277,8 @@ def test_the_proxy_files_keep_what_the_guide_explains():
         "client_max_body_size 10m",
     ):
         assert needed in nginx
+    # With "*" below the app believes the first address in the header: it must not be one the visitor wrote.
+    assert "X-Forwarded-For $proxy_add" not in nginx + (CODE.parent / "proxy.rst").read_text(encoding="utf-8")
     yaml = pytest.importorskip("yaml")
     compose = yaml.safe_load((CODE / "compose.yaml").read_text(encoding="utf-8"))
     app = compose["services"]["app"]

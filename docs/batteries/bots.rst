@@ -6,7 +6,9 @@ Three tools from :mod:`rational.bots`, from least to most friction for people:
 **Rate limits.** ``@limit("5/minute")`` caps how often one client may call an event handler, a
 ``@remote`` method or load a page (on the ``Page`` class). Past the limit the caller gets HTTP 429
 with ``retry_after`` (and a ``Retry-After`` header, for pages and ``@remote`` methods). ``per="ip"`` (default), ``"user"`` (the signed-in user, else the IP) or
-``"session"``. Rates read ``"100/hour"`` or ``"10/15 minutes"``. Counts live in memory; on several
+``"session"``. Rates read ``"100/hour"`` or ``"10/15 minutes"``. To count something else, such as the attempts on
+one account from all addresses together, call ``await app.limiter.hit("sign-in", parse_rate("30/hour"),
+self.context, key=email)`` in the handler; it raises the same error. Counts live in memory; on several
 workers, share them: ``app.limiter = Limiter(RedisSessionDriver(url=...))``.
 
 **Form checks.** Put :class:`~rational.bots.HumanCheck` in a form and ``@human`` on its submit

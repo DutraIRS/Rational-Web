@@ -15,11 +15,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from fastapi import Request, Response
-from pydantic import create_model
+from pydantic import BaseModel, create_model, model_validator
 
 from .. import access, markers
 from ..errors import RationalError
-from ..http import CSRF_HEADER, cache_control, csrf_ok, from_a_visitor, json_error
+from ..http import cache_control, cross_site_refusal, from_a_visitor, json_error, whole_characters
 from ..messages import Message
 from ..typehints import annotations_of
 
@@ -152,25 +152,33 @@ async def call_remote(
     return await app.invoke(getattr(service(ctx), name), kwargs=kwargs)
 
 
-def _refuse_cross_site(request: Request, session: Session | None, context: Context) -> Response | None:
-    """An error if another site's page could have sent this call with the visitor's cookies.
+class _RemoteBody(BaseModel):
+    """The body of a ``@remote`` call: its text is whole characters, as in an event (see ``http.parse_json``)."""
 
-    With a framework session the CSRF token must match. Without one, a call that carries cookies (the
-    app signs people in with its own, say) must carry the ``X-RW-CSRF`` header anyway, even empty, or
-    an ``Authorization`` header: another site cannot add either without a CORS preflight, which these
-    routes never grant with credentials. A body must be JSON, which no plain form or ``no-cors``
-    request can send. A call without cookies (an API client with a bearer token) has nothing to forge.
+    @model_validator(mode="before")
+    @classmethod
+    def _whole_characters(cls, data: Any) -> Any:
+        return whole_characters(data)
+
+
+def _refusal(request: Request, ctx: Context) -> Response | None:
+    """An error for a call another site could have forged, or whose body is not JSON.
+
+    No plain form or ``no-cors`` request can send JSON: a second lock on the same door.
     """
-    if session is not None:
-        if not csrf_ok(request, session):
-            return json_error(403, "csrf", Message("rw.error.csrf"), context=context)
-    elif request.cookies and CSRF_HEADER not in request.headers and "authorization" not in request.headers:
-        return json_error(403, "csrf", "Missing CSRF header")
+    forged = cross_site_refusal(request, ctx.peek_session(), ctx)
+    if forged is not None or request.method == "GET":
+        return forged
     has_body = request.headers.get("content-length", "0") != "0" or "transfer-encoding" in request.headers
     media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if has_body and media_type != "application/json" and not media_type.endswith("+json"):
         return json_error(415, "unsupported_media_type", "Send the body as application/json")
     return None
+
+
+def remote_path(app: App, cls: type, name: str, spec: RemoteSpec) -> str:
+    """The address of the ``@remote`` method ``name`` of the service ``cls``."""
+    return spec.path or f"{app.api_prefix}/{service_slug(cls)}/{name.replace('_', '-')}"
 
 
 def _add_route(app: App, cls: type[Service], name: str, fn: Callable[..., Any], spec: RemoteSpec) -> None:
@@ -196,14 +204,14 @@ def _add_route(app: App, cls: type[Service], name: str, fn: Callable[..., Any], 
         fields: dict[str, Any] = {
             p.name: (hints.get(p.name, Any), ... if p.default is p.empty else p.default) for p in params
         }
-        body_model = create_model(f"{cls.__name__}_{name}_Body", **fields)
+        body_model = create_model(f"{cls.__name__}_{name}_Body", __base__=_RemoteBody, **fields)
         arg_params = [inspect.Parameter("body", inspect.Parameter.KEYWORD_ONLY, annotation=body_model)]
 
     async def endpoint(**kwargs: Any) -> Any:
         request: Request = kwargs.pop("request")
         response: Response = kwargs.pop("response")
         ctx = await app.context_for(request)
-        refusal = _refuse_cross_site(request, ctx.peek_session(), ctx) if spec.method != "GET" else None
+        refusal = _refusal(request, ctx)
         if refusal is not None:
             await app.finish(request, refusal, ctx)
             return refusal
@@ -236,7 +244,7 @@ def _add_route(app: App, cls: type[Service], name: str, fn: Callable[..., Any], 
 
     endpoint.__signature__ = inspect.Signature([*context_params, *arg_params])  # type: ignore[attr-defined]
     endpoint.__name__ = f"{cls.__name__}_{name}"
-    route = spec.path or f"{app.api_prefix}/{service_slug(cls)}/{name.replace('_', '-')}"
+    route = remote_path(app, cls, name, spec)
     app.fastapi.add_api_route(
         route,
         endpoint,
