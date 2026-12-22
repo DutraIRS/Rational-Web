@@ -14,7 +14,20 @@ from ...component import Component
 from ...events import ClientOp, ops_json
 from .base import js_name, module_key
 from .core import FunctionCore
-from .tables import BUILTINS, FUNCTIONS, METHODS, SERVER_ONLY, TYPES, VARARGS, is_template_function, is_user_function
+from .tables import (
+    BUILTINS,
+    CONSTANT_OPS,
+    FUNCTIONS,
+    METHODS,
+    SERVER_ONLY,
+    TYPES,
+    VARARGS,
+    is_op,
+    is_template_function,
+    is_user_function,
+)
+
+OP_MARK = "\ue002"  # around the number of an argument that is only known in the browser, while an operation is built
 
 
 class Calls(FunctionCore):
@@ -56,6 +69,69 @@ class Calls(FunctionCore):
         if self.is_static(node):
             return self.static(node)
         raise self.error(node, f"{ast.unparse(func)}() cannot be called in client code")
+
+    def ops_js(self, node: ast.Call) -> str:
+        """The operations given to ``self.run_js(...)``, as the JavaScript list the browser runtime runs.
+
+        Raises ``ClientCompileError`` for an argument that is not a ``js.*`` operation.
+        """
+        if node.keywords:
+            raise self.error(node, "run_js() takes js.* operations")
+        items: list[str] = []
+        for arg in node.args:
+            if self.is_static(arg):
+                op = self.evaluate(arg)
+                if not isinstance(op, ClientOp):
+                    raise self.error(node, "run_js() takes js.* operations")
+                items.append(ops_json([op])[1:-1])
+            elif isinstance(arg, ast.Call) and self.is_op_call(arg):
+                items.append(self.op_js(arg))
+            else:
+                raise self.error(node, "run_js() takes js.* operations")
+        return f"[{','.join(items)}]"
+
+    def is_op_call(self, node: ast.Call) -> bool:
+        """True for a call of a ``js.*`` operation, whatever its arguments."""
+        return is_op(self.lookup(node.func))
+
+    def op_js(self, node: ast.Call) -> str:
+        """A ``js.*`` operation with arguments only known in the browser (``js.set_locale(tag)``), as the
+        JavaScript of the list the browser runtime reads.
+
+        The operation is built now, with a mark in place of each such argument, so every argument lands where
+        the operation puts it; the marks then give way to the arguments' JavaScript.
+
+        Raises ``ClientCompileError`` for an operation that needs constant arguments (``CONSTANT_OPS``), and
+        for arguments the operation does not take.
+        """
+        fn = self.lookup(node.func)
+        name = ast.unparse(node.func)
+        if fn.__name__ in CONSTANT_OPS:
+            raise self.error(node, f"{name}() needs constant arguments in client code")
+        runtime: list[str] = []
+
+        def value(arg: ast.expr) -> object:
+            if isinstance(arg, ast.Starred):
+                raise self.error(node, "*arguments are not supported in this call")
+            if self.is_static(arg):
+                return self.evaluate(arg)
+            runtime.append(self.expr(arg))
+            return f"{OP_MARK}{len(runtime) - 1}{OP_MARK}"
+
+        args = [value(a) for a in node.args]
+        kwargs = {str(kw.arg): value(kw.value) for kw in node.keywords}
+        if any(kw.arg is None for kw in node.keywords):
+            raise self.error(node, "**arguments are not supported in this call")
+        try:
+            payload = ops_json([fn(*args, **kwargs)])[1:-1]
+        except (TypeError, ValueError) as exc:
+            raise self.error(node, f"{name}(): {exc}") from exc
+        for index, js in enumerate(runtime):
+            mark = json.dumps(f"{OP_MARK}{index}{OP_MARK}")
+            if payload.count(mark) != 1:  # pragma: no cover - every operation left passes its arguments through
+                raise self.error(node, f"{name}() needs constant arguments in client code")
+            payload = payload.replace(mark, js)
+        return payload
 
     def positional(self, node: ast.Call) -> list[str]:
         """The arguments of a call as JavaScript.
@@ -160,11 +236,7 @@ class Calls(FunctionCore):
         if name == "t":
             return self.translate(node)
         if name == "run_js":
-            ops = [self.evaluate(a) for a in node.args if self.is_static(a)]
-            if len(ops) != len(node.args) or not all(isinstance(op, ClientOp) for op in ops):
-                raise self.error(node, "run_js() takes constant js.* operations")
-            payload = ops_json(ops)
-            return f"$rt.runjs($c, {payload})"
+            return f"$rt.runjs($c, {self.ops_js(node)})"
         if name in module.methods:
             fn = module.methods[name]
             params = tuple(inspect.signature(fn).parameters)[1:]

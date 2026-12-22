@@ -73,6 +73,13 @@ All notable changes to this project are documented here. The format follows
   theme tokens. (#15)
 
 ### Fixed
+- `js.*` operations in a client component take values that are only known in the browser (issue #33).
+  `on_click=js.set_locale(tag)` in a loop over the languages, or `self.run_js(js.set_text(name, "#label"))`
+  in a method, used to fail to compile ("js.set_locale() cannot be called in client code", "run_js() takes
+  constant js.* operations"): only operations written with constants worked. The operation is now built when
+  the component renders, with that render's values, and run on the event. `js.confirm`, `js.optimistic`,
+  `js.set_attr`, `js.toggle_attr` and `js.set_theme` still need constant arguments there, since Python checks
+  or arranges them when the page is built, and say so.
 - The `soft` preset in light mode (issue #31): `primary` is `#0f766e` now and `primary_hover` `#115e59`, so white `on_primary` text on a primary button is 5.47:1 (WCAG AA) instead of 3.74:1, and `primary` used as a link color on `surface` reads too. A test checks every pair of theme colors that meet as text and background (button labels, links, muted text, the status colors) in every preset and mode, so this cannot come back.
 - An `async def` given as the `paths=` of a parameter route works now: the sitemap and the static export
   await it before listing the page's URLs. It used to fail with `TypeError: 'coroutine' object is not

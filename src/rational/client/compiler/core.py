@@ -242,6 +242,14 @@ class FunctionCore:
             """Compile a call (implemented by ``Calls``)."""
             ...
 
+        def is_op_call(self, node: ast.Call) -> bool:
+            """True for a call of a ``js.*`` operation (implemented by ``Calls``)."""
+            ...
+
+        def op_js(self, node: ast.Call) -> str:
+            """Compile a ``js.*`` operation with arguments of the browser (implemented by ``Calls``)."""
+            ...
+
         def is_foreign(self, node: ast.expr) -> bool:
             """True if ``node`` is a JavaScript value (implemented by ``ForeignCode``)."""
             ...

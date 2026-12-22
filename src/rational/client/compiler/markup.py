@@ -110,6 +110,9 @@ class Markup(FunctionCore):
             if value is not None and not isinstance(value, ClientOp):
                 raise self.error(node, "event handlers in client code are methods, lambdas or js.* operations")
             return value
+        if isinstance(node, ast.Call) and self.is_op_call(node):
+            # An operation with arguments of this render (``js.set_locale(tag)`` in a loop): built now, run on the event
+            return HandlerRef(f"((op) => () => $rt.runjs($c, [op]))({self.op_js(node)})")
         return HandlerRef(self.handler(node))
 
     def handler(self, node: ast.expr) -> str:
