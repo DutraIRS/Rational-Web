@@ -361,7 +361,8 @@ class App:
         at all: the handler authenticates the caller itself (a signed token in the URL, a verified webhook
         signature) — a mail client's POST carries no cookies and no headers. With ``csrf=True`` (the default)
         a request that is not a ``GET`` must pass the same check ``@remote`` does. ``methods`` is one or more
-        HTTP verbs, and ``name`` is the route's name for ``url_path_for`` (default: the handler's)::
+        HTTP verbs, and ``name`` is the route's name for ``url_path_for`` (default: the handler's). A handler
+        that returns something other than a ``Response`` is reported through the error hooks::
 
             @app.endpoint("/email/unsubscribe", methods=["POST"], csrf=False)
             async def one_click(context: Context) -> Response:
@@ -370,8 +371,6 @@ class App:
 
         Raises:
             ValueError: ``methods`` is not a list of HTTP verbs.
-            TypeError: the handler returned something other than a ``Response`` (checked per call, and
-                reported through the error hooks).
         """
         verbs = [method.upper() for method in methods]
         if not verbs or any(method not in HTTP_METHODS for method in verbs):

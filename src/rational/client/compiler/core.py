@@ -59,6 +59,7 @@ class FunctionCore:
         self.where = f"{module.cls.__name__}.{fn.__name__}" if method else fn.__name__
         self.lines: list[str] = []
         self.depth = 1
+        self.catching = 0  # how many ``except`` blocks the statement being compiled is in
         self.temps: list[list[str]] = [[]]  # one list per JavaScript function scope
         self.counter = 0
         self.scopes: list[set[str]] = []  # names bound by lambdas and comprehensions being compiled

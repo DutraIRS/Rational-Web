@@ -375,6 +375,9 @@ class Operations(ClientComponent):
 
     languages = State(factory=lambda: ["pt", "en"])
 
+    def done(self):
+        self.languages = []
+
     def rename(self, text: str):
         self.run_js(js.set_text(text, "#label"), js.focus("#label"), js.set_value(target="#field", value=text))
 
@@ -383,17 +386,20 @@ class Operations(ClientComponent):
             "div",
             [h("button", tag, on_click=js.set_locale(tag)) for tag in self.languages],
             h("button", "Both", on_click=[js.hide("#label"), js.add_class(self.languages[0])]),
+            h("button", "All", on_click=[js.focus("#label"), js.set_text(self.languages[0], "#label"), self.done]),
             h("input", id="field", on_input=self.rename),
         )
 
 
 def test_operations_take_values_known_only_in_the_browser():
     code = compile_component(Operations, StyleCompiler("modern"), lambda _cls: None).js
-    # In an event: built with the values of that render, run when the event fires
-    assert '$rt.on($c, ((op) => () => $rt.runjs($c, [op]))(["set_locale",null,tag]))' in code
+    # In an event: data on the element, like constant operations, with the values of that render
+    assert '"data-rw-js-click": JSON.stringify([["set_locale",null,tag]])' in code
     # In run_js, next to constant operations; every argument where the operation puts it (target first)
     assert '$rt.runjs($c, [["set_text","#label",text],["focus","#label"],["set_value","#field",text]])' in code
-    assert '"data-rw-js-click": "[[\\"hide\\",\\"#label\\"]]"' in code  # constant operations stay data
+    # In one list with constant operations, in the order written, and with a handler next to it
+    assert 'JSON.stringify([["hide","#label"], ["add_class",null,' in code
+    assert '"data-rw-x-click": $rt.on($c, (() => $m_done($c))), "data-rw-js-click": JSON.stringify([["focus",' in code
 
 
 def checked_attribute(self):
@@ -433,3 +439,30 @@ def test_operations_python_checks_keep_constant_arguments(render, message):
     with pytest.raises(ClientCompileError) as info:
         compile_component(component, StyleCompiler("modern"), lambda _cls: None)
     assert message in str(info.value), str(info.value)
+
+
+class Raises(ClientComponent):
+    n = State(0)
+
+    def outside(self):
+        try:
+            self.n = int("x")
+        except ValueError:
+            self.n = 1
+        raise
+
+    def inside(self):
+        try:
+            self.n = int("x")
+        except ValueError:
+            raise
+
+    def render(self):
+        return h("button", "x", on_click=self.outside, on_hover=self.inside)
+
+
+def test_a_bare_raise_rethrows_only_inside_an_except_block():
+    code = compile_component(Raises, StyleCompiler("modern"), lambda _cls: None).js
+    outside, inside = (code[code.index(f"function $m_{name}(") :].split("\n}")[0] for name in ("outside", "inside"))
+    assert outside.rstrip().endswith('throw $rt.error("RuntimeError", "no active exception");')
+    assert "no active exception" not in inside

@@ -8,7 +8,12 @@ Output
    ``<script>``/``<style>`` elements, the ``srcdoc`` attribute, inline ``on*=`` attributes
    and ``javascript:``, ``vbscript:`` and non-image ``data:`` URLs are rejected — both on
    rendered elements and in ``js.set_attr``/``js.toggle_attr``. ``unsafe_html()`` is the only
-   way to emit raw markup. CSS values cannot contain ``; { } < >`` or comments.
+   way to emit raw markup. A CSS value or theme color that could reach past its own declaration is refused:
+   ``; { } < >``, comments, and quotes or brackets left open. In a client component, a JSON value that is
+   shaped like an element is data, never markup.
+
+   Clean what visitors write before it goes into ``unsafe_html()``, with a sanitizer that also removes ``id``
+   and ``data-*`` attributes: the browser runtime reads its instructions (``data-rw-*``) from the page.
 
 Events
    The browser can only reference handler ids that were rendered into *its own* page
@@ -46,7 +51,20 @@ Live page views
 Passwords and timing
    scrypt with parameters from the OWASP list, on a bounded pool of worker threads. Sign-in and
    account emails take about the same time whether or not the account exists, when you use
-   ``averify_password(password, None)`` and :class:`~rational.accounts.Accounts`.
+   ``averify_password(password, None)`` and :class:`~rational.accounts.Accounts`. A limit per address does
+   not stop a guesser with many addresses: also limit the attempts per account, as :doc:`howto/signin` does
+   and as :doc:`batteries/two-factor` does for codes. A reset link works once and only while the password and
+   the email address are the ones it was sent for. Keep :meth:`Accounts.session_stamp
+   <rational.accounts.Accounts.session_stamp>` in the session so that a new password signs out every other browser.
+
+Signed and encrypted cookies
+   A value is sealed for the name of its cookie, so one cookie's value cannot be sent as another's.
+
+Forms
+   What the page shows is not what a request can hold. ``ModelForm(exclude=...)`` removes the fields on the
+   server too, an element that is ``disabled`` has no handler to call, and a file handed to a handler is one
+   that this page view uploaded. The options of a ``Select``, ``RadioGroup`` or ``CheckboxGroup`` are
+   not checked when a form is sent: use a ``Literal`` or an ``Enum`` in the form's model.
 
 Live connections
    A WebSocket handshake must come from this site or a listed origin. ``auth="required"`` is
@@ -58,11 +76,12 @@ Redirects
    ``redirect()`` refuses ``javascript:``, ``vbscript:`` and ``data:`` targets, and
    ``self.navigate()`` only accepts paths on the site. Pass any target taken from the request
    (a ``?next=`` parameter) through :func:`rational.local_path`, which also refuses the
-   ``//host``, ``/\host`` and whitespace forms that browsers turn into another origin.
+   ``//host``, ``/\host`` and whitespace forms that browsers turn into another origin. Client-side navigation
+   never installs a page of another site: a link that redirects there is loaded as a normal page.
 
 Remote API
-   Nothing is exposed unless decorated with ``@remote``. Inputs and outputs are
-   validated by Pydantic. Calls other than ``GET`` must carry the session's CSRF token, and when the
+   Nothing is exposed unless decorated with ``@remote``. Inputs are validated by Pydantic, and so are
+   outputs when the method's return type is annotated: without an annotation the whole object is sent. Calls other than ``GET`` must carry the session's CSRF token, and when the
    app signs people in with its own cookie instead of the session, they must still carry the
    ``X-RW-CSRF`` header (``rational.call`` always does), which another site cannot add. Their
    bodies must be JSON. ``auth="required"`` enforces authentication; authorization

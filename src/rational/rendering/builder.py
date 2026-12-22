@@ -117,10 +117,12 @@ def split_event_value(value: EventValue) -> tuple[list[Callable[..., Any]], list
 
 def normalize_children(children: Any) -> list[Any]:
     """``children`` flattened into a list: text becomes ``TextNode``, and plain callables are called."""
-    out = []
+    out: list[Any] = []
     for child in flatten(children):
         if isinstance(child, str):
             out.append(TextNode(child))
+        elif isinstance(child, Node):
+            out.append(child)
         elif callable(child) and not hasattr(child, "render"):
             out.extend(normalize_children([child()]))
         else:

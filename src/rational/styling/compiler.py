@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .responsive import DEFAULT_BREAKPOINTS, DEFAULT_CONTAINERS, Breakpoint
-from .style import UNSAFE_VALUE, Style, StyleError
+from .style import Style, StyleError, check_value
 from .theme import Theme, get_theme
 
 _ALIGN = {"between": "space-between", "around": "space-around", "evenly": "space-evenly"}
@@ -314,8 +314,7 @@ class _Handlers:
 
 
 def _safe(value: str) -> str:
-    if UNSAFE_VALUE.search(value):  # defense in depth; Style() validates on construction
-        raise StyleError(f"unsafe characters in CSS value {value!r}")
+    check_value("CSS value", value)  # defense in depth; Style() validates on construction
     return value
 
 

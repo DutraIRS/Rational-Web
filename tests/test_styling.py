@@ -310,3 +310,30 @@ def test_values_outside_a_properties_known_keywords_are_still_checked():
 
     with pytest.raises(StyleError):
         StyleCompiler(MODERN).compile(Style(justify=Sneaky.X))
+
+
+@pytest.mark.parametrize(
+    "value", ["(", "[", "'", '"', "url(x", "rgb(0 0 0]", ")", "\\", "'a\\'", "'a\nb'", "url('x)", "red;", "a}", "/*"]
+)
+def test_a_value_cannot_switch_off_the_rules_after_it(value):
+    """A page's rules share one style sheet: an open quote or bracket would swallow all the ones that follow."""
+    with pytest.raises(StyleError, match="unsafe"):
+        Style(background=value)
+    with pytest.raises(StyleError, match="unsafe"):
+        Style(raw={"background": value})
+    with pytest.raises(StyleError, match="unsafe"):
+        MODERN.with_colors(light={"primary": value})
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["url('a (1).png')", "calc((1px + 2px) * 3)", "[full-start] 1fr [full-end]", "'\\''", '"a b"\n"c d"', "\\2713 "],
+)
+def test_a_value_with_closed_quotes_and_brackets_is_fine(value):
+    assert Style(raw={"grid-template": value})
+    assert MODERN.with_colors(light={"primary": value})
+
+
+def test_a_themes_token_names_are_checked_too():
+    with pytest.raises(ValueError, match="cannot be the name"):
+        MODERN.with_colors(light={"x:red}body{display": "none"})

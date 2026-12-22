@@ -146,6 +146,11 @@ A component's identity is its position: ``parent/ClassName:index``, or
 same identity and class is **reused** — its state survives and its props are refreshed.
 Always pass ``key=`` for items in lists or conditional branches, as you would in React.
 
+Elements need one too when a list's rows hold handlers or fields: ``h("li", ..., key=str(todo.id))``. A click
+can be on its way while the page is drawn again. With a key, its handler is the one of the row that was
+clicked, or none if that row is gone. Without, rows are told apart by position alone, and the click may
+reach the row that took its place.
+
 Events
 ------
 
@@ -172,6 +177,9 @@ opaque handler id::
 
    Button("Delete", on_click=lambda: self.delete(todo.id))
 
+A form sent twice with the same values before the first answer arrives (a double click on "Pay") is sent once.
+An element that is ``disabled`` keeps no handler, so a forged request cannot call it.
+
 After a handler you can also call ``self.navigate("/path")`` or ``self.run_js(js.focus("#x"))``.
 
 Forms from a model
@@ -196,7 +204,8 @@ and ``le`` become HTML attributes (the server still validates). Names containing
 ``email`` get the right input type, and a password is never echoed back. Use
 ``json_schema_extra={"widget": "textarea"}`` (or ``"email"``, ``"url"``, ``"tel"``, ``"date"``…) to choose a
 control. ``values=`` takes a dict or model instance to pre-fill an edit form, ``errors=`` shows
-server-side messages, and ``exclude=`` drops fields. For anything custom, compose ``Form`` with
+server-side messages, and ``exclude=`` drops fields, from the form and from what a request may set: the
+model keeps its default for them. An optional number, date or choice left blank is ``None``. For anything custom, compose ``Form`` with
 ``Input``, ``Select`` and friends instead.
 
 Browser-local operations
@@ -234,6 +243,10 @@ For logic that runs in the browser, write a :doc:`client component <client-compo
 only patches what changed, so a client-side
 change survives re-renders that don't touch the same attribute or text; if the server does change
 it (or replaces the element), the server wins.
+
+What a visitor typed, ticked or chose survives in the same way, and so does a section they opened: a message
+pushed to the page does not empty a half-filled form. A field takes the server's value when that value is
+another one than before, or when the update answers the field's own event or its form's submit.
 
 Dialogs, tabs, tables and toasts
 --------------------------------

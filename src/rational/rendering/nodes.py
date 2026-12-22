@@ -102,8 +102,8 @@ def validate_tag(tag: str) -> None:
 
 def validate_attr(name: str, value: AttrValue) -> None:
     """Reject attribute names and values that could run script (``on*``, ``srcdoc``, ``javascript:`` URLs)."""
-    if _is_url_attr(name) and isinstance(value, str):
-        check_url(value)
+    if _is_url_attr(name) and value is not None and not isinstance(value, bool):
+        check_url(str(value))  # what will be written: a pydantic AnyUrl may hold javascript: too
 
 
 @functools.lru_cache(maxsize=1024)
@@ -151,12 +151,14 @@ def flatten(items: Iterable[Any]) -> list[Any]:
     """Flatten nested lists/tuples and drop ``None``/``False``; numbers become strings."""
     out: list[Any] = []
     for item in items:
-        if item is None or item is False or item is True:
+        if isinstance(item, (str, Node, TextNode)):  # nearly all of them: the test for an Iterator is a slow one
+            out.append(item)
+        elif item is None or item is False or item is True:
             continue
-        if isinstance(item, (list, tuple, Iterator)):
-            out.extend(flatten(item))
         elif isinstance(item, (int, float)):
             out.append(str(item))
+        elif isinstance(item, (list, tuple, Iterator)):
+            out.extend(flatten(item))
         else:
             out.append(item)
     return out

@@ -300,26 +300,42 @@ class PageRoute:
         title = page.title or self.title or app.title
         lang = page.lang or ctx.locale
         seo = app.seo.head(page, self.url(**request.path_params), title, lang) if app.seo else ""
-        html = render_document(
+        html = _document(
+            app,
+            request,
+            nonce,
+            page,
+            seo=seo,
             body=to_html(root, component_ids=manifest is not None),
             title=title,
             description=page.description,
             lang=lang,
-            theme_href=base + app.theme_href if app.theme_href else None,
             page_css="".join(runtime.sheet.drain()),
-            data_theme=app.data_theme(request),
             manifest=manifest,
             runtime_src=base + app.runtime_src,
-            nonce=nonce,
-            favicon=_icon(app.favicon if page.favicon is None else page.favicon, base),
             head_start=page.head_start,
-            head_extra=seo + app.head_extra(nonce, base) + page.head_end,
             scripts=runtime.document_scripts(base),
-            dir=page.dir,
         )
         response = HTMLResponse(html, status_code=status, headers=headers)
         app.apply_csp(response, nonce)
         return await send(response)
+
+
+def _document(
+    app: App, request: Request, nonce: str | None, page: Page | None = None, seo: str = "", **parts: Any
+) -> str:
+    """An HTML document with what the app and the ``page`` add to each: theme, icon, head. ``parts`` is the rest."""
+    base = base_path(request)
+    favicon, head_end, direction = (page.favicon, page.head_end, page.dir) if page else (None, "", None)
+    return render_document(
+        theme_href=base + app.theme_href if app.theme_href else None,
+        data_theme=app.data_theme(request),
+        nonce=nonce,
+        favicon=_icon(app.favicon if favicon is None else favicon, base),
+        head_extra=seo + app.head_extra(nonce, base) + head_end,
+        dir=direction,
+        **parts,
+    )
 
 
 def _etag_matches(if_none_match: str, etag: str) -> bool:
@@ -359,17 +375,7 @@ def _fixed_error_page(
         "</main>"
     )
     nonce = secrets.token_urlsafe(16) if app.csp else None
-    html = render_document(
-        body=body,
-        title=f"{status} · {app.title}",
-        lang=ctx.locale,
-        theme_href=base_path(request) + app.theme_href if app.theme_href else None,
-        page_css="",
-        data_theme=app.data_theme(request),
-        nonce=nonce,
-        favicon=_icon(app.favicon, base_path(request)),
-        head_extra=app.head_extra(nonce, base_path(request)),
-    )
+    html = _document(app, request, nonce, body=body, title=f"{status} · {app.title}", lang=ctx.locale, page_css="")
     response = HTMLResponse(html, status_code=status, headers=headers)
     app.apply_csp(response, nonce, inline_styles=True)
     return response
@@ -393,18 +399,16 @@ async def _app_error_page(
     runtime.base = base_path(request)
     try:
         root = await runtime.render_page()
-        base, nonce = base_path(request), secrets.token_urlsafe(16) if app.csp else None
-        html = render_document(
+        nonce = secrets.token_urlsafe(16) if app.csp else None
+        html = _document(
+            app,
+            request,
+            nonce,
+            page,
             body=to_html(root),
             title=page.title or f"{status} · {app.title}",
             lang=page.lang or ctx.locale,
-            theme_href=base + app.theme_href if app.theme_href else None,
             page_css="".join(runtime.sheet.drain()),
-            data_theme=app.data_theme(request),
-            nonce=nonce,
-            favicon=_icon(app.favicon if page.favicon is None else page.favicon, base),
-            head_extra=app.head_extra(nonce, base) + page.head_end,
-            dir=page.dir,
         )
         response = HTMLResponse(html, status_code=status, headers=headers)
         app.apply_csp(response, nonce)

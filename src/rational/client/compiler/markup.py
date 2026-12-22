@@ -13,7 +13,7 @@ from ...component import Component
 from ...eventdata import DATA_FOR_EVENT
 from ...events import ClientOp, ops_json
 from ...rendering.nodes import Node, RawHTML, TextNode, is_url_attribute
-from ..templates import HandlerRef, Hole, HoleError, TraceFrame, has_placeholder, string_js, tracing
+from ..templates import HandlerRef, Hole, HoleError, OpRef, TraceFrame, has_placeholder, string_js, tracing
 from .base import ClientCompileError, number
 from .core import FunctionCore
 from .tables import CONVERSIONS, MAX_TRACES, callable_name
@@ -111,8 +111,7 @@ class Markup(FunctionCore):
                 raise self.error(node, "event handlers in client code are methods, lambdas or js.* operations")
             return value
         if isinstance(node, ast.Call) and self.is_op_call(node):
-            # An operation with arguments of this render (``js.set_locale(tag)`` in a loop): built now, run on the event
-            return HandlerRef(f"((op) => () => $rt.runjs($c, [op]))({self.op_js(node)})")
+            return OpRef(self.op_js(node))  # with arguments of this render (``js.set_locale(tag)`` in a loop)
         return HandlerRef(self.handler(node))
 
     def handler(self, node: ast.expr) -> str:
@@ -198,7 +197,7 @@ class Markup(FunctionCore):
         if isinstance(value, RawHTML):
             if not isinstance(value.html, str) or has_placeholder(value.html):
                 raise self.error(node, "unsafe_html() needs constant markup in client code")
-            return f"{{raw: {json.dumps(value.html)}}}"
+            return f"$rt.raw({json.dumps(value.html)})"
         if isinstance(value, Node):
             return self.node_js(value, frame, node)
         if isinstance(value, Component):
@@ -208,7 +207,7 @@ class Markup(FunctionCore):
         raise self.error(node, f"cannot render {type(value).__name__} in client code")
 
     def node_js(self, element: Node, frame: TraceFrame | None, node: ast.AST) -> str:
-        """An element as a JavaScript object with its tag (``t``), attributes (``a``) and children (``c``)."""
+        """An element as a call of ``$rt.h`` with its tag, attributes and children."""
         classes = self.classes_js(element, frame, node)
         attrs: list[tuple[str, str]] = [("class", classes)] if classes is not None else []
         for name, value in element.attrs:
@@ -220,7 +219,7 @@ class Markup(FunctionCore):
             attrs.append(("data-rw-key", string_js(element.key, frame)))
         attrs_js = "{" + ", ".join(f"{json.dumps(n)}: {v}" for n, v in attrs) + "}"
         children = ", ".join(self.tree_js(c, frame, node) for c in element.children)
-        return f"{{t: {json.dumps(element.tag)}, a: {attrs_js}, c: [{children}]}}"
+        return f"$rt.h({json.dumps(element.tag)}, {attrs_js}, [{children}])"
 
     def classes_js(self, element: Node, frame: TraceFrame | None, node: ast.AST) -> str | None:
         """The element's ``class``: its own classes and its style's, or ``None`` without any."""
@@ -246,10 +245,14 @@ class Markup(FunctionCore):
                 raise self.error(node, "event handlers in client code are methods, lambdas or js.* operations")
             attrs.append((f"data-rw-x-{event}", f"$rt.on($c, {handler.js})"))
         for event, ops in element.client:
-            payload = ops_json(ops)
+            payload = ops_json(op for op in ops if not isinstance(op, OpRef))
             if has_placeholder(payload):
                 raise self.error(node, "js.* operations need constant arguments in client code")
-            attrs.append((f"data-rw-js-{event}", json.dumps(payload)))
+            if any(isinstance(op, OpRef) for op in ops):
+                items = ", ".join(op.js if isinstance(op, OpRef) else ops_json([op])[1:-1] for op in ops)
+                attrs.append((f"data-rw-js-{event}", f"JSON.stringify([{items}])"))
+            else:
+                attrs.append((f"data-rw-js-{event}", json.dumps(payload)))
         return attrs
 
     def attr_js(self, name: str, value: Any, frame: TraceFrame | None, node: ast.AST) -> str:

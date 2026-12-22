@@ -18,12 +18,12 @@ from __future__ import annotations
 from typing import Any
 
 from .rendering.html import VOID_TAGS, to_html
-from .rendering.nodes import Node, RawHTML, TextNode
+from .rendering.nodes import AttrValue, Node, RawHTML, TextNode
 
 Edit = list[Any]
 
 MAX_EDITS = 64  # past this, one coarse patch is cheaper than many small ones
-KEY_ATTRS = ("data-rw-key", "data-rw-c")
+IDENTITY_ATTRS = ("data-rw-key", "data-rw-c", "id")
 
 
 def diff(old: Node, new: Node) -> list[Edit] | None:
@@ -34,13 +34,15 @@ def diff(old: Node, new: Node) -> list[Edit] | None:
     return edits
 
 
+def _text(value: AttrValue) -> str | None:
+    """An attribute's value as the browser has it; ``None`` if the attribute is not there."""
+    if value is None or value is False:
+        return None
+    return "" if value is True else str(value)
+
+
 def _attrs(node: Node) -> dict[str, str]:
-    out: dict[str, str] = {}
-    for name, value in node.attrs:
-        if value is None or value is False:
-            continue
-        out[name] = "" if value is True else str(value)
-    return out
+    return {name: text for name, value in node.attrs if (text := _text(value)) is not None}
 
 
 def _children(node: Node) -> list[Any]:
@@ -58,8 +60,8 @@ def _children(node: Node) -> list[Any]:
 
 
 def _identity(node: Node) -> tuple[str | None, ...]:
-    attrs = _attrs(node)
-    return (*(attrs.get(name) for name in KEY_ATTRS), attrs.get("id"))
+    found = {name: value for name, value in node.attrs if name in IDENTITY_ATTRS}
+    return tuple(_text(found.get(name)) for name in IDENTITY_ATTRS)
 
 
 def _replace(new: Node, path: list[int], old_tag: str, edits: list[Edit]) -> bool:
@@ -68,7 +70,8 @@ def _replace(new: Node, path: list[int], old_tag: str, edits: list[Edit]) -> boo
 
 
 def _diff(old: Node, new: Node, path: list[int], edits: list[Edit]) -> bool:
-    if old is new or old == new:
+    # An element that only wraps another one is not compared as a whole: its child would be compared all over again.
+    if old is new or (len(old.children) != 1 and old == new):
         return True
     if old.tag != new.tag or _identity(old) != _identity(new) or old.tag == "rw-island":
         # A client component's inside belongs to the browser: send it whole, the browser keeps its state.

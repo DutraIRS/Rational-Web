@@ -12,9 +12,10 @@ import inspect
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, TypeVar
+from typing import TYPE_CHECKING, Annotated, Any, Literal, TypeVar, get_args, get_origin
 
-from fastapi import Request, Response
+from fastapi import Query, Request, Response
+from fastapi.params import Param
 from pydantic import BaseModel, create_model, model_validator
 
 from .. import access, markers
@@ -181,6 +182,14 @@ def remote_path(app: App, cls: type, name: str, spec: RemoteSpec) -> str:
     return spec.path or f"{app.api_prefix}/{service_slug(cls)}/{name.replace('_', '-')}"
 
 
+def _in_query(hint: Any) -> Any:
+    """``hint`` for an argument of a ``GET``: FastAPI would read a list from the body, which a ``GET`` has none of."""
+    if any(isinstance(extra, Param) for extra in getattr(hint, "__metadata__", ())):
+        return hint  # it says where it comes from
+    kinds = [hint, get_origin(hint), *(get_origin(option) for option in get_args(hint))]
+    return Annotated[hint, Query()] if any(kind in (list, tuple, set, frozenset) for kind in kinds) else hint
+
+
 def _add_route(app: App, cls: type[Service], name: str, fn: Callable[..., Any], spec: RemoteSpec) -> None:
     params = list(inspect.signature(fn).parameters.values())[1:]
     names = [p.name for p in params]
@@ -196,7 +205,7 @@ def _add_route(app: App, cls: type[Service], name: str, fn: Callable[..., Any], 
     if spec.method == "GET":
         arg_params = [
             inspect.Parameter(
-                p.name, inspect.Parameter.KEYWORD_ONLY, annotation=hints.get(p.name, Any), default=p.default
+                p.name, inspect.Parameter.KEYWORD_ONLY, annotation=_in_query(hints.get(p.name, Any)), default=p.default
             )
             for p in params
         ]

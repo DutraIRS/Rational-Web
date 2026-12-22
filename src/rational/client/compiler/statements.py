@@ -177,11 +177,7 @@ class Statements(FunctionCore):
         Raises ``ClientCompileError`` for any other kind of ``raise``.
         """
         if node.exc is None:
-            self.emit(
-                "throw $e;"
-                if any("$e" in line for line in self.lines)
-                else 'throw $rt.error("RuntimeError", "no active exception");'
-            )
+            self.emit("throw $e;" if self.catching else 'throw $rt.error("RuntimeError", "no active exception");')
             return
         exc = node.exc
         if isinstance(exc, ast.Call) and isinstance(exc.func, ast.Name) and exc.func.id in EXCEPTIONS:
@@ -215,7 +211,9 @@ class Statements(FunctionCore):
                 self.depth += 1
                 if handler.name:
                     self.emit(f"{js_name(handler.name)} = $e;")
+                self.catching += 1
                 self.block(handler.body)
+                self.catching -= 1
                 self.depth -= 1
             self.emit("} else {")
             self.emit("  throw $e;")

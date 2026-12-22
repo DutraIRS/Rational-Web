@@ -91,9 +91,9 @@ class PageRuntime:
         self.deps: dict[Cell, set[str]] = {}
         self.component_deps: dict[str, set[Cell]] = {}
         self.page_state: dict[str, Any] = {}
-        # @watch: cell -> [(component id, method, state name)], and calls waiting for the next flush.
-        self.watchers: dict[Cell, list[tuple[str, str, str]]] = {}
-        self.component_watches: dict[str, list[Cell]] = {}  # the cells each component's @watch methods follow
+        # @watch: cell -> (component id, method, state name) in order, and calls waiting for the next flush.
+        self.watchers: dict[Cell, dict[tuple[str, str, str], None]] = {}
+        self.component_watches: dict[str, list[tuple[Cell, tuple[str, str, str]]]] = {}  # what each component follows
         self.pending_watch: dict[tuple[str, str, str], Any] = {}  # first old value wins (batched)
         self.origin: tuple[str, dict[str, str]] | None = None  # route path and its params, for snapshots
         self.restore: dict[str, dict[str, Any]] = {}  # saved component state by path, applied while resuming
@@ -107,7 +107,7 @@ class PageRuntime:
         self.interactive = False  # server handlers or tasks: the page keeps a view on the server
         self.scripted = False  # what only the browser runtime does: client operations, menu keys
         self.lock = asyncio.Lock()
-        self._visited: set[str] = set()
+        self._visited: dict[str, Node | None] = {}  # the components of this render, and their trees once resolved
         # Server push: background tasks mutate state, and the pusher streams the resulting patches.
         self.seq = 0  # bumped for every batch of patches sent, over HTTP or the stream
         self.served = False  # the page HTML has been delivered to the browser
@@ -139,41 +139,42 @@ class PageRuntime:
     async def render_page(self) -> Node:
         """Render the whole page for the first time."""
         node = await self._render_component(self.page, "page", None)
-        self._remember(node)
+        self._remember()
         self.sync_session_revision()
         self.pending_watch.clear()  # initial values are not changes
         return node
 
+    def _shown(self, cid: str) -> Node | None:
+        """What the browser shows of a component: the tree it last rendered, with the latest one of each nested one."""
+        node = self.rendered.get(cid)
+        return self._assemble(node) if node is not None and self.children.get(cid) else node
+
     def _assemble(self, node: Node, root: bool = True) -> Node:
         """``node`` with nested components replaced by their latest trees (they re-render on their own)."""
-        cid = next((v for n, v in node.attrs if n == "data-rw-c"), None)
-        if not root and isinstance(cid, str) and cid in self.rendered:
-            node = self.rendered[cid]
+        if not root and node.attrs and node.attrs[-1][0] == "data-rw-c":  # _render_component adds it, last
+            node = self.rendered.get(str(node.attrs[-1][1]), node)
         if not any(isinstance(c, Node) for c in node.children):
             return node
         kids = tuple(self._assemble(c, False) if isinstance(c, Node) else c for c in node.children)
         return replace(node, children=kids)
 
-    def _remember(self, node: Node) -> None:
-        """Record every component subtree in ``node`` so nested trees never go stale."""
-        stack: list[Node] = [node]
-        while stack:
-            current = stack.pop()
-            for name, value in current.attrs:
-                if name == "data-rw-c" and isinstance(value, str):
-                    self.rendered[value] = current
-            stack.extend(c for c in current.children if isinstance(c, Node))
+    def _remember(self) -> None:
+        """Record the tree of every component of the render that just ended, to compare the next one with.
+
+        Only once it has ended: the browser gets nothing of a render that fails.
+        """
+        self.rendered.update((cid, node) for cid, node in self._visited.items() if node is not None)
 
     async def rerender(self, component: Component) -> Node:
         """Render ``component`` again, and unmount the components it no longer renders."""
         if component.cid is None or component.path is None:
             raise RuntimeError(f"{type(component).__name__} is not mounted on this page")
         before = self.tree.descendants(component.cid)
-        self._visited = set()
+        self._visited = {}
         node = await self._render_component(component, component.path, self.parent[component.cid])
-        for cid in before - self._visited:
+        for cid in before - self._visited.keys():
             self._unmount(cid)
-        self._remember(node)
+        self._remember()
         return node
 
     async def _render_component(self, comp: Component, path: str, parent: str | None) -> Node:
@@ -181,7 +182,7 @@ class PageRuntime:
         cid = _mounted(comp)
         if cid in self._visited:
             raise ValueError(f"duplicate component identity {path!r}; give siblings distinct key= values")
-        self._visited.add(cid)
+        self._visited[cid] = None
         self._forget_render(cid)
         if parent is not None:
             self.children.setdefault(parent, set()).add(cid)
@@ -195,7 +196,8 @@ class PageRuntime:
             if not getattr(comp, "_rw_catches", False):
                 raise
             resolved = await self._caught(comp, frame, path, exc)
-        return replace(resolved, attrs=(*resolved.attrs, ("data-rw-c", cid)))
+        marked = self._visited[cid] = replace(resolved, attrs=(*resolved.attrs, ("data-rw-c", cid)))
+        return marked
 
     async def _caught(self, boundary: Component, frame: Frame, path: str, error: Exception) -> Node:
         """An error boundary's child failed to render: drop what it mounted, and render its fallback."""
@@ -203,7 +205,7 @@ class PageRuntime:
         log.error("%s caught an error; it shows its fallback", type(boundary).__name__, exc_info=error)
         for child in self.tree.descendants(cid):
             self._unmount(child)
-            self._visited.discard(child)
+            self._visited.pop(child, None)
         self._forget_render(cid)
         boundary.caught(error)  # type: ignore[attr-defined]
         await self._report(boundary, error)
@@ -297,9 +299,10 @@ class PageRuntime:
     def _register_watchers(self, comp: Component) -> None:
         for name, methods in type(comp)._rw_watchers.items():
             cell = getattr(type(comp), name)._locate(comp)[2]
-            self.component_watches.setdefault(str(comp.cid), []).append(cell)
             for method in methods:
-                self.watchers.setdefault(cell, []).append((str(comp.cid), method, name))
+                watcher = (str(comp.cid), method, name)
+                self.watchers.setdefault(cell, {})[watcher] = None
+                self.component_watches.setdefault(str(comp.cid), []).append((cell, watcher))
 
     async def run_watchers(self) -> None:
         """Call the @watch methods of state that changed, until they stop changing state."""
@@ -352,23 +355,31 @@ class PageRuntime:
                 out.extend(await self._resolve(tuple(normalize_children([item])), frame, counts, client, scope))
         return out
 
+    def _attributes(self, node: Node) -> list[tuple[str, AttrValue]]:
+        """The attributes of ``node`` as the browser gets them: with its style's class, and URLs under the root path."""
+        base = self.base
+        attrs: list[tuple[str, AttrValue]] = []
+        classes = ""
+        for name, value in node.attrs:
+            if name == "class":
+                classes = str(value) if value else ""
+            elif base and value and value is not True and is_url_attribute(name):
+                attrs.append((name, with_base(str(value), base)))
+            else:
+                attrs.append((name, value))
+                if name in ("data-rw-menu", "data-rw-combobox"):
+                    self.scripted = True  # the runtime script provides their keyboard support
+        if node.style is not None and node.style:
+            classes = f"{classes} {self.sheet.use(node.style)}".lstrip()
+        if classes:
+            attrs.insert(0, ("class", classes))
+        return attrs
+
     async def _resolve_node(
         self, node: Node, frame: Frame, counts: Counter[str], client: bool = False, scope: str = ""
     ) -> Node:
         """``client``: the node belongs to a client component's own render, whose handlers run in the browser."""
-        base = self.base
-        attrs = [
-            (n, with_base(v, base) if base and isinstance(v, str) and is_url_attribute(n) else v)
-            for n, v in node.attrs
-            if n != "class"
-        ]
-        classes = [str(node.attr("class"))] if node.attr("class") else []
-        if node.style is not None and node.style:
-            classes.append(self.sheet.use(node.style))
-        if classes:
-            attrs.insert(0, ("class", " ".join(classes)))
-        if any(n in ("data-rw-menu", "data-rw-combobox") for n, _ in attrs):
-            self.scripted = True  # the runtime script provides their keyboard support
+        attrs = self._attributes(node)
         if not client:  # a client component's handlers are attached by the browser when it takes over
             for event, handler in node.events:
                 hid = self._register(frame, handler, event, scope)
@@ -570,10 +581,10 @@ class PageRuntime:
         assert comp is not None
         self.rendered.pop(cid, None)
         self.dirty.discard(cid)
-        for cell in self.component_watches.pop(cid, ()):
-            kept = [w for w in self.watchers.pop(cell, ()) if w[0] != cid]
-            if kept:
-                self.watchers[cell] = kept
+        for cell, watcher in self.component_watches.pop(cid, ()):
+            del self.watchers[cell][watcher]
+            if not self.watchers[cell]:
+                del self.watchers[cell]
         self.background.cancel_owned_by(cid)
         try:
             comp.unmount()
@@ -645,8 +656,7 @@ class PageRuntime:
         ``failed``: ``comp`` is an error boundary whose child raised that, so it renders its fallback.
         """
         cid = _mounted(comp)
-        stored = self.rendered.get(cid)
-        old = self._assemble(stored) if stored is not None else None
+        old = self._shown(cid)
         if failed is not None:
             log.error("%s caught an error; it shows its fallback", type(comp).__name__, exc_info=failed)
             comp.caught(failed)  # type: ignore[attr-defined]

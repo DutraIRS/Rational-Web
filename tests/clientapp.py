@@ -247,6 +247,17 @@ class Semantics(ClientComponent):
             text.split(", "),
             words.strip().rsplit(" ", 1),
             str(-0.5),
+            # Ties: Python rounds them to the even digit, JavaScript's own functions up
+            f"{n - n + 0.125:.2f} {n - n + 0.375:.2f} {n - n + 2.5:.0f} {n - n + 3.5:.0f} {n - n - 0.125:.2f}",
+            f"{n - n + 0.125:.0%} {n - n + 2.5:.0e} {n - n + 0.125:.2g} {n - n + 0.15:.1f}",
+            round(0.125 + n - n, 2),
+            [
+                xs.index(2, 1),
+                xs.index(2, -1),
+                (xs + xs).index(1, 2, 5),
+                "abcabc".count("a", 1),
+                "abcabc".count("a", 0, 3),
+            ],
         ]
         return Column(*[Text(repr(r), key=i) for i, r in enumerate(results)])
 

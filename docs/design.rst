@@ -104,7 +104,7 @@ Known limitations
 * Server-held page state requires one process, sticky sessions or page snapshots.
 * Unkeyed siblings of the same class in conditional branches can swap state: use ``key=``.
 * ``js.*`` changes survive a server re-render unless the server changes that same attribute or
-  replaces the element (with ``fine_patches=False`` they are reset).
+  replaces the element (with ``fine_patches=False`` they are reset). Form values survive either way.
 * Mounted sub-applications do not receive lifespan events, so ``on_startup`` hooks of a
   mounted ``App`` must be called by the host application, and its expired pages are only let go
   of when the next ones push them out (``Limits(max_pages=...)``).

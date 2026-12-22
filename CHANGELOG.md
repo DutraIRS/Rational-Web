@@ -6,6 +6,60 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0a1] - 2026-12-22
+
+A security release: the framework was attacked as someone would attack a site built with it. Every finding below
+was reproduced first, and has a test that fails on the code before. See "Version 0.7.0a1" in the upgrade guide for
+what to check in your app.
+
+### Security
+- **A forged upload event no longer reaches another person's file.** The handler of a file input takes only a
+  file that this page view uploaded.
+- **`ModelForm(exclude=...)` holds on the server.** The fields were left out of the form only, so a request could
+  still set them (`is_admin`, say). `disabled` elements and forms keep no handler, for the same reason.
+- **The nginx recipe no longer lets visitors choose their address.** It passed on the `X-Forwarded-For` they
+  sent, which made every limit per address useless. If you copied it, change `$proxy_add_x_forwarded_for` to
+  `$remote_addr`.
+- **A JSON value cannot be markup in a client component.** One shaped like an element (`{"t": "script"}`,
+  `{"raw": "<img onerror=...>"}`), stored in a profile and shown with `Text(self.bio)`, ran as script in the
+  browser of whoever looked. It is a `TypeError` now, as on the server.
+- **`javascript:` URLs are refused whatever type holds them.** A pydantic `AnyUrl` passed the check, which looked
+  at text only.
+- **Client-side navigation does not install another site's page.** A link of the site that redirects elsewhere
+  could, with `view_transitions=True`, leave the page in place and send its events to the other site.
+- **Inserted markup cannot take over the browser runtime.** An element with `id="rw-manifest"` in sanitized HTML was
+  read as the runtime's own settings, and an operation in a `data-rw-js-*` attribute could add an `onclick`.
+- **Signed and encrypted cookies are sealed for their name**, so the value of one cannot be sent as another's.
+  Cookies written by earlier versions read as missing, once.
+- **Reset links work once**, and only while the account has the password and the email address they were sent for;
+  sign-in links likewise for the address. New: `Accounts.session_stamp(user)`, to end the other sessions when the
+  password changes (the sign-in recipe does).
+- **Two-factor codes cannot be guessed from many addresses**: `TwoFactor(attempts_per_hour=20)` counts per account.
+  The sign-in recipe also limits passwords per account.
+- **"Sign in with" recipe:** a provider's identity is attached to an existing account only if both sides verified
+  the address, so nobody can open an account in someone's name and wait for them. `OAuth` and `Stripe.checkout`
+  have a rate limit per address.
+- **`login()` as another user empties the session** of the first user's data and page state.
+- **Signing out ends the updates of an open page**, also while they arrive faster than the check for it.
+- **CSS values and theme colors with an open quote or bracket are refused.** One in a color that a visitor chose
+  switched off every style rule after it.
+- `@human` cannot be passed by calling the handler as another event. Deeply nested JSON, `nan`, `inf` and lone
+  surrogates in a request are a 400 or 422, not a 500. A request cannot fill the memory with refused rate limits.
+- Uploads: a client that stops sending is cut off after 60 seconds; scripts, styles and WebAssembly are served as
+  plain bytes; the token of a private file is not written to the log.
+- Web push subscriptions are checked strictly, one user has at most 20 devices, and an email goes to exactly the
+  addresses in the list.
+
+### Performance
+- Removing many components with `@watch` methods no longer takes time in the square of their number: 4,000 of them
+  went from 5.6 seconds to 40 ms.
+- The browser no longer moves every row after a deleted one, which also blurred the field being typed in and reset
+  inner scrolling. Deleting from a list of 5,000 rows takes less than half the time.
+- An update does not walk the component's whole tree twice to find nested components, comparing trees does not
+  start over at each wrapper element, and building elements is a little cheaper.
+- The sitemap is kept for a minute, the last page of a `Repository.page` needs no count query, and notifications
+  to several devices go out together.
+
 ### Added
 - `Component.refresh()` (issue #30): a public way to ask for a redraw. Only `State` changes are tracked, so
   a handler that changed data kept outside a `State` — a fresh database read assigned to a plain attribute —
@@ -18,14 +72,16 @@ All notable changes to this project are documented here. The format follows
   request's `Context` and returns a `Response`; a raising handler is reported to the `on_error` hooks (as
   `kind="endpoint"`) and answered with a 500, `redirect(...)` and the Rational errors become their own
   answers, and the session is persisted before the answer goes out. With `csrf=False` there is no cross-site
-  check (authenticating the caller is the handler's job); with `csrf=True` (the default) the request must
-  pass the same check `@remote` does, minus the JSON-only rule. `rational.stripe` registers its checkout and
+  check (authenticating the caller is the handler's job); with `csrf=True` (the default) a request that is not
+  a `GET` must pass the same check `@remote` does, minus the JSON-only rule. `@limit`, `@timeout` and
+  `Limits(handler_timeout=...)` apply. `rational.stripe` registers its checkout and
   webhook routes this way now.
 - `CheckboxGroup(label, options, ...)` (issue #26): any number of a set of options, as native checkboxes in a
   `fieldset` with unique ids, labelled and wired to help and error text like `RadioGroup`. A submit sends the
   ticked values as a list — `[]` when none is ticked, which used to arrive as a missing key — so the handler's
   model takes `list[str]`; `on_change` receives the whole selection as it changes, and `bind=` stores a list.
-  Every value the server receives is checked against the options, so a forged request is refused. `columns=n`
+  `on_change` and `bind=` refuse a value that is not one of the options; a submit is validated by the form's
+  model, so use a `Literal` or an `Enum` there. `columns=n`
   lays the options out in `n` equal columns; `direction="horizontal"` puts them on one row. `Checkbox` also
   takes `value=` now, for what its form sends when it is ticked.
 - `Stripe.request(method, path, **params)`, `Stripe.subscription(id, expand=[...])` and extra parameters on
@@ -77,14 +133,46 @@ All notable changes to this project are documented here. The format follows
   on the same style wins). Those needed `raw=` before, which skips the property checks and resolves no
   theme tokens. (#15)
 
+- `Database.migration_engine()`, which generated `env.py` files use: migrations connect with the database's own
+  options (TLS, credentials).
+- A job store may have `renew(record, until)`; the ones in the framework do. See Fixed.
+
+### Changed
+- What a visitor typed, ticked, chose or opened stays when something else in the component changes: a message pushed
+  to the page used to empty a half-filled form, depending on what else had changed. A field takes the server's
+  value when that value is a new one, or when the update answers its own event or its form's submit.
+- A form sent again with the same values before the first answer arrives (a double click on "Pay") is sent once.
+- `ModelForm` gives `None` for an optional number, date or choice left blank, not a validation error.
+
 ### Fixed
+- An open `Modal` no longer blocks the page when its component is drawn again: it became invisible and stayed modal.
+- Live updates come back after the stream was refused (a 502 during a deploy, a rate limit). The browser tries again,
+  later each time. It gave up for good before.
+- A click that is on its way while the page is drawn again reaches the row it was meant for, or nothing, when the
+  rows have a `key=`. It could reach the row that had taken its place, and delete that one.
+- A job that runs longer than its lease keeps it, so another worker does not run it a second time.
+- `redirect(...)` in a render that was pushed takes the visitor there. A cancelled `@cached` call does not leave the
+  others waiting. `@watch` hears of changes made in background tasks. A page someone is watching does not expire.
+- Tables of the SQL stores are created safely by several workers at once. A Stripe checkout no longer waits for
+  itself when the session is in use.
+- The admin panel writes only the fields that were changed, so two people editing one row do not undo each other's
+  work, and says which rows it could not delete.
+- Client components: `f"{x:.2f}"` and `round()` round a tie to the even digit, as Python does; `list.index(x, start)`
+  and `str.count(x, start)` use their bounds; a bare `raise` after a `try` is no longer mistaken for one inside
+  `except`; a component that leaves the page is released at once.
+- `rational.call(..., {verb: "GET"})` leaves out `null` and repeats the name of a list, and `list[int]` works as a
+  parameter of `@remote(method="GET")`.
+- A `<textarea>` or `<pre>` keeps a first line break. A chosen file stays when its input's label changes. An anchor
+  such as `#100%` does not break client-side navigation, which now also updates the page's `lang` and `dir`.
+- The heading ids of a Markdown page are unique, and a file that starts with a byte order mark is read.
 - `js.*` operations in a client component take values that are only known in the browser (issue #33).
   `on_click=js.set_locale(tag)` in a loop over the languages, or `self.run_js(js.set_text(name, "#label"))`
   in a method, used to fail to compile ("js.set_locale() cannot be called in client code", "run_js() takes
   constant js.* operations"): only operations written with constants worked. The operation is now built when
   the component renders, with that render's values, and run on the event. `js.confirm`, `js.optimistic`,
   `js.set_attr`, `js.toggle_attr` and `js.set_theme` still need constant arguments there, since Python checks
-  or arranges them when the page is built, and say so.
+  or arranges them when the page is built, and say so. Such an operation acts on its own element unless it names
+  a target, and may stand in a list with others and a handler.
 - The `soft` preset in light mode (issue #31): `primary` is `#0f766e` now and `primary_hover` `#115e59`, so white `on_primary` text on a primary button is 5.47:1 (WCAG AA) instead of 3.74:1, and `primary` used as a link color on `surface` reads too. A test checks every pair of theme colors that meet as text and background (button labels, links, muted text, the status colors) in every preset and mode, so this cannot come back.
 - An `async def` given as the `paths=` of a parameter route works now: the sitemap and the static export
   await it before listing the page's URLs. It used to fail with `TypeError: 'coroutine' object is not
@@ -94,7 +182,7 @@ All notable changes to this project are documented here. The format follows
   table `SQLSessionDriver` creates in the app's own database. The generated `env.py` leaves tables named
   `rational_*` that are not in the app's metadata out of the comparison, so an `alembic check` step in CI
   passes too. Running such a migration would have signed everyone out. (#25)
-
+
 
 ## [0.6.2a1] - 2026-12-07
 

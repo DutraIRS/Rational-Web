@@ -109,6 +109,10 @@ def echo_app():
         def count(self, text: str) -> int:
             return len(text)
 
+        @remote(method="GET")
+        def total(self, ids: list[int], tag: str | None = None) -> str:
+            return f"{sum(ids)} {tag!r}"
+
         @remote(path="/api/custom-echo")
         def custom(self, text: str) -> str:
             return f"<{text}>"
@@ -134,8 +138,9 @@ def test_rational_call_reaches_remote_methods(browser, live):
         """async () => [
             await rational.call("echo", "shout", {text: "hi"}),
             await rational.call("echo", "count", {text: "four"}, {verb: "GET"}),
+            await rational.call("echo", "total", {ids: [1, 2, 3], tag: null}, {verb: "GET"}),
             await rational.call(null, null, {text: "x"}, {path: "/api/custom-echo"}),
             await rational.call("echo", "fail").catch((e) => e.response.error.message),
         ]"""
     )
-    assert results == ["HI", 4, "<x>", "nope"]
+    assert results == ["HI", 4, "6 None", "<x>", "nope"]

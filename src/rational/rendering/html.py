@@ -9,6 +9,7 @@ from .nodes import Node, RawHTML, TextNode
 VOID_TAGS = frozenset(
     {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 )
+EATS_NEWLINE = frozenset({"textarea", "pre"})  # a browser drops one line break right after these tags
 
 _TEXT_ESCAPES = str.maketrans({"&": "&amp;", "<": "&lt;", ">": "&gt;"})
 _ATTR_ESCAPES = str.maketrans({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#x27;"})
@@ -45,18 +46,21 @@ def _write_element(node: Node, out: list[str], component_ids: bool) -> None:
         if node.children:
             raise ValueError(f"<{node.tag}> cannot have children")
         return
+    start = len(out)
     for child in node.children:
         _write(child, out, component_ids)
+    if node.tag in EATS_NEWLINE and "".join(out[start : start + 2]).startswith("\n"):
+        out.insert(start, "\n")
     out.append(f"</{node.tag}>")
 
 
 def _write(node: Any, out: list[str], component_ids: bool) -> None:
-    if isinstance(node, TextNode):
+    if isinstance(node, Node):
+        _write_element(node, out, component_ids)
+    elif isinstance(node, TextNode):
         out.append(escape_text(node.text))
     elif isinstance(node, RawHTML):
         out.append(node.html)
-    elif isinstance(node, Node):
-        _write_element(node, out, component_ids)
     elif isinstance(node, (list, tuple)):
         for child in node:
             _write(child, out, component_ids)
