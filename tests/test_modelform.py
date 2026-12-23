@@ -195,3 +195,50 @@ def test_an_optional_field_left_empty_is_none():
 def test_a_wrong_submit_handler_fails_when_the_form_renders():
     with pytest.raises(TypeError, match="at most one argument"):
         ModelForm(Trip, on_submit=lambda a, b: None)
+
+
+def test_a_box_that_starts_ticked_can_be_unticked():
+    """A browser sends nothing for an unticked box, which must not bring the model's default back."""
+
+    class Prefs(BaseModel):
+        name: str = ""
+        newsletter: bool = True
+        tips: bool | None = True
+        built: bool = Field(default_factory=lambda: True)
+        unsure: bool | None = None
+        internal: bool = True
+
+    got = []
+    app = App()
+
+    @app.page("/")
+    class Home(Page):
+        def save(self, data: Prefs):
+            got.append(data)
+
+        def render(self):
+            return ModelForm(Prefs, on_submit=self.save, exclude=("internal",))
+
+    view = TestClient(app).open("/")
+    form = view.dom.find_all("form")[0]
+    view.fire(form.attrs["data-rw-on-submit"], {"form": {"name": "ada"}})
+    assert got[-1] == Prefs(name="ada", newsletter=False, tips=False, built=False, unsure=None, internal=True)
+    view.submit({"name": "ada"})  # as the page shows it
+    assert (got[-1].newsletter, got[-1].tips) == (True, True)
+
+
+def test_a_required_box_must_still_be_ticked():
+    class Terms(BaseModel):
+        accept: bool
+
+    app = App()
+
+    @app.page("/")
+    class Home(Page):
+        def save(self, data: Terms):
+            raise AssertionError("not reached")
+
+        def render(self):
+            return ModelForm(Terms, on_submit=self.save)
+
+    assert TestClient(app).open("/").submit({}, check=False)["error"]["code"] == "validation_error"

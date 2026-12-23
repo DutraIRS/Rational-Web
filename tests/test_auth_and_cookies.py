@@ -259,3 +259,29 @@ def test_a_forged_signed_cookie_with_non_ascii_bytes_reads_as_missing():
 
     reply = TestClient(app).http.get("/", headers={"cookie": "cart=abc.é".encode()})
     assert reply.status_code == 200 and "cart=none" in reply.text
+
+
+@pytest.mark.parametrize("debug", [True, False])
+def test_a_key_too_short_to_sign_with_stops_the_app_when_it_is_built(monkeypatch, debug):
+    monkeypatch.delenv("RATIONAL_SECRET_KEY", raising=False)
+    with pytest.raises(ValueError, match="RATIONAL_SECRET_KEY needs a secret of at least 32 bytes") as failure:
+        App(secret_key="hunter2", debug=debug)
+    assert "hunter2" not in str(failure.value)  # it ends up in logs
+    with pytest.raises(ValueError, match="RATIONAL_OLD_SECRET_KEYS needs"):
+        App(secret_key=SECRET, old_secret_keys=["o" * 40, "short"], debug=debug)
+    with pytest.raises(ValueError, match="RATIONAL_OLD_SECRET_KEYS needs"):
+        App(secret_key=SECRET, old_secret_keys="o" * 40, debug=debug)  # a text, where a list was meant
+    monkeypatch.setenv("RATIONAL_SECRET_KEY", "k" * 31)
+    with pytest.raises(ValueError, match="RATIONAL_SECRET_KEY needs"):
+        App(debug=debug)
+    monkeypatch.setenv("RATIONAL_SECRET_KEY", "é" * 16)  # bytes count, as for Signer
+    assert App(debug=debug).signer("x").sign("a")
+
+
+def test_an_empty_key_in_the_environment_is_a_mistake_in_production_only(monkeypatch):
+    monkeypatch.setenv("RATIONAL_SECRET_KEY", "")
+    with pytest.raises(ValueError, match="RATIONAL_SECRET_KEY needs"):
+        App(debug=False)
+    assert App(debug=True).signer("x").sign("a")  # made up, as when there is none
+    monkeypatch.delenv("RATIONAL_SECRET_KEY")
+    App(debug=False)  # an app that signs nothing needs no key

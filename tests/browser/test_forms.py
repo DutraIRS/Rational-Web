@@ -3,8 +3,9 @@
 import asyncio
 
 import pytest
+from pydantic import BaseModel
 
-from rational import App, Button, Form, Input, Modal, Page, Select, State, Text, Textarea, h, js
+from rational import App, Button, Form, Input, Modal, ModelForm, Page, Select, State, Text, Textarea, h, js
 from rational.errors import InvalidInput
 from tests.browser._support import collect_errors, playwright, serve
 
@@ -126,9 +127,24 @@ class Book(Page):
         )
 
 
+class Prefs(BaseModel):
+    newsletter: bool = True
+
+
+class OptOut(Page):
+    saved = State("")
+
+    def save(self, data: Prefs):
+        self.saved = f"newsletter={data.newsletter}"
+
+    def render(self):
+        return h("main", ModelForm(Prefs, on_submit=self.save, submit_label="Save"), Text(self.saved, id="saved"))
+
+
 def make_app():
     app = App()
-    for path, page in {"/draft": Draft, "/fields": Fields, "/open": Open, "/book": Book}.items():
+    pages = {"/draft": Draft, "/fields": Fields, "/open": Open, "/book": Book, "/prefs": OptOut}
+    for path, page in pages.items():
         app.page(path)(page)
     return app
 
@@ -259,3 +275,16 @@ def test_an_optimistic_value_is_taken_back_when_the_event_fails(browser, site):
     click(page, "Guess")
     playwright.expect(page.get_by_label("Seat")).to_have_value("guess")
     playwright.expect(page.get_by_label("Seat")).to_have_value("")
+
+
+def test_a_box_that_starts_ticked_can_be_unticked(browser, site):
+    page, errors = opened(browser, f"{site}/prefs")
+    box, save = page.get_by_label("Newsletter"), page.get_by_role("button", name="Save")
+    playwright.expect(box).to_be_checked()
+    save.click()
+    playwright.expect(page.locator("#saved")).to_have_text("newsletter=True")
+    box.uncheck()
+    save.click()
+    playwright.expect(page.locator("#saved")).to_have_text("newsletter=False")
+    assert errors == []
+    page.close()

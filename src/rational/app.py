@@ -41,6 +41,7 @@ from .http import (
     StaticDirectory,
     content_security_policy,
     cross_site_refusal,
+    hsts_header,
     json_error,
     redirect_response,
 )
@@ -54,7 +55,7 @@ from .pagestore import PageStore
 from .resume import PageResumer
 from .router import Router
 from .runtime import PageRuntime
-from .security import Box, Signer
+from .security import Box, Signer, secret_bytes
 from .session import Session, SessionBackend, SessionStore
 from .sockets import Rooms
 from .storage import LocalStorage, Storage
@@ -117,6 +118,14 @@ def _check_error_page(error_page: type[Page] | None) -> None:
         raise TypeError(f"{error_page.__name__} needs an annotated prop 'message' to be an error page")
 
 
+def _check_secret_keys(current: str | None, old: Sequence[str]) -> None:
+    """A key too short to sign with fails when the app is built, not at the first page that signs something."""
+    if current is not None:
+        secret_bytes(current, "App(secret_key=...) or RATIONAL_SECRET_KEY")
+    for key in old:
+        secret_bytes(key, "Each key in App(old_secret_keys=...) or RATIONAL_OLD_SECRET_KEYS")
+
+
 class App:
     """A Rational Web application, and an ASGI app (``uvicorn module:app``).
 
@@ -147,6 +156,7 @@ class App:
         favicon: str | Literal[False] | None = None,
         secure_cookies: bool | None = None,
         csp: bool = False,
+        hsts: int | str | None = None,
         session_store: SessionBackend | None = None,
         session_ttl: float = 24 * 60 * 60,
         limits: Limits | None = None,
@@ -213,8 +223,9 @@ class App:
         self.session_ttl = session_ttl
         if self.debug:  # under the dev supervisor, what outlives a hot reload: see rational.devstate
             self._secret_key, session_store, page_snapshots = outlive_reloads(
-                self._secret_key, session_store, page_snapshots, session_ttl
+                self._secret_key or None, session_store, page_snapshots, session_ttl
             )
+        _check_secret_keys(self._secret_key, self._old_secret_keys)
         self.logging = Logging()
         self.health = Health(self)  # /_rational/live and /_rational/ready; @app.health.check adds to them
 
@@ -279,7 +290,7 @@ class App:
         # An upload counts its own bytes (Limits.max_upload_bytes): a file may be larger than a request body.
         self.fastapi.add_middleware(BodyLimitMiddleware, limit=self.limits.max_request_bytes, exempt=(UPLOAD_PATH,))
         self.fastapi.add_middleware(TelemetryMiddleware, telemetry=self.logging)
-        self.fastapi.add_middleware(SecurityHeadersMiddleware)
+        self.fastapi.add_middleware(SecurityHeadersMiddleware, hsts=hsts_header(hsts))
         if self.cors_origins:
             self.fastapi.add_middleware(ScopedCORS, prefix=self.api_prefix, origins=self.cors_origins)
         endpoints.install(self)

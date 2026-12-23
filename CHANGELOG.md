@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.7.0a1] - 2026-12-22
+## [0.7.0a1] - 2026-12-23
 
 A security release: the framework was attacked as someone would attack a site built with it. Every finding below
 was reproduced first, and has a test that fails on the code before. See "Version 0.7.0a1" in the upgrade guide for
@@ -47,6 +47,9 @@ what to check in your app.
   surrogates in a request are a 400 or 422, not a 500. A request cannot fill the memory with refused rate limits.
 - Uploads: a client that stops sending is cut off after 60 seconds; scripts, styles and WebAssembly are served as
   plain bytes; the token of a private file is not written to the log.
+- `App(hsts=31_536_000)` sends `Strict-Transport-Security` on requests that came over HTTPS (issue #35). Off by
+  default, as it cannot be taken back before it expires. `includeSubDomains` and `preload` go in the header's own
+  text: `hsts="max-age=63072000; includeSubDomains; preload"`.
 - Web push subscriptions are checked strictly, one user has at most 20 devices, and an email goes to exactly the
   addresses in the list.
 
@@ -61,6 +64,8 @@ what to check in your app.
   to several devices go out together.
 
 ### Added
+- `@admin.page("review", label=..., summary=...)` (issue #37): your own page in the admin panel, with a tab in the
+  menu and a card on the home page. The panel's `auth` always applies to it, together with the class's own.
 - `Component.refresh()` (issue #30): a public way to ask for a redraw. Only `State` changes are tracked, so
   a handler that changed data kept outside a `State` — a fresh database read assigned to a plain attribute —
   used to redraw nothing, silently (the reply carried no patches and nothing was logged). Assign the new
@@ -143,8 +148,15 @@ what to check in your app.
   value when that value is a new one, or when the update answers its own event or its form's submit.
 - A form sent again with the same values before the first answer arrives (a double click on "Pay") is sent once.
 - `ModelForm` gives `None` for an optional number, date or choice left blank, not a validation error.
+- A secret key too short to sign with (under 32 bytes), current or old, stops the app when it is created and names
+  the setting (issue #39). The app used to start, report ready, and fail at the first page that signed something.
+- `submit()` of the test client sends the checkboxes that the page shows ticked, as a browser does.
 
 ### Fixed
+- A box of a `ModelForm` whose field defaults to `True` can be unticked. Browsers send nothing for an unticked box,
+  so the model's default came back, and a visitor who opted out was recorded as opted in.
+- The admin's form to add a row starts a boolean as its column's default says, in Python or in the database (issue
+  #38). `default=True` was saved as `False`. Saving a row no longer turns a boolean that is `NULL` into `False`.
 - An open `Modal` no longer blocks the page when its component is drawn again: it became invisible and stayed modal.
 - Live updates come back after the stream was refused (a 502 during a deploy, a rate limit). The browser tries again,
   later each time. It gave up for good before.

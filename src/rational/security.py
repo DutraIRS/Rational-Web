@@ -58,7 +58,8 @@ def _encoded(text: str) -> bytes:
     return text.encode("utf-8", "surrogatepass")
 
 
-def _secret(secret: str | bytes, what: str) -> bytes:
+def secret_bytes(secret: str | bytes, what: str) -> bytes:
+    """``secret`` as bytes. Raises ``ValueError``, naming ``what`` needs it, if it is too short to sign with."""
     key = secret.encode() if isinstance(secret, str) else bytes(secret)
     if len(key) < MIN_SECRET_BYTES:
         raise ValueError(f"{what} needs a secret of at least {MIN_SECRET_BYTES} bytes; use secrets.token_urlsafe(32)")
@@ -159,7 +160,8 @@ class Signer:
         self, secret: str | bytes, *, salt: str = "rational.signer", extra_secrets: Sequence[str | bytes] = ()
     ) -> None:
         self._keys = [
-            hmac.new(_secret(s, "Signer"), salt.encode(), hashlib.sha256).digest() for s in (secret, *extra_secrets)
+            hmac.new(secret_bytes(s, "Signer"), salt.encode(), hashlib.sha256).digest()
+            for s in (secret, *extra_secrets)
         ]
 
     def _macs(self, payload: bytes) -> list[str]:
@@ -207,7 +209,7 @@ class Box:
             raise ImportError('Box needs the cryptography package: pip install "rational[crypto]"') from e
         keys = [
             HKDF(algorithm=hashes.SHA256(), length=32, salt=salt.encode(), info=b"rational.box").derive(
-                _secret(s, "Box")
+                secret_bytes(s, "Box")
             )
             for s in (secret, *extra_secrets)
         ]
@@ -268,7 +270,7 @@ class Tokens:
         leeway: float = 30,
         extra_secrets: Sequence[str | bytes] = (),
     ) -> None:
-        self._keys = [_secret(s, "Tokens") for s in (secret, *extra_secrets)]
+        self._keys = [secret_bytes(s, "Tokens") for s in (secret, *extra_secrets)]
         self._key = self._keys[0]
         self.issuer = issuer
         self.ttl = ttl

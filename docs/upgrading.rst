@@ -33,6 +33,9 @@ Check your deployment:
   wrote, so anyone could choose the address that rate limits count.
 * **Migrations.** In ``migrations/env.py``, take the engine from ``db.migration_engine()``, as a newly generated
   file does: it connects with the database's own options (TLS, credentials) (:ref:`migrations`).
+* **The secret key.** One under 32 bytes, in ``secret_key``, ``old_secret_keys`` or their environment variables,
+  now stops the app when it is created. The app used to start and fail at the first page that signed something.
+  Make one with ``python -c "import secrets; print(secrets.token_urlsafe(32))"``.
 * **Your sign-in code**, if it began as the recipe of :doc:`howto/signin`: compare it with the recipe now. It
   keeps ``Accounts.session_stamp`` in the session, so that a new password signs out the other browsers, and limits
   attempts per account as well as per address. With "sign in with", check ``email_verified`` before you attach a
@@ -59,6 +62,12 @@ Things that now behave differently:
   with commas.
 * **``ModelForm``** gives ``None`` for an optional number, date or choice left blank, where it gave a validation
   error.
+* **``ModelForm`` gives ``False`` for an unticked box** whose field defaults to ``True``. It gave ``True``, so nobody
+  could opt out: if you have such a form, what it stored as ``True`` may not be what the visitor chose.
+* **In the admin panel, the form to add a row ticks a boolean** whose column defaults to true. It was saved as
+  false unless somebody ticked it: look for rows added there.
+* **``submit()`` of the test client sends the boxes that the page shows ticked.** Pass ``{"news": False}`` in a test
+  that wants one unticked.
 * **Scripts, styles and WebAssembly files in ``LocalStorage`` and ``S3Storage``** are downloaded
   (``application/octet-stream``) and not run.
 * **A two-factor account takes 20 codes an hour** (``attempts_per_hour=``), and a person keeps the 20 devices

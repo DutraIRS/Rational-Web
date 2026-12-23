@@ -37,6 +37,7 @@ _SECURITY_HEADERS = {
     b"referrer-policy": b"strict-origin-when-cross-origin",
     b"x-frame-options": b"SAMEORIGIN",
 }
+_HSTS = re.compile(r"max-age=[0-9]+(\s*;\s*(includeSubDomains|preload))*", re.IGNORECASE)
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})  # they change nothing: another site may link to them
 _SURROGATE_ESCAPE = re.compile(r"\\u[dD][89a-fA-F]")  # how JSON text can spell half of a character
 _SURROGATE = re.compile("[\ud800-\udfff]")
@@ -242,6 +243,23 @@ def content_security_policy(
     return "; ".join(parts)
 
 
+def hsts_header(hsts: int | str | None) -> str | None:
+    """The ``Strict-Transport-Security`` header for ``App(hsts=...)``: a number of seconds, the header itself, or
+    ``None`` for no header.
+
+    Raises ``ValueError`` for anything a browser would ignore.
+    """
+    if hsts is None:
+        return None
+    value = hsts if isinstance(hsts, str) else f"max-age={hsts}"
+    if not _HSTS.fullmatch(value):  # True too: it is no number of seconds
+        raise ValueError(
+            f"hsts={hsts!r}: give the seconds browsers remember it (31_536_000 is a year), or the whole header, "
+            'such as "max-age=31536000; includeSubDomains"'
+        )
+    return value
+
+
 class ScopedCORS:
     """CORS for the API prefix only; pages and framework assets never get cross-origin access.
 
@@ -269,22 +287,30 @@ class ScopedCORS:
 
 
 class SecurityHeadersMiddleware:
-    """Apply baseline security headers to every HTTP response from the framework."""
+    """Apply baseline security headers to every HTTP response from the framework.
 
-    def __init__(self, app: ASGIApp) -> None:
+    ``hsts`` is the ``Strict-Transport-Security`` header for requests that came over HTTPS (browsers ignore it
+    on others), as the server says: behind a proxy, from the forwarded headers it trusts.
+    """
+
+    def __init__(self, app: ASGIApp, *, hsts: str | None = None) -> None:
         self.app = app
+        self.https_headers = dict(_SECURITY_HEADERS)
+        if hsts is not None:
+            self.https_headers[b"strict-transport-security"] = hsts.encode()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Pass the request on, adding the security headers that the response does not set itself."""
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        ours = self.https_headers if scope.get("scheme") == "https" else _SECURITY_HEADERS
 
         async def send_with_security_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = list(message.get("headers", []))
                 present = {name.lower() for name, _ in headers}
-                headers.extend((name, value) for name, value in _SECURITY_HEADERS.items() if name not in present)
+                headers.extend((name, value) for name, value in ours.items() if name not in present)
                 message = {**message, "headers": headers}
             await send(message)
 

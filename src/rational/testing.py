@@ -99,6 +99,28 @@ def parse(html: str) -> El:
     return parser.root
 
 
+def _hidden_and_ticked(form: El) -> dict[str, Any]:
+    """What a browser sends for the form's hidden fields and checkboxes: nothing for a box that is not ticked,
+    and a list for several boxes of one name."""
+    fields: dict[str, Any] = {}
+    boxes: dict[str, list[El]] = {}
+    for field in form.find_all("input"):
+        name = field.get("name")
+        if not name or "disabled" in field.attrs:
+            continue
+        if field.get("type") == "hidden":
+            fields[name] = field.get("value") or ""
+        elif field.get("type") == "checkbox":
+            boxes.setdefault(name, []).append(field)
+    for name, group in boxes.items():
+        ticked = [box.attrs.get("value", "on") for box in group if "checked" in box.attrs]
+        if len(group) > 1:
+            fields[name] = ticked
+        elif ticked:
+            fields[name] = ticked[0]
+    return fields
+
+
 class EventFailedError(AssertionError):
     """The server refused an event or an upload, or the page cannot take events."""
 
@@ -174,7 +196,8 @@ class PageView:
         return self.fire(handler, {"value": value})
 
     def submit(self, data: dict[str, Any], *, button: str | None = None, check: bool = True) -> dict[str, Any]:
-        """Submit the form that has an ``on_submit`` handler, with ``data`` over its hidden fields.
+        """Submit the form that has an ``on_submit`` handler, with ``data`` over its hidden fields and its
+        checkboxes as the page shows them (``{"news": False}`` unticks one).
 
         ``button`` picks the form by its text. Raises ``LookupError`` if there is no such form.
         """
@@ -183,13 +206,8 @@ class PageView:
             forms = [f for f in forms if button in f.text]
         if not forms:
             raise LookupError("no form with an on_submit handler")
-        # Like a browser, send the form's hidden fields too (``data`` wins).
-        hidden = {
-            i.attrs["name"]: i.attrs.get("value", "")
-            for i in forms[0].find_all("input", type="hidden")
-            if "name" in i.attrs
-        }
-        return self.fire(forms[0].attrs["data-rw-on-submit"], {"form": {**hidden, **data}}, check=check)
+        shown = _hidden_and_ticked(forms[0])
+        return self.fire(forms[0].attrs["data-rw-on-submit"], {"form": {**shown, **data}}, check=check)
 
     def fire(self, handler: str, payload: dict[str, Any], *, check: bool = True) -> dict[str, Any]:
         """Send an event for ``handler`` with ``payload`` through the real endpoint, and apply the reply's patches.

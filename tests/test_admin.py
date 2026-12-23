@@ -14,7 +14,7 @@ from sqlalchemy import ForeignKey, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.pool import NullPool
 
-from rational import App, Page, role
+from rational import App, Button, Page, State, role
 from rational import Text as TextNode
 from rational.admin import Admin
 from rational.backend.database import Database, Repository
@@ -448,3 +448,115 @@ def test_recovery_codes_are_as_secret_as_passwords():
     from rational.admin import SENSITIVE
 
     assert all(SENSITIVE.search(name) for name in ("recovery_codes", "totp_secret", "otp", "credential_id"))
+
+
+class Switch(Base):
+    __tablename__ = "switches"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(20))
+    on: Mapped[bool] = mapped_column(default=True)
+    on_in_sql: Mapped[bool] = mapped_column(server_default=sqlalchemy.true())
+    on_as_text: Mapped[bool] = mapped_column(server_default="1")
+    off: Mapped[bool] = mapped_column(default=False)
+    computed: Mapped[bool] = mapped_column(default=lambda: True)
+    plain: Mapped[bool]
+    unknown: Mapped[bool | None]
+
+
+def test_a_boolean_starts_as_its_column_default_and_can_be_unticked(tmp_path):
+    app, _, admin = make(tmp_path)
+    switches = admin.register(Switch)
+    view = client(app).open("/admin/switches/new")
+    ticked = {box.get("name") for box in view.dom.find_all("input", type="checkbox") if "checked" in box.attrs}
+    assert ticked == {"on", "on_in_sql", "on_as_text"}  # a function's answer is not known yet: unticked
+    view.submit({"name": "as shown"})
+    client(app).open("/admin/switches/new").submit({"name": "unticked", "on": False})
+    # what a browser sends for a form with every box unticked: only the text
+    form = (view := client(app).open("/admin/switches/new")).dom.find_all("form")[0]
+    view.fire(form.attrs["data-rw-on-submit"], {"form": {"name": "none"}})
+    shown, unticked, none = asyncio.run(switches.repo.find(order_by=Switch.id))
+    assert (shown.on, shown.on_in_sql, shown.on_as_text, shown.off, shown.plain) == (True, True, True, False, False)
+    assert (unticked.on, unticked.on_in_sql) == (False, True)
+    assert not (none.on or none.on_in_sql or none.on_as_text)
+
+
+def test_saving_a_row_keeps_a_boolean_that_is_null(tmp_path):
+    app, _, admin = make(tmp_path)
+    switches = admin.register(Switch)
+    key = asyncio.run(switches.repo.add(name="a", plain=False, unknown=None)).id
+    view = client(app).open(f"/admin/switches/{key}")
+    view.submit({"name": "b"})
+    row = asyncio.run(switches.repo.get(key))
+    assert (row.name, row.unknown, row.on) == ("b", None, True)
+    view.submit({"name": "b", "unknown": True})
+    view.submit({"name": "b", "unknown": False})
+    assert asyncio.run(switches.repo.get(key)).unknown is False  # unticked by a person: an answer
+
+
+def own_page(admin, slug="review", **options):
+    class Review(Page):
+        ran = State(0)
+
+        def run(self):
+            self.ran += 1
+
+        def render(self):
+            return admin.frame("Review", Button("Run", on_click=self.run), TextNode(f"ran {self.ran}"), here="review")
+
+    return admin.page(slug, **options)(Review)
+
+
+def test_a_page_of_your_own_is_in_the_menu_and_on_the_home_page(tmp_path):
+    app, _, admin = make(tmp_path)
+
+    async def waiting():
+        return "2 wait"
+
+    own_page(admin, summary=waiting)
+    ada = client(app)
+    for url in ("/admin", "/admin/notes", "/admin/diagrams", "/admin/review"):
+        view = ada.open(url)
+        (tab,) = [a for a in view.dom.find_all("nav")[0].find_all("a") if a.get("href") == "/admin/review"]
+        assert tab.text == "Review", url
+        assert (tab.get("aria-current") == "page") is (url == "/admin/review"), url
+    home = ada.open("/admin").dom.find_all("main")[0]
+    assert "2 wait" in home.text and [a.text for a in home.find_all("a", href="/admin/review")] == ["Review"]
+    review = ada.open("/admin/review")
+    assert review.dom.find_all("title")[0].text == "Review - Admin"
+    review.click("Run")
+    assert "ran 1" in review.text
+
+
+def test_a_page_of_your_own_asks_for_the_panels_auth_and_its_own(tmp_path):
+    app, _, admin = make(tmp_path)
+    own_page(admin)
+
+    @admin.page("owners", label="Owners only")
+    class Owners(Page):
+        auth = role("owner")  # an admin who is no owner stays out
+
+        def render(self):
+            return admin.frame("Owners", here="owners")
+
+    assert client(app, None).http.get("/admin/review", follow_redirects=False).status_code in (303, 401)
+    assert client(app, "bob").http.get("/admin/review").status_code == 403
+    assert client(app).http.get("/admin/review").status_code == 200
+    assert client(app).http.get("/admin/owners").status_code == 403
+    assert "Owners only" in client(app).open("/admin").text
+
+
+def test_a_page_of_your_own_needs_a_free_address(tmp_path):
+    _, _, admin = make(tmp_path)
+    own_page(admin)
+    for taken in ("notes", "diagrams", "review"):
+        with pytest.raises(ValueError, match=f"already has pages at /admin/{taken}"):
+            own_page(admin, taken)
+    for bad in ("", "a/b", "{pk}", "a b", "/review"):
+        with pytest.raises(ValueError, match="one part of a path"):
+            own_page(admin, bad)
+    own_page(admin, "switches")
+    with pytest.raises(ValueError, match="already has pages at /admin/switches"):
+        admin.register(Switch)
+    with pytest.raises(TypeError, match="Page subclasses"):
+        admin.page("thing")(Thing)
+    assert list(admin.pages) == ["review", "switches"]  # what was refused left nothing behind

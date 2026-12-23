@@ -198,7 +198,13 @@ def ModelForm(
     left_out = {name for name, info in fields.items() if name in exclude or info.exclude}
     hidden = {alias for name in left_out for alias in _sent_as(name, fields[name])}
     optional = {name for name, info in fields.items() if _unwrap(info.annotation) not in (info.annotation, str)}
-    on_submit = each_handler(on_submit, lambda fn: form_of(fn, hidden=hidden, blank_is_none=optional))
+    # Without these, a box that starts ticked could not be unticked: the model's default would apply.
+    boxes = {
+        name
+        for name, info in fields.items()
+        if _unwrap(info.annotation) is bool and not info.is_required() and info.default is not None
+    } - left_out
+    on_submit = each_handler(on_submit, lambda fn: form_of(fn, hidden=hidden, blank_is_none=optional, boxes=boxes))
     controls = [
         _control(name, info, _initial(values, name, info), errors.get(name), disabled)
         for name, info in fields.items()

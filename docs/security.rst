@@ -96,6 +96,20 @@ Headers
    ``app.static`` folder on the same origin. Other origins your pages need go in
    ``app.csp_sources``, by directive.
 
+HTTPS only (HSTS)
+   ``App(hsts=31_536_000)`` sends ``Strict-Transport-Security: max-age=31536000``. A browser that has seen it
+   uses HTTPS for the site for that many seconds, whatever a link or a hostile network says. It is off by
+   default because it cannot be taken back: until it expires, those browsers do not open the site over plain
+   HTTP. Start with a short time (``hsts=300``), and raise it when every page works over HTTPS. ``hsts=0``
+   makes browsers forget it, at their next visit over HTTPS.
+
+   Subdomains and browsers' preload lists are included only if you write the whole header yourself:
+   ``hsts="max-age=63072000; includeSubDomains; preload"``.
+
+   The header is sent on requests that came over HTTPS. Behind a proxy that means ``X-Forwarded-Proto``, from
+   an address in ``FORWARDED_ALLOW_IPS`` (:doc:`howto/proxy`). If the proxy already adds the header, leave
+   ``hsts`` out.
+
 Development mode
    Shows source code and tracebacks. It binds to localhost by default and warns when it
    doesn't. Never run ``--dev`` on a public server.

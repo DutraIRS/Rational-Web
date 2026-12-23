@@ -46,14 +46,14 @@ def _call(handler: Callable[..., Any], value: Any) -> Any:
 
 
 def form_of(
-    handler: Callable[..., Any], *, hidden: Collection[str], blank_is_none: Collection[str]
+    handler: Callable[..., Any], *, hidden: Collection[str], blank_is_none: Collection[str], boxes: Collection[str]
 ) -> Callable[..., Any]:
     """A submit handler that does not see the ``hidden`` fields, whoever sent them, and sees ``None`` for the
-    ``blank_is_none`` ones left empty."""
+    ``blank_is_none`` ones left empty and ``False`` for the ``boxes`` left unticked (a browser sends nothing)."""
     check_signature(handler, "submit")  # as h() does: a wrong handler is an error as the page renders
 
     def submitted(event: Event) -> Any:
-        form = {
+        form = dict.fromkeys(boxes, False) | {
             name: None if value == "" and name in blank_is_none else value
             for name, value in event.form.items()
             if name not in hidden

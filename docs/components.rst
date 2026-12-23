@@ -205,8 +205,10 @@ and ``le`` become HTML attributes (the server still validates). Names containing
 ``json_schema_extra={"widget": "textarea"}`` (or ``"email"``, ``"url"``, ``"tel"``, ``"date"``…) to choose a
 control. ``values=`` takes a dict or model instance to pre-fill an edit form, ``errors=`` shows
 server-side messages, and ``exclude=`` drops fields, from the form and from what a request may set: the
-model keeps its default for them. An optional number, date or choice left blank is ``None``. For anything custom, compose ``Form`` with
-``Input``, ``Select`` and friends instead.
+model keeps its default for them. An optional number, date or choice left blank is ``None``. A ``bool`` with a
+default starts as the default says, and is ``False`` when the visitor unticks it. For anything custom, compose
+``Form`` with ``Input``, ``Select`` and friends instead. There, give the model's ``bool`` fields the default
+``False``: a browser sends nothing for an unticked checkbox, so a default of ``True`` would win.
 
 Browser-local operations
 ------------------------

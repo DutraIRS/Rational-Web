@@ -472,3 +472,26 @@ def test_an_error_page_must_be_a_page_with_a_message():
 
     with pytest.raises(TypeError, match="message"):
         App(error_page=Nope)
+
+
+def hsts_of(url, **settings):
+    app = App(secret_key="k" * 40, api_only=True, **settings)
+    return TestClient(app).http.get(url).headers.get("strict-transport-security")
+
+
+def test_hsts_is_sent_over_https_and_only_when_asked_for():
+    https = "https://shop.example/api/openapi.json"
+    assert hsts_of(https) is None
+    assert hsts_of(https, hsts=31_536_000) == "max-age=31536000"
+    assert hsts_of(https.replace("https:", "http:"), hsts=31_536_000) is None
+    assert hsts_of("https://shop.example/nothing-here", hsts=0) == "max-age=0"  # 0 makes browsers forget it
+    everywhere = "max-age=63072000; includeSubDomains; preload"
+    assert hsts_of(https, hsts=everywhere) == everywhere
+
+
+@pytest.mark.parametrize(
+    "hsts", [True, -1, 1.5, "", "31536000", "max-age=1 day", "includeSubDomains", "max-age=1\nX: y"]
+)
+def test_hsts_a_browser_would_ignore_is_refused(hsts):
+    with pytest.raises(ValueError, match="hsts="):
+        App(hsts=hsts)

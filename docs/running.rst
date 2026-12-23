@@ -383,3 +383,7 @@ Containers
 Content Security Policy
    ``App(csp=True)`` sends a strict policy with a per-response nonce. No inline
    ``style=`` attributes or inline scripts are generated.
+
+HTTPS only
+   ``App(hsts=31_536_000)`` tells browsers to use only HTTPS for the site for a year. Read "HTTPS only (HSTS)" in
+   :doc:`security` first: it cannot be taken back before it expires.
