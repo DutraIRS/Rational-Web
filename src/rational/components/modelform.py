@@ -87,6 +87,8 @@ def _choice(
     widget = extra.get("widget") if isinstance(extra, dict) else None
     if widget is None and not optional and len(options) <= RADIO_MAX:
         widget = "radio"
+    if widget != "combobox":
+        common = {**common, "any_value": True}  # the model checks it, and names every wrong field at once
     if widget == "radio":
         return RadioGroup(label, options, value=value, required=required, **common)
     if widget == "combobox":

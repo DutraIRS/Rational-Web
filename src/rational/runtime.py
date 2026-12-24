@@ -24,6 +24,7 @@ from . import markers
 from ._tracking import Cell, Frame, current_frame
 from .binding import bind_payload, check_signature
 from .bots import check_submit
+from .choices import check_choices, find_form
 from .component import Component, Page
 from .componenttree import ComponentTree
 from .concurrency import invoke, maybe_await
@@ -611,7 +612,7 @@ class PageRuntime:
         entry = self.handlers.get(handler_id)
         if entry is None:
             raise StaleHandlerError
-        _component, handler, event = entry
+        component, handler, event = entry
         if event == "upload" and not isinstance(payload.get("value"), UploadedFile):
             raise StaleHandlerError  # a browser event describing a file nobody uploaded: perhaps somebody else's
         app = self.context.app
@@ -622,8 +623,17 @@ class PageRuntime:
                 form = payload.get("form")
                 payload = {**payload, "form": dict(form) if isinstance(form, dict) else {}}
                 await check_submit(handler, self.context, payload["form"], self.id)
+        if event == "submit":
+            self._check_choices(component, handler_id, payload.get("form"))
         args = tuple(bind_payload(handler, event, payload))
         await (invoke(handler, args) if app is None else app.invoke(handler, args))
+
+    def _check_choices(self, component: Component, handler_id: str, sent: Any) -> None:
+        """Raise ``FieldError`` if the form sent a choice that the page did not show."""
+        drawn = self.rendered.get(_mounted(component))
+        form = find_form(drawn, handler_id) if drawn is not None else None
+        if form is not None and isinstance(sent, dict):
+            check_choices(self._assemble(form), sent)
 
     async def flush(self) -> list[dict[str, Any]]:
         """Rerender dirty components (outermost first) into morph patches."""

@@ -18,11 +18,13 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from .._tracking import dom_id
+from ..choices import CHOICES
 from ..filetypes import TypeRules, UploadRule
-from ..messages import render_text
+from ..messages import Message, render_text
 from ..rendering.builder import EventValue, h
 from ..rendering.nodes import Node
 from ..styling.style import Style, merge
+from ._handlers import each_handler, many_of, one_of
 
 if TYPE_CHECKING:
     from ..state import Binding
@@ -229,6 +231,7 @@ def Select(
     id: str | None = None,
     value: str | None = None,
     required: bool = False,
+    any_value: bool = False,
     help: str | None = None,
     error: str | None = None,
     hide_label: bool = False,
@@ -238,15 +241,26 @@ def Select(
     key: str | int | None = None,
     **attrs: Any,
 ) -> Node:
-    """``options`` are values or ``(value, label)`` pairs."""
+    """``options`` are values or ``(value, label)`` pairs.
+
+    A value that is not one of them (a forged request) is refused with a field error, whether it comes to
+    ``on_change``, to ``bind=`` or with the form around the control, and the handler does not run.
+    ``any_value=True`` turns that off, for a control whose options a script of yours changes in the browser.
+    """
     if bind is not None:
         value, on_change = _bound(bind, on_change, "on_change")
     name = name or _name_from(label)
     control_id = id or dom_id(name)
     option_nodes = []
+    offered = set()
     for option in options:
         opt_value, opt_label = option if isinstance(option, tuple) else (option, option)
         option_nodes.append(h("option", opt_label, value=opt_value, selected=opt_value == value))
+        offered.add(str(opt_value))
+    if not any_value:
+        attrs[CHOICES] = True
+        only = many_of if attrs.get("multiple") else one_of
+        on_change = each_handler(on_change, lambda fn: only(fn, name, offered, Message("rw.choice.not_listed")))
     control = h(
         "select",
         *option_nodes,
@@ -258,7 +272,18 @@ def Select(
         style=CONTROL,
         **attrs,
     )
-    return _field(label, control_id, name, control, help=help, error=error, hide_label=hide_label, style=style, key=key)
+    return _field(
+        label,
+        control_id,
+        name,
+        control,
+        help=help,
+        error=error,
+        hide_label=hide_label,
+        style=style,
+        key=key,
+        standalone=True,
+    )
 
 
 def Checkbox(
