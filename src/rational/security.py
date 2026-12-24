@@ -58,7 +58,8 @@ def _encoded(text: str) -> bytes:
     return text.encode("utf-8", "surrogatepass")
 
 
-def _secret(secret: str | bytes, what: str) -> bytes:
+def secret_bytes(secret: str | bytes, what: str) -> bytes:
+    """``secret`` as bytes. Raises ``ValueError``, naming ``what`` needs it, if it is too short to sign with."""
     key = secret.encode() if isinstance(secret, str) else bytes(secret)
     if len(key) < MIN_SECRET_BYTES:
         raise ValueError(f"{what} needs a secret of at least {MIN_SECRET_BYTES} bytes; use secrets.token_urlsafe(32)")
@@ -82,6 +83,19 @@ def b64url_decode(text: str) -> bytes:
         raise InvalidToken("malformed") from e
 
 
+def es256_jwt(key: Any, claims: dict[str, Any], **header: str) -> str:
+    """``claims`` as a JSON Web Token signed with ``key``, a P-256 private key of the ``cryptography`` package."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+
+    parts = ({"alg": "ES256", **header}, claims)
+    signing_input = ".".join(b64url_encode(json.dumps(part, separators=(",", ":")).encode()) for part in parts)
+    r, s = decode_dss_signature(key.sign(signing_input.encode(), ec.ECDSA(hashes.SHA256())))
+    # A JWT carries the raw r || s, not DER (RFC 7518, 3.4).
+    return f"{signing_input}.{b64url_encode(r.to_bytes(32, 'big') + s.to_bytes(32, 'big'))}"
+
+
 # -- passwords ----------------------------------------------------------------------------------------
 
 
@@ -102,13 +116,11 @@ def verify_password(password: str, stored: str | None) -> bool:
     time a failed sign-in takes does not tell who has an account. Slow on purpose: in ``async``
     code use :func:`averify_password`.
     """
-    if stored is None:
+    if not stored or not stored.startswith("scrypt$"):  # no such user, or one without a password: as slow
         hash_password(password)
         return False
     try:
-        scheme, n, r, p, salt, digest = stored.split("$")
-        if scheme != "scrypt":
-            return False
+        _scheme, n, r, p, salt, digest = stored.split("$")
         candidate = hashlib.scrypt(
             _encoded(password), salt=bytes.fromhex(salt), n=int(n), r=int(r), p=int(p), maxmem=_SCRYPT_MAX_MEMORY
         )
@@ -148,7 +160,8 @@ class Signer:
         self, secret: str | bytes, *, salt: str = "rational.signer", extra_secrets: Sequence[str | bytes] = ()
     ) -> None:
         self._keys = [
-            hmac.new(_secret(s, "Signer"), salt.encode(), hashlib.sha256).digest() for s in (secret, *extra_secrets)
+            hmac.new(secret_bytes(s, "Signer"), salt.encode(), hashlib.sha256).digest()
+            for s in (secret, *extra_secrets)
         ]
 
     def _macs(self, payload: bytes) -> list[str]:
@@ -176,6 +189,9 @@ class Signer:
 # -- encryption -------------------------------------------------------------------------------------------
 
 
+_SEALED_AT = "rw.sealed_at"
+
+
 class Box:
     """Encrypt values the client may hold but must not read or change (AES-256-GCM).
 
@@ -193,20 +209,30 @@ class Box:
             raise ImportError('Box needs the cryptography package: pip install "rational[crypto]"') from e
         keys = [
             HKDF(algorithm=hashes.SHA256(), length=32, salt=salt.encode(), info=b"rational.box").derive(
-                _secret(s, "Box")
+                secret_bytes(s, "Box")
             )
             for s in (secret, *extra_secrets)
         ]
         self._aeads = [AESGCM(key) for key in keys]  # the first encrypts; all of them decrypt
 
-    def seal(self, value: Any) -> str:
-        """Encrypt any JSON data into a URL-safe string."""
+    def seal(self, value: Any, *, dated: bool = False) -> str:
+        """Encrypt any JSON data into a URL-safe string. ``dated`` puts the time inside, for ``open(max_age=...)``."""
         nonce = secrets.token_bytes(12)
+        if dated:
+            value = {_SEALED_AT: int(time.time()), "value": value}
         data = self._aeads[0].encrypt(nonce, json.dumps(value, separators=(",", ":")).encode(), None)
         return b64url_encode(nonce + data)
 
-    def open(self, token: str) -> Any:
-        """The value sealed in ``token``; ``InvalidToken`` if it was altered or sealed with another key."""
+    def open(self, token: str, *, max_age: float | None = None) -> Any:
+        """The value sealed in ``token``; ``InvalidToken`` if it was altered or sealed with another key, or
+        (``max_age``, in seconds) if it is older than that or was not sealed with ``dated=True``."""
+        value = self._decrypted(token)
+        sealed_at = value.get(_SEALED_AT) if isinstance(value, dict) else None
+        if max_age is not None and (sealed_at is None or time.time() - sealed_at > max_age):
+            raise InvalidToken("expired")
+        return value if sealed_at is None else value["value"]
+
+    def _decrypted(self, token: str) -> Any:
         from cryptography.exceptions import InvalidTag
 
         raw = b64url_decode(token)
@@ -244,7 +270,7 @@ class Tokens:
         leeway: float = 30,
         extra_secrets: Sequence[str | bytes] = (),
     ) -> None:
-        self._keys = [_secret(s, "Tokens") for s in (secret, *extra_secrets)]
+        self._keys = [secret_bytes(s, "Tokens") for s in (secret, *extra_secrets)]
         self._key = self._keys[0]
         self.issuer = issuer
         self.ttl = ttl

@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 
 KEY = re.compile(r"[0-9a-f]{32}")
 FILES_PATH = "/_rational/files"
+_RUNS_IN_PAGES = re.compile(r"script|css|wasm", re.IGNORECASE)  # content types
 URL_SALT = "rational.storage.url"
 WRITE_BUFFER = 1024 * 1024  # bytes gathered before one write to disk
 READ_CHUNK = 64 * 1024
@@ -236,8 +237,11 @@ class LocalStorage:
     def headers(self, meta: dict[str, Any]) -> dict[str, str]:
         """The headers that make serving a stored file safe: its type, never sniffed, shown only if harmless."""
         content_type = str(meta.get("content_type", "application/octet-stream"))
+        # An uploaded script or stylesheet comes from this site, so a page's Content-Security-Policy would let
+        # injected HTML run it. As plain bytes no browser does; it is a download either way.
+        runs = _RUNS_IN_PAGES.search(content_type) is not None
         return {
-            "Content-Type": content_type,
+            "Content-Type": "application/octet-stream" if runs else content_type,
             "Content-Disposition": content_disposition(str(meta.get("name", "file")), content_type),
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",

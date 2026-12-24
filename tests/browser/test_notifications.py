@@ -17,7 +17,8 @@ from tests.browser._support import collect_errors, serve
 pytestmark = pytest.mark.browser
 
 FCM = "https://fcm.googleapis.com/fcm/send/test-device"
-SUBSCRIPTION = {"endpoint": FCM, "expirationTime": None, "keys": {"p256dh": "BKEY", "auth": "AUTH"}}
+KEYS = {"p256dh": "B" + "A" * 86, "auth": "A" * 22}  # 65 and 16 bytes, as a browser sends them
+SUBSCRIPTION = {"endpoint": FCM, "expirationTime": None, "keys": KEYS}
 # Headless Chromium has no push service to subscribe with: the browser's subscribe() answers this instead.
 FAKE_SUBSCRIBE = (
     "PushManager.prototype.subscribe = async function (options) {"
@@ -144,6 +145,6 @@ def test_the_subscribe_button_sends_the_devices_subscription(browser, site):
     assert page.evaluate("window.subscribedWith") == 65  # the server's public key, as bytes
     with concurrent.futures.ThreadPoolExecutor() as pool:  # Playwright's own event loop runs in this thread
         stored = pool.submit(asyncio.run, notifier.store.subscriptions("7")).result()
-    assert stored == [{"endpoint": FCM, "keys": {"p256dh": "BKEY", "auth": "AUTH"}}]
+    assert stored == [{"endpoint": FCM, "keys": KEYS}]
     assert errors == []
     context.close()

@@ -370,6 +370,8 @@ These are the keys. A ``{name}`` in the text is a parameter your translation may
      - Saved.
    * - ``rw.admin.not_saved``
      - Not saved: the database refused the change.
+   * - ``rw.admin.not_deleted``
+     - Not deleted: {count}. The database refused, perhaps because other data refers to it.
    * - ``rw.admin.delete``
      - Delete
    * - ``rw.admin.delete_selected``

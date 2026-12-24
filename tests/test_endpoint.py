@@ -1,12 +1,17 @@
 """Plain HTTP endpoints (``App.endpoint``): raw routes for callers that are not the app's browser —
 a mail client's one-click unsubscribe (RFC 8058), a webhook."""
 
+import asyncio
+import threading
+
 import pytest
 from fastapi.responses import PlainTextResponse, Response
 from starlette.testclient import TestClient as RawClient
 
-from rational import App, Button, Page, redirect
+from rational import App, Button, Limits, Page, redirect, timeout
+from rational.bots import limit
 from rational.errors import ErrorInfo
+from rational.stores import MemorySessionDriver, PersistentSessionStore
 from rational.testing import TestClient
 
 SECRET = "k" * 40
@@ -126,3 +131,75 @@ def test_the_methods_must_be_http_verbs():
         app.endpoint("/bad", methods=["TELEPORT"])
     with pytest.raises(ValueError, match="HTTP verbs"):
         app.endpoint("/bad", methods=[])
+
+
+# -- an endpoint is a handler like the others ----------------------------------------------------------------
+
+
+def session_app(store=None):
+    app = App(secret_key=SECRET, session_store=store, limits=Limits(handler_timeout=5))
+    threads = []
+
+    @app.page("/")
+    class Home(Page):
+        def mount(self):
+            self.context.session.setdefault("cart", [])
+
+        def render(self):
+            return "home"
+
+    @app.endpoint("/cart")
+    def show(context) -> Response:
+        threads.append(threading.current_thread() is threading.main_thread() or asyncio_runs_here())
+        return PlainTextResponse(",".join(context.session["cart"]))
+
+    @app.endpoint("/cart/add", methods=["POST"], csrf=False)
+    async def add(context) -> Response:
+        context.session["cart"] = [*context.session["cart"], "book"]
+        return Response(status_code=204)
+
+    @app.endpoint("/limited")
+    @limit("2/minute")
+    async def limited(context) -> Response:
+        return Response()
+
+    @app.endpoint("/slow")
+    @timeout(0.05)
+    async def slow(context) -> Response:
+        await asyncio.sleep(5)
+        return Response()
+
+    return app, threads
+
+
+def asyncio_runs_here() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
+def test_a_browser_with_a_session_may_open_an_endpoint_as_a_plain_link():
+    app, threads = session_app()
+    client = RawClient(app)
+    assert client.get("/").status_code == 200 and "rw_sid" in client.cookies
+    assert client.get("/cart").status_code == 200  # a link carries no CSRF header, and a GET changes nothing
+    assert threads == [False]  # a plain function: on a worker thread, not on the event loop
+
+
+def test_what_an_endpoint_changes_in_the_session_reaches_the_other_workers():
+    driver = MemorySessionDriver()
+    ours, theirs = (RawClient(session_app(PersistentSessionStore(driver))[0]) for _ in range(2))
+    ours.get("/")
+    theirs.cookies.set("rw_sid", ours.cookies["rw_sid"])
+    assert theirs.get("/cart").text == ""
+    ours.post("/cart/add")
+    assert theirs.get("/cart").text == "book"
+
+
+def test_limits_and_timeouts_apply_to_an_endpoint():
+    client = RawClient(session_app()[0])
+    assert [client.get("/limited").status_code for _ in range(3)] == [200, 200, 429]
+    late = client.get("/slow")
+    assert late.status_code == 504 and late.json()["error"]["code"] == "timeout"

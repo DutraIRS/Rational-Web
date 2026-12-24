@@ -2,23 +2,29 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
+import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from fastapi import Request, WebSocket
-from fastapi.responses import JSONResponse
+from fastapi import Request, Response, WebSocket
+from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.exceptions import HTTPException
 from starlette.middleware.cors import CORSMiddleware
+from starlette.requests import HTTPConnection
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .messages import Message as Translated  # not to be confused with ASGI's Message
+from .rendering.nodes import with_base
 from .security import same_text
 
 if TYPE_CHECKING:
     from .context import Context
+    from .errors import Redirect
     from .session import Session
 
 log = logging.getLogger("rational")
@@ -31,6 +37,10 @@ _SECURITY_HEADERS = {
     b"referrer-policy": b"strict-origin-when-cross-origin",
     b"x-frame-options": b"SAMEORIGIN",
 }
+_HSTS = re.compile(r"max-age=[0-9]+(\s*;\s*(includeSubDomains|preload))*", re.IGNORECASE)
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})  # they change nothing: another site may link to them
+_SURROGATE_ESCAPE = re.compile(r"\\u[dD][89a-fA-F]")  # how JSON text can spell half of a character
+_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 def from_a_visitor(conn: Request) -> bool:
@@ -53,7 +63,51 @@ def cache_control(declared: str | None, default: str, *, visitor: bool) -> str:
 
 def base_path(request: Request) -> str:
     """The URL prefix the app is served under (ASGI ``root_path``): ``""`` or e.g. ``"/app"``."""
-    return str(request.scope.get("root_path", "")).rstrip("/")
+    return _root_path(request.scope)
+
+
+def _root_path(scope: Scope) -> str:
+    return str(scope.get("root_path", "")).rstrip("/")
+
+
+def path_in_app(scope: Scope) -> str:
+    """The request's path within the app: without the prefix it is mounted or served under."""
+    path, base = str(scope.get("path", "")), _root_path(scope)
+    return path[len(base) :] or "/" if base and (path == base or path.startswith(base + "/")) else path
+
+
+def redirect_response(request: Request, target: Redirect) -> RedirectResponse:
+    """The answer to a ``raise redirect(...)``: a path on this site is one within the app."""
+    return RedirectResponse(with_base(target.url, base_path(request)), status_code=target.status)
+
+
+def parse_json(raw: bytes | str) -> Any:
+    """The JSON that a browser (or whoever poses as one) sent.
+
+    Half of a surrogate pair (an escaped ``D83D`` with nothing after it) becomes ``U+FFFD``, as when a browser
+    submits a form: no page that showed it could be encoded as UTF-8, so one such message would take the
+    page down for everyone.
+
+    Raises:
+        ValueError: it is not JSON in UTF-8, or it is nested too deeply to read.
+    """
+    text = raw.decode() if isinstance(raw, bytes) else raw
+    try:
+        data = json.loads(text)
+        return whole_characters(data) if _SURROGATE_ESCAPE.search(text) else data
+    except RecursionError:
+        raise ValueError("nested too deeply") from None
+
+
+def whole_characters(data: Any) -> Any:
+    """JSON ``data`` with every lone surrogate in its text replaced by ``U+FFFD``."""
+    if isinstance(data, str):
+        return _SURROGATE.sub("\ufffd", data)
+    if isinstance(data, list):
+        return [whole_characters(item) for item in data]
+    if isinstance(data, dict):
+        return {whole_characters(key): whole_characters(value) for key, value in data.items()}
+    return data
 
 
 def json_error(
@@ -91,17 +145,51 @@ def csrf_ok(request: Request, session: Session) -> bool:
     return same_text(request.headers.get(CSRF_HEADER, ""), session.csrf)
 
 
+def cross_site_refusal(request: Request, session: Session | None, context: Context) -> Response | None:
+    """A 403 if another site's page could have sent this call with the visitor's cookies, else ``None``.
+
+    With a framework session the CSRF token must match. Without one, a call that carries cookies (the
+    app signs people in with its own, say) must carry the ``X-RW-CSRF`` header anyway, even empty, or
+    an ``Authorization`` header: another site cannot add either without a CORS preflight, which the
+    app never grants with credentials. A call without cookies (an API client with a bearer token) has
+    nothing to forge, and neither has a ``GET``, which must change nothing.
+    """
+    if request.method in _SAFE_METHODS:
+        return None
+    if session is not None:
+        return (
+            None if csrf_ok(request, session) else json_error(403, "csrf", Translated("rw.error.csrf"), context=context)
+        )
+    if request.cookies and CSRF_HEADER not in request.headers and "authorization" not in request.headers:
+        return json_error(403, "csrf", "Missing CSRF header")
+    return None
+
+
 def same_origin(websocket: WebSocket, extra: Sequence[str] = ()) -> bool:
     """True if a WebSocket handshake comes from this site's pages (or from an origin in ``extra``).
 
     Browsers send cookies on cross-site WebSocket handshakes, so this is what stops another site
     from connecting as the visitor.
     """
-    origin, host = websocket.headers.get("origin"), websocket.headers.get("host")
-    if not origin:
-        return False
+    origin = websocket.headers.get("origin", "")
+    return origin in extra or _is_this_host(origin, websocket)
+
+
+def origin_ok(request: Request) -> bool:
+    """False for a request that a page of another site sent (browsers say so in ``Origin``).
+
+    A request without ``Origin`` is not a cross-site browser request; it still needs the CSRF token.
+    """
+    origin = request.headers.get("origin")
+    if origin is None:
+        return request.headers.get("sec-fetch-site", "same-origin") in ("same-origin", "none")
+    return _is_this_host(origin, request)
+
+
+def _is_this_host(origin: str, conn: HTTPConnection) -> bool:
+    host = conn.headers.get("host")
     try:
-        return origin in extra or (bool(host) and urlsplit(origin).netloc == host)
+        return bool(host) and urlsplit(origin).netloc == host
     except ValueError:  # not a URL
         return False
 
@@ -131,9 +219,7 @@ def local_path(value: str | None, default: str = "/") -> str:
 
 def request_target(request: Request) -> str:
     """The path and query of ``request`` within the app (without the mount prefix)."""
-    path, base = request.url.path, base_path(request)
-    if base and path.startswith(base):
-        path = path[len(base) :] or "/"
+    path = path_in_app(request.scope)
     return f"{path}?{request.url.query}" if request.url.query else path
 
 
@@ -157,6 +243,23 @@ def content_security_policy(
     return "; ".join(parts)
 
 
+def hsts_header(hsts: int | str | None) -> str | None:
+    """The ``Strict-Transport-Security`` header for ``App(hsts=...)``: a number of seconds, the header itself, or
+    ``None`` for no header.
+
+    Raises ``ValueError`` for anything a browser would ignore.
+    """
+    if hsts is None:
+        return None
+    value = hsts if isinstance(hsts, str) else f"max-age={hsts}"
+    if not _HSTS.fullmatch(value):  # True too: it is no number of seconds
+        raise ValueError(
+            f"hsts={hsts!r}: give the seconds browsers remember it (31_536_000 is a year), or the whole header, "
+            'such as "max-age=31536000; includeSubDomains"'
+        )
+    return value
+
+
 class ScopedCORS:
     """CORS for the API prefix only; pages and framework assets never get cross-origin access.
 
@@ -178,28 +281,36 @@ class ScopedCORS:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Apply CORS handling to requests under ``prefix``; every other request goes straight to the app."""
-        path = str(scope.get("path", ""))
+        path = path_in_app(scope)
         covered = scope["type"] == "http" and (path == self.prefix or path.startswith(self.prefix + "/"))
         await (self.cors if covered else self.app)(scope, receive, send)
 
 
 class SecurityHeadersMiddleware:
-    """Apply baseline security headers to every HTTP response from the framework."""
+    """Apply baseline security headers to every HTTP response from the framework.
 
-    def __init__(self, app: ASGIApp) -> None:
+    ``hsts`` is the ``Strict-Transport-Security`` header for requests that came over HTTPS (browsers ignore it
+    on others), as the server says: behind a proxy, from the forwarded headers it trusts.
+    """
+
+    def __init__(self, app: ASGIApp, *, hsts: str | None = None) -> None:
         self.app = app
+        self.https_headers = dict(_SECURITY_HEADERS)
+        if hsts is not None:
+            self.https_headers[b"strict-transport-security"] = hsts.encode()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Pass the request on, adding the security headers that the response does not set itself."""
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        ours = self.https_headers if scope.get("scheme") == "https" else _SECURITY_HEADERS
 
         async def send_with_security_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = list(message.get("headers", []))
                 present = {name.lower() for name, _ in headers}
-                headers.extend((name, value) for name, value in _SECURITY_HEADERS.items() if name not in present)
+                headers.extend((name, value) for name, value in ours.items() if name not in present)
                 message = {**message, "headers": headers}
             await send(message)
 
@@ -220,7 +331,7 @@ class BodyLimitMiddleware:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Answer 413 for a request body over ``limit`` bytes, by its declared length or as it is read."""
-        if scope["type"] != "http" or str(scope["path"]).endswith(self.exempt):
+        if scope["type"] != "http" or path_in_app(scope) in self.exempt:
             await self.app(scope, receive, send)
             return
         declared = next((value for name, value in scope["headers"] if name == b"content-length"), b"")

@@ -121,7 +121,7 @@ def test_autogenerate_leaves_the_framework_tables_alone(project):
     (project / "app.py").write_text(
         textwrap.dedent(APP)
         + textwrap.dedent(
-            '''
+            """
 
             import asyncio
 
@@ -133,7 +133,7 @@ def test_autogenerate_leaves_the_framework_tables_alone(project):
 
 
             asyncio.run(warm_up())
-            '''
+            """
         ),
         encoding="utf-8",
     )
@@ -143,3 +143,14 @@ def test_autogenerate_leaves_the_framework_tables_alone(project):
     text = version.read_text(encoding="utf-8")
     assert "notes" in text
     assert "rational_sessions" not in text  # the session store's table is not the app's to migrate
+
+
+def test_the_migration_engine_keeps_what_connecting_needs_and_drops_the_pool(monkeypatch):
+    from rational.backend import database
+
+    made = []
+    real = database.create_async_engine
+    monkeypatch.setattr(database, "create_async_engine", lambda url, **o: made.append(o) or real(url, **o))
+    db = database.Database("sqlite+aiosqlite://", connect_args={"timeout": 7}, pool_recycle=60)
+    db.migration_engine()
+    assert made[1] == {"poolclass": database.NullPool, "connect_args": {"timeout": 7}}

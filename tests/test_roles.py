@@ -26,7 +26,7 @@ from rational import (
 from rational.access import needs
 from rational.backend import Service, remote
 from rational.client import ClientComponent
-from rational.protocol import _server_sent_events, _still_allowed
+from rational.protocol import _PushStream, _still_allowed
 from rational.state import State
 from rational.testing import TestClient
 
@@ -479,7 +479,7 @@ async def test_an_open_stream_ends_when_the_role_is_taken_away(world, monkeypatc
     assert await _still_allowed(world.app, request, runtime)
 
     queue = runtime.push.subscribe()
-    stream = _server_sent_events(world.app, request, runtime, queue)
+    stream = _PushStream(world.app, request, runtime, queue).body_iterator
     assert "hello" in await stream.__anext__()
     assert (await stream.__anext__()).startswith(": keepalive")  # still allowed
     world.people["ada"].clear()

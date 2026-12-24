@@ -14,10 +14,10 @@ disappeared was ended elsewhere (a logout, or expiry) and is never written back.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import math
-import secrets
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
@@ -28,6 +28,9 @@ from .session import Session, SessionStore, hashed_id
 from .state import json_plain, values_equal
 
 if TYPE_CHECKING:
+    from sqlalchemy import MetaData
+
+    from .app import App
     from .backend.database import Database
 
 log = logging.getLogger("rational.session")
@@ -111,6 +114,66 @@ SessionDriver = KeyValueStore  # its earlier name
 async def claim_once(store: KeyValueStore, key: str, ttl: float) -> bool:
     """True for the first caller of ``key`` within ``ttl`` seconds, among every worker that shares ``store``."""
     return await store.cas(key, None, b"1", max(1, math.ceil(ttl)))
+
+
+async def count_up(store: KeyValueStore, key: str, ttl: float, *, by: int = 1, most: int | None = None) -> int:
+    """Add ``by`` to the counter ``key``, which every worker that shares ``store`` sees, and return the new count.
+
+    A count that would pass ``most`` is returned but not stored: calls refused in a flood then cost the
+    store one read each.
+    """
+    for _ in range(50):  # compare-and-swap: lose a race with another worker, read and try again
+        raw = await store.get(key)
+        count = int(raw or 0) + by
+        if most is not None and count > most:
+            return count
+        if await store.cas(key, raw, str(count).encode(), max(1, math.ceil(ttl))):
+            return count
+    raise RuntimeError(f"could not update the counter {key!r}")
+
+
+def store_for(app: App, store: KeyValueStore | None) -> KeyValueStore:
+    """``store``, or by default the app's persistent session store's, or this process's memory without one.
+
+    Raises ``TypeError`` for a job store, which is easy to pass by mistake.
+    """
+    if store is None:
+        return app.sessions.driver if isinstance(app.sessions, PersistentSessionStore) else MemorySessionDriver()
+    if not hasattr(store, "cas"):
+        raise TypeError(
+            f"store= takes a key-value store, such as RedisSessionDriver(url=...), not {type(store).__name__}; "
+            "leave it out to use the app's persistent session store"
+        )
+    return store
+
+
+class TableSetup:
+    """Creates a store's tables, if they are missing, the first time it is awaited: ``await setup()``."""
+
+    def __init__(self, db: Database, metadata: MetaData) -> None:
+        self.db = db
+        self.metadata = metadata
+        self.done = False
+        self._lock = asyncio.Lock()
+
+    async def __call__(self) -> None:
+        """Create the tables, once in this process."""
+        if self.done:
+            return
+        from sqlalchemy.exc import DBAPIError
+
+        async with self._lock:
+            tries = 0 if self.done else 5
+            for left in reversed(range(tries)):
+                try:
+                    async with self.db.engine.begin() as conn:
+                        await conn.run_sync(self.metadata.create_all)  # only the missing ones
+                    break
+                except DBAPIError:  # another worker is creating them too: look again at what is missing
+                    if not left:
+                        raise
+                    await asyncio.sleep(0.05)
+            self.done = True
 
 
 class MemorySessionDriver:
@@ -227,27 +290,8 @@ class SQLSessionDriver:
             Column("value", LargeBinary, nullable=False),
             Column("expires", Float(precision=53), nullable=False, index=True),  # to the second, in Unix time
         )
-        self._ready = False
-        self._setup_lock = asyncio.Lock()
+        self._setup = TableSetup(self.db, self.table.metadata)
         self._writes = 0
-
-    async def _setup(self) -> None:
-        if self._ready:
-            return
-        from sqlalchemy import inspect
-        from sqlalchemy.exc import DBAPIError
-
-        async with self._setup_lock:  # first calls in this process create the table once
-            if self._ready:
-                return
-            try:
-                async with self.db.engine.begin() as conn:
-                    await conn.run_sync(self.table.metadata.create_all)  # only if missing
-            except DBAPIError:  # another worker created it a moment ago
-                async with self.db.engine.connect() as conn:
-                    if not await conn.run_sync(lambda c: inspect(c).has_table(self.table.name)):
-                        raise
-            self._ready = True
 
     async def get(self, key: str) -> bytes | None:
         """The value for ``key``, or ``None`` if there is none or its row expired."""
@@ -340,6 +384,11 @@ class SQLSessionDriver:
                 log.exception("could not delete expired sessions")
 
 
+def _row_id(record: bytes) -> str:
+    """The key of a job's row. A record names its job and attempt, so no two are the same."""
+    return hashlib.sha256(record).hexdigest()
+
+
 class SQLJobStore:
     """Jobs and schedules in a SQL database, through SQLAlchemy (``pip install "rational[db]"``).
 
@@ -370,7 +419,7 @@ class SQLJobStore:
         self.table = Table(
             table,
             MetaData(),
-            Column("id", String(32), primary_key=True),
+            Column("id", String(64), primary_key=True),  # a hash of the record: how release() finds its row
             Column("record", LargeBinary, nullable=False),
             Column("due", Float(precision=53), nullable=False, index=True),  # to the second, in Unix time
             Column("leased_until", Float(precision=53)),  # NULL while the job waits for a worker
@@ -378,28 +427,7 @@ class SQLJobStore:
         # Schedules claim their slot once per interval through the same small key-value table that rate
         # limits and once-only claims use elsewhere (compare-and-swap on one row per key).
         self._keys = SQLSessionDriver(self.db, table=keys_table)
-        self._ready = False
-        self._setup_lock = asyncio.Lock()
-        self._skips_locked: bool | None = None
-
-    async def _setup(self) -> None:
-        if self._ready:
-            return
-        from sqlalchemy import inspect
-        from sqlalchemy.exc import DBAPIError
-
-        async with self._setup_lock:  # first calls in this process create the table once
-            if self._ready:
-                return
-            try:
-                async with self.db.engine.begin() as conn:
-                    await conn.run_sync(self.table.metadata.create_all)  # only if missing
-            except DBAPIError:  # another worker created it a moment ago
-                async with self.db.engine.connect() as conn:
-                    if not await conn.run_sync(lambda c: inspect(c).has_table(self.table.name)):
-                        raise
-            self._skips_locked = self.db.engine.dialect.name == "postgresql"
-            self._ready = True
+        self._setup = TableSetup(self.db, self.table.metadata)
 
     async def push(self, record: bytes, due: float) -> None:
         """Queue ``record`` to become due at time ``due``."""
@@ -407,9 +435,7 @@ class SQLJobStore:
 
         await self._setup()
         async with self.db.engine.begin() as conn:
-            await conn.execute(
-                insert(self.table).values(id=secrets.token_hex(16), record=record, due=due, leased_until=None)
-            )
+            await conn.execute(insert(self.table).values(id=_row_id(record), record=record, due=due, leased_until=None))
 
     async def claim(self, now: float, lease: float) -> bytes | None:
         """Lease the job due first for ``lease`` seconds; ``None`` if none is due."""
@@ -419,7 +445,9 @@ class SQLJobStore:
         t = self.table
         due = select(t.c.id).where(t.c.due <= now, or_(t.c.leased_until.is_(None), t.c.leased_until < now))
         due = due.order_by(t.c.due).limit(1)
-        if self._skips_locked:  # a worker on another server may be claiming the same row right now
+        if (
+            self.db.engine.dialect.name == "postgresql"
+        ):  # a worker on another server may be claiming the same row right now
             due = due.with_for_update(skip_locked=True)
         claim = update(t).where(t.c.id == due.scalar_subquery()).values(leased_until=now + lease).returning(t.c.record)
         async with self.db.engine.begin() as conn:
@@ -433,9 +461,19 @@ class SQLJobStore:
         await self._setup()
         t = self.table
         async with self.db.engine.begin() as conn:
-            await conn.execute(delete(t).where(t.c.record == record))
+            await conn.execute(delete(t).where(t.c.id == _row_id(record)))
             if retry is not None:
-                await conn.execute(insert(t).values(id=secrets.token_hex(16), record=retry, due=due))
+                await conn.execute(insert(t).values(id=_row_id(retry), record=retry, due=due))
+
+    async def renew(self, record: bytes, until: float) -> None:
+        """Make the lease of a claimed job last until ``until`` (only if it still has one)."""
+        from sqlalchemy import update
+
+        await self._setup()
+        t = self.table
+        async with self.db.engine.begin() as conn:
+            held = (t.c.id == _row_id(record)) & t.c.leased_until.is_not(None)
+            await conn.execute(update(t).where(held).values(leased_until=until))
 
     async def once(self, key: str, ttl: float) -> bool:
         """True for the first caller of ``key`` within ``ttl`` seconds, across every worker."""
@@ -454,6 +492,7 @@ class _Record(NamedTuple):
     csrf: str
     data: dict[str, Any]
     state: dict[str, Any]
+    started_at: float | None = None  # missing in records of versions before 0.7
 
 
 def _merge(base: dict[str, Any], ours: dict[str, Any], theirs: dict[str, Any]) -> dict[str, Any]:
@@ -565,6 +604,7 @@ class PersistentSessionStore(SessionStore):
             {
                 "n": session.version + 1,
                 "csrf": session.csrf,
+                "at": session.started_at,
                 "data": session.data,
                 "state": {k: v for k, v in session.state.items() if json_plain(v)},
             }
@@ -596,6 +636,7 @@ class PersistentSessionStore(SessionStore):
         session.data = _merge(base.data, session.data, record.data)
         session.state = _merge(base.state, session.state, record.state)  # local-only values are kept
         session.csrf, session.version, session.synced = record.csrf, record.n, raw
+        session.started_at = record.started_at or session.started_at
         session.bump()  # pages of this worker that show session data render again
         if not unwritten:
             session.saved_revision = session.revision
@@ -603,4 +644,5 @@ class PersistentSessionStore(SessionStore):
 
     def _decode(self, raw: bytes) -> _Record:
         payload = self.deserialize(raw)
-        return _Record(int(payload["n"]), str(payload["csrf"]), dict(payload["data"]), dict(payload.get("state") or {}))
+        state, started_at = dict(payload.get("state") or {}), payload.get("at")
+        return _Record(int(payload["n"]), str(payload["csrf"]), dict(payload["data"]), state, started_at)

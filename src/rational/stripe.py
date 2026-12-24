@@ -18,8 +18,8 @@
 
     @stripe.handler
     async def on_stripe(event):                   # a dict: the parsed, signature-verified event
-        if event["type"] == "checkout.session.completed":
-            ...
+        if event["type"] == "checkout.session.completed" and event["data"]["object"]["payment_status"] != "unpaid":
+            ...                                   # bank debits: checkout.session.async_payment_succeeded, later
 
 ``checkout_url`` signs the parameters into a link; clicking it creates the Checkout Session on
 Stripe and redirects the browser there, so no API call happens while rendering. Given the page's
@@ -50,6 +50,7 @@ from fastapi import Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from . import _http
+from .bots import TooManyRequests, parse_rate
 from .concurrency import maybe_await
 from .messages import Message
 from .security import InvalidToken, Signer, same_text
@@ -82,7 +83,11 @@ class Stripe:
     ``cancel_url`` or ``return_url`` are made absolute with. Without it those must be absolute URLs,
     except in ``--dev``, where a checkout link uses the address of the request. (Not in production:
     anyone can send a request with another ``Host`` header and pass on the Stripe page it leads to.)
+
+    ``checkout_rate`` is how often one address may open a checkout link: each time is a call to Stripe.
     """
+
+    checkout_rate = parse_rate("60/minute")
 
     def __init__(
         self,
@@ -112,7 +117,7 @@ class Stripe:
         """The checkout link's landing route, through :meth:`App.endpoint`: the app's context and error
         reporting are in play, and no CSRF check (it is a GET navigation, and the link is signed)."""
         assert context.request is not None, "the checkout route was called without a request"
-        return await self._checkout(context.request)
+        return await self._checkout(context.request, context)
 
     async def _webhook_route(self, context: Context) -> Response:
         """Stripe's webhook calls, through :meth:`App.endpoint`: no CSRF check — the ``Stripe-Signature``
@@ -208,7 +213,7 @@ class Stripe:
             for key, value in params.items()
         }
 
-    async def _checkout(self, request: Request) -> Response:
+    async def _checkout(self, request: Request, context: Context) -> Response:
         from .pages import error_page
 
         if _speculative(request):  # a prefetch, or an <img> on another site: not someone who clicked
@@ -219,13 +224,16 @@ class Stripe:
         except (InvalidToken, TypeError, ValueError, KeyError):
             return await error_page(self.app, request, 404, Message("rw.checkout.invalid"))
         if bound is not None:
-            visitor = await self.app.load_session(request)
+            visitor = context.peek_session()
             if visitor is None or not same_text(_session_tag(visitor.id), str(bound)):
                 return await error_page(self.app, request, 403, Message("rw.checkout.other_visitor"))
         origin = str(request.base_url).rstrip("/") if self.app.debug else ""
         try:
+            await self.app.limiter.hit("rational.stripe.checkout", self.checkout_rate, context)
             session = await self.checkout(**self._absolute(params, origin))
             return RedirectResponse(str(session["url"]), status_code=303)
+        except TooManyRequests as e:
+            return await error_page(self.app, request, e.status, e.message)
         except (StripeError, KeyError, TypeError, ValueError):
             log.exception("could not create a Stripe Checkout Session")
             return await error_page(self.app, request, 502, Message("rw.checkout.unavailable"))

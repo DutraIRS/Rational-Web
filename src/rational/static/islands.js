@@ -124,7 +124,17 @@
       return Math.abs(x % 1) === 0.5 ? 2 * Math.round(x / 2) : r;  // half to even, like Python
     }
     if (n < 0) { const f = 10 ** -n; return round(x / f) * f; }
-    return Number(Number(x).toFixed(n));
+    return Number(digits("toFixed", Number(x), n));
+  }
+  // toFixed and toExponential take a tie up (0.125 is 0.13); Python takes it to the even digit (0.12).
+  function digits(how, n, places) {
+    const out = n[how](places);
+    const [exact, power] = n[how](100).split("e");
+    const end = exact.indexOf(".") + 1 + places;
+    if (!/^50*$/.test(exact.slice(end))) return out;  // not a tie
+    const down = exact.slice(0, places ? end : end - 1);
+    if (!/[02468]$/.test(down)) return out;
+    return power === undefined ? down : `${down}e${power}`;
   }
 
   // ---- text ---------------------------------------------------------------------------------------
@@ -177,10 +187,10 @@
     const exp = Math.floor(Math.log10(Math.abs(n)));
     let out;
     if (exp < -4 || exp >= p) {
-      out = n.toExponential(p - 1).replace(/\.?0+e/, "e");
+      out = digits("toExponential", n, p - 1).replace(/\.?0+e/, "e");
       out = out.replace(/e([+-])(\d)$/, "e$10$2");
     } else {
-      out = n.toFixed(Math.max(0, p - 1 - exp));
+      out = digits("toFixed", n, Math.max(0, p - 1 - exp));
       if (out.includes(".")) out = out.replace(/\.?0+$/, "");
     }
     return upper ? out.toUpperCase() : out;
@@ -203,30 +213,30 @@
       const negative = n < 0 || Object.is(n, -0);
       n = Math.abs(n);
       const p = precision === undefined ? 6 : Number(precision);
-      let digits;
+      let out;
       switch (type) {
         case "d":
           if (!Number.isInteger(n)) throw error("ValueError", "Unknown format code 'd' for object of type 'float'");
-          digits = String(n);
+          out = String(n);
           break;
-        case "f": case "F": digits = Number.isFinite(n) ? n.toFixed(p) : numStr(n); break;
-        case "%": digits = (n * 100).toFixed(p) + "%"; break;
+        case "f": case "F": out = Number.isFinite(n) ? digits("toFixed", n, p) : numStr(n); break;
+        case "%": out = digits("toFixed", n * 100, p) + "%"; break;
         case "e": case "E":
-          digits = n.toExponential(p).replace(/e([+-])(\d)$/, "e$10$2");
-          if (type === "E") digits = digits.toUpperCase();
+          out = digits("toExponential", n, p).replace(/e([+-])(\d)$/, "e$10$2");
+          if (type === "E") out = out.toUpperCase();
           break;
-        case "g": case "G": digits = general(n, p, type === "G"); break;
-        case "x": digits = Math.trunc(n).toString(16); break;
-        case "X": digits = Math.trunc(n).toString(16).toUpperCase(); break;
-        case "o": digits = Math.trunc(n).toString(8); break;
-        case "b": digits = Math.trunc(n).toString(2); break;
-        case "c": digits = String.fromCodePoint(n); break;
+        case "g": case "G": out = general(n, p, type === "G"); break;
+        case "x": out = Math.trunc(n).toString(16); break;
+        case "X": out = Math.trunc(n).toString(16).toUpperCase(); break;
+        case "o": out = Math.trunc(n).toString(8); break;
+        case "b": out = Math.trunc(n).toString(2); break;
+        case "c": out = String.fromCodePoint(n); break;
         default:
-          digits = precision === undefined ? numStr(n) : general(n, p, false);
-          if (precision !== undefined && !/[.e]|inf|nan/.test(digits)) digits += ".0";
+          out = precision === undefined ? numStr(n) : general(n, p, false);
+          if (precision !== undefined && !/[.e]|inf|nan/.test(out)) out += ".0";
       }
-      if (sep) digits = group(digits, sep);
-      body = (negative ? "-" : sign === "+" ? "+" : sign === " " ? " " : "") + digits;
+      if (sep) out = group(out, sep);
+      body = (negative ? "-" : sign === "+" ? "+" : sign === " " ? " " : "") + out;
       if (zero && fill === undefined && align === undefined) { fill = "0"; align = "="; }
     }
     const w = width === undefined ? 0 : Number(width);
@@ -433,6 +443,11 @@
     }
     return seq.filter((x) => eq(x, value)).length;
   }
+  // The start and end of a search in a list, as Python reads them: a negative one counts from the end.
+  function bounds(length, start, end) {
+    const at = (v, dflt) => (none(v) ? dflt : v < 0 ? Math.max(0, v + length) : v);
+    return [at(start, 0), at(end, length)];
+  }
   function find(s, sub, start, end, last) {
     const part = slice(s, none(start) ? null : start, none(end) ? null : end, null);
     const at = last ? part.lastIndexOf(sub) : part.indexOf(sub);
@@ -501,7 +516,7 @@
       if (i < 0) throw error("ValueError", "substring not found");
       return i;
     },
-    count: (s, sub) => count(s, sub),
+    count: (s, sub, start, end) => count(none(start) && none(end) ? s : slice(s, start, end), sub),
     isdigit: (s) => /^\p{Nd}+$/u.test(s),
     isnumeric: (s) => /^\p{N}+$/u.test(s),
     isalpha: (s) => /^\p{L}+$/u.test(s),
@@ -540,7 +555,12 @@
       l.splice(i, 1);
       return null;
     },
-    index: (l, x) => { const i = l.findIndex((y) => eq(x, y)); if (i < 0) throw error("ValueError", `${repr(x)} is not in list`); return i; },
+    index: (l, x, start, end) => {
+      const [from, to] = bounds(l.length, start, end);
+      const i = l.findIndex((y, at) => at >= from && at < to && eq(x, y));
+      if (i < 0) throw error("ValueError", `${repr(x)} is not in list`);
+      return i;
+    },
     count: (l, x) => count(l, x),
     sort: (l, key, reverse) => { const s = sorted(l, key, reverse); l.splice(0, l.length, ...s); return null; },
     reverse: (l) => { l.reverse(); return null; },
@@ -605,7 +625,12 @@
   // ---- instances --------------------------------------------------------------------------------------
   const defs = new Map();
   const instances = new Map();
-  const KEEP = { t: "rw-slot", a: {}, c: [], keep: true };
+  // What render() draws. A class, so that data is never taken for markup: a JSON value shaped like an element
+  // ({"t": "script"}, {"raw": "<img onerror=...>"}) that a component shows is refused, as it is on the server.
+  class VNode {
+    constructor(t, a, c, more) { this.t = t; this.a = a; this.c = c; Object.assign(this, more); }
+  }
+  const KEEP = new VNode("rw-slot", {}, [], { keep: true });
   const SVG = "http://www.w3.org/2000/svg";
 
   function report(c, err) {
@@ -643,6 +668,7 @@
       if (last && last.nodeType === 3) last.nodeValue += text; else parent.appendChild(document.createTextNode(text));
       return;
     }
+    if (!(v instanceof VNode)) throw error("TypeError", `cannot render ${typeName(v)}; turn it into text with str()`);
     if (v.raw !== undefined) {
       const tpl = document.createElement("template");
       tpl.innerHTML = v.raw;
@@ -671,8 +697,8 @@
       if (Array.isArray(x)) x.forEach(flat); else items.push(x);
     };
     flat(v);
-    if (items.length === 1 && typeof items[0] === "object" && items[0].t !== undefined) return items[0];
-    return { t: "div", a: {}, c: items };
+    if (items.length === 1 && items[0] instanceof VNode && items[0].raw === undefined) return items[0];
+    return new VNode("div", {}, items);
   }
 
   function render(c) {
@@ -682,12 +708,14 @@
     c.handlers = [];
     c.ids = 0;
     c.kids = 0;
-    let tree;
-    try { tree = root(c.def.render(c)); } catch (err) { report(c, err); return; }
-    if (c.cls) tree = { ...tree, a: { ...tree.a, class: tree.a.class ? `${tree.a.class} ${c.cls}` : c.cls } };
     const next = document.createElement("rw-island");
-    build(tree, next, c.el.namespaceURI === SVG ? SVG : null);
+    try {
+      build(root(c.def.render(c)), next, c.el.namespaceURI === SVG ? SVG : null);
+    } catch (err) { report(c, err); return; }
+    if (c.cls) next.firstElementChild.classList.add(...c.cls.match(/\S+/g));
+    const inner = Array.from(c.el.querySelectorAll("rw-island"));
     R._morphChildren(c.el, next);
+    for (const el of inner) if (el.__rw && !el.isConnected) dispose(el.__rw);  // this render left them out
     hydrateWithin(c.el);
   }
 
@@ -807,10 +835,13 @@
     if (hasOwn(b.catalogs, base)) return base;
     return Object.keys(b.catalogs).find((known) => known.split("-")[0] === base) || null;
   }
+  function unescaped(text) {
+    try { return decodeURIComponent(text); } catch { return null; }  // a cookie that something else wrote
+  }
   function localeOf(b) {
     if (!b.all) return b.locale;
     const cookie = COOKIE_LANG.exec(document.cookie);
-    const chosen = resolveTag(b, cookie && decodeURIComponent(cookie[1]));
+    const chosen = resolveTag(b, cookie && unescaped(cookie[1]));
     if (chosen) return chosen;
     for (const tag of navigator.languages || []) { const found = resolveTag(b, tag); if (found) return found; }
     return b.default;
@@ -886,11 +917,13 @@
     data: (fn) => { fn.rwData = true; return fn; },
     on: (c, fn) => `${c.uid}:${c.handlers.push(fn) - 1}`,
     id: (c, slug) => `${c.uid}-${slug}-${++c.ids}`,
+    h: (t, a, c) => new VNode(t, a, c),
+    raw: (html) => new VNode(null, null, null, { raw: html }),
     island: (c, key, props, slot, k, cls) => {
-      const uid = k === null ? `${c.uid}.${++c.kids}` : `${c.uid}.k${k}`;
+      const uid = k === null ? `${c.uid}.${++c.kids}` : `${c.uid}.k${encodeURIComponent(k).replaceAll(".", "%2E")}`;
       const a = { "data-rw-island": key, "data-rw-uid": uid };
       if (k !== null) a["data-rw-key"] = k;
-      return { t: "rw-island", a, c: [], island: { uid, props, slot, cls } };
+      return new VNode("rw-island", a, [], { island: { uid, props, slot, cls } });
     },
     navigate: (target) => { R._go(target); return null; },
     touch: (c) => { schedule(c); return null; },

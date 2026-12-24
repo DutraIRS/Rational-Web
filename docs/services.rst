@@ -44,7 +44,10 @@ annotation as the response model, and publishes everything in OpenAPI at ``/api/
 * Requests carrying a session cookie must send the ``X-RW-CSRF`` header.
 * Raise :class:`~rational.RemoteError` (or ``NotFound``, ``Forbidden``) for a user-facing
   error; any other exception becomes a generic 500 and is logged.
-* ``GET`` is for safe, idempotent reads only.
+* ``GET`` is for safe, idempotent reads only. Its arguments travel in the query string: a list repeats its
+  name (``?ids=1&ids=2``), and ``None`` is left out, so give an argument that may be ``None`` that default.
+* The return annotation decides what leaves the server: ``-> UserOut`` sends the fields of ``UserOut``.
+  Without one, everything in the object is sent, a password hash included. Annotate every ``@remote``.
 * Answers are ``Cache-Control: no-store``. A ``GET`` that may be cached says so:
   ``@remote(method="GET", cache_control="public, max-age=60")``. A method with ``auth`` is always
   ``private``, whatever it declares.
@@ -109,13 +112,15 @@ service's webhook — :meth:`~rational.App.endpoint` registers a plain HTTP endp
        return Response(status_code=200)
 
 The handler receives the request's ``Context`` (``context.request`` is the Starlette request)
-and returns a ``Response``; a ``def`` handler runs in a worker thread. The app's ``on_error``
+and returns a ``Response``; a ``def`` handler runs in a worker thread. ``@limit``, ``@timeout`` and
+``Limits(handler_timeout=...)`` apply as they do to ``@remote``, and what the handler puts in
+``context.session`` is saved; requests of one session run one at a time. The app's ``on_error``
 hooks hear of a raising handler (as ``kind="endpoint"``) and the answer is a 500;
 ``redirect(...)`` and the other Rational errors become their own status and headers; the session
 is persisted before the answer goes out. With ``csrf=False`` there is no cross-site check at all:
 authenticating the caller is the handler's job (a signed token in the URL, a verified webhook
-signature). With ``csrf=True`` (the default) the request must pass the same check ``@remote``
-does — minus the JSON-only rule, since an endpoint is exactly for callers that send something
+signature). With ``csrf=True`` (the default) a request that is not a ``GET`` must pass the same check
+``@remote`` does — minus the JSON-only rule, since an endpoint is exactly for callers that send something
 else. ``methods=`` is one or more HTTP verbs. ``rational.stripe`` registers its checkout and
 webhook routes this way.
 

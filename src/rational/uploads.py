@@ -16,11 +16,12 @@ and the file's name in the query string. Nothing the browser says is trusted:
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
+import re
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
-from urllib.parse import urlsplit
 
 import anyio
 from fastapi import Request, Response
@@ -32,7 +33,7 @@ from .bots import TooManyRequests
 from .context import Context
 from .errors import Forbidden
 from .filetypes import HEAD_BYTES, UnsupportedTypeError, UploadRule, check_type, clean_name
-from .http import csrf_ok, declared_length, json_error
+from .http import csrf_ok, declared_length, json_error, origin_ok
 from .messages import Message
 from .metrics import refused
 from .protocol import EventRequest, Refusal, _error, _page_and_session, _stale, run_event
@@ -45,6 +46,9 @@ if TYPE_CHECKING:
     from .session import Session
 
 log = logging.getLogger("rational")
+
+IDLE_SECONDS = 60.0  # an upload that sends nothing for so long has ended
+_REVISION = re.compile(r"[0-9]{1,18}")
 
 NO_STORE = {"Cache-Control": "no-store"}
 
@@ -65,7 +69,10 @@ class Body:
 
     async def _next(self) -> bytes | None:
         try:
-            chunk = await self._source.__anext__()
+            async with asyncio.timeout(IDLE_SECONDS):
+                chunk = await self._source.__anext__()
+        except TimeoutError:
+            raise ClientDisconnect from None  # as good as gone: do not hold the connection for it
         except StopAsyncIteration:
             self._done = True
             return None
@@ -93,20 +100,6 @@ class Body:
                 yield chunk
 
 
-def origin_ok(request: Request) -> bool:
-    """False for a request that a page of another site sent (browsers say so in ``Origin``).
-
-    A request without ``Origin`` is not a cross-site browser request; it still needs the CSRF token.
-    """
-    origin = request.headers.get("origin")
-    if origin is None:
-        return request.headers.get("sec-fetch-site", "same-origin") in ("same-origin", "none")
-    try:
-        return urlsplit(origin).netloc == request.headers.get("host")
-    except ValueError:
-        return False
-
-
 async def handle_upload(app: App, request: Request) -> Response:
     """``POST /_rational/upload?page=&rev=&handler=&name=``: one file, as the raw body."""
     try:
@@ -118,7 +111,7 @@ async def handle_upload(app: App, request: Request) -> Response:
 async def _receive(app: App, request: Request) -> Response:
     storage, query = app.storage, request.query_params
     page_id, handler = query.get("page", ""), query.get("handler", "")
-    if storage is None or not page_id or not handler or not query.get("rev", "").isdecimal():
+    if storage is None or not page_id or not handler or not _REVISION.fullmatch(query.get("rev", "")):
         return _error(400, "bad_request", "Malformed upload", Context(app, request))
     if not origin_ok(request):
         return _error(403, "origin", "Not this site's page", Context(app, request))

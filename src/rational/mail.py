@@ -29,7 +29,7 @@ import ssl
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from email.message import EmailMessage
-from email.utils import make_msgid, parseaddr
+from email.utils import getaddresses, make_msgid, parseaddr
 from html.parser import HTMLParser
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
@@ -55,9 +55,7 @@ log = logging.getLogger("rational.mail")
 _HEADER_NAME = re.compile(r"[!-9;-~]+")
 
 # Headers this module or the standard library writes: a custom one of these would be a mistake.
-_WRITTEN_HERE = frozenset(
-    {"from", "to", "cc", "bcc", "subject", "reply-to", "message-id", "date", "mime-version"}
-)
+_WRITTEN_HERE = frozenset({"from", "to", "cc", "bcc", "subject", "reply-to", "message-id", "date", "mime-version"})
 
 _RESUBSCRIBE_POST = "List-Unsubscribe=One-Click"
 
@@ -89,6 +87,14 @@ class Email(BaseModel):
         for item in value if isinstance(value, list) else [value]:
             if isinstance(item, str) and ("\r" in item or "\n" in item):
                 raise ValueError("must be a single line")
+        return value
+
+    @field_validator("to", "cc", "bcc")
+    @classmethod
+    def _one_address(cls, value: list[str]) -> list[str]:  # "me@a.example,boss@b.example" typed into a form is two
+        for item in value:
+            if len(getaddresses([item])) != 1:
+                raise ValueError(f"{item!r}: each item is one address; give several as a list")
         return value
 
     @field_validator("headers")

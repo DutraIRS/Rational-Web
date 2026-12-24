@@ -29,7 +29,8 @@ def h(
     """Build an element.
 
     ``on_<event>=`` accepts a server handler, a ``js.*`` client operation or a
-    list mixing both. ``drag="id"`` lets the user drag the element (see ``on_dragstart``). ``ref=``
+    list mixing both; an element that is ``disabled`` keeps no server handler. ``drag="id"`` lets
+    the user drag the element (see ``on_dragstart``). ``ref=``
     takes a client component's ``Ref``, to reach the element from its code. Every other keyword is an
     HTML attribute (see ``attr_name``).
     """
@@ -53,6 +54,8 @@ def h(
             attrs.append(("data-rw-ref", ref_name(value)))
             continue
         attrs.append((attr_name(py_name), value))
+    if _is_disabled(kwargs.get("disabled")):
+        events = []  # a browser fires none of them, so whoever sends one anyway forged it
     return Node(
         tag,
         attrs=tuple(attrs),
@@ -62,6 +65,11 @@ def h(
         events=tuple(events),
         client=tuple(client),
     )
+
+
+def _is_disabled(value: Any) -> bool:
+    """Whether ``disabled=value`` disables the element. A value a client component computes is not known here."""
+    return isinstance(value, (bool, int, str)) and value is not False
 
 
 def ref_name(ref: Any) -> str:
@@ -109,10 +117,12 @@ def split_event_value(value: EventValue) -> tuple[list[Callable[..., Any]], list
 
 def normalize_children(children: Any) -> list[Any]:
     """``children`` flattened into a list: text becomes ``TextNode``, and plain callables are called."""
-    out = []
+    out: list[Any] = []
     for child in flatten(children):
         if isinstance(child, str):
             out.append(TextNode(child))
+        elif isinstance(child, Node):
+            out.append(child)
         elif callable(child) and not hasattr(child, "render"):
             out.extend(normalize_children([child()]))
         else:

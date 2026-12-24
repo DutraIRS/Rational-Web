@@ -1,6 +1,8 @@
 """Radio group, checkbox group, date picker and combobox: markup, binding, and refusing values they did not offer."""
 
 import datetime
+import enum
+from typing import Literal
 
 import pytest
 from pydantic import BaseModel
@@ -587,3 +589,67 @@ def test_a_submit_sends_the_ticked_values_as_a_list_even_when_none_is_ticked():
 
 def test_a_single_checkbox_sends_the_value_it_is_given():
     assert 'value="postdoc"' in html_of(Checkbox("Postdocs", name="kinds", value="postdoc"))
+
+
+class Plan(enum.Enum):
+    free = "free"
+    pro = "pro"
+
+
+@pytest.mark.parametrize("control", [RadioGroup, Combobox])
+def test_a_pickers_handler_is_called_as_any_other(control):
+    got = []
+    app = App()
+
+    @app.page("/")
+    class Home(Page):
+        def nothing(self):
+            got.append("called")
+
+        def typed(self, plan: Plan):
+            got.append(plan)
+
+        def render(self):
+            return Column(
+                control("First", PLANS, on_change=self.nothing), control("Second", PLANS, on_change=self.typed)
+            )
+
+    with TestClient(app) as client:
+        view = client.open("/")
+        for _, _, event in app.pages.values()[0].handlers.values():
+            assert event in ("change", "input", "combobox")
+        for handler in list(app.pages.values()[0].handlers):
+            view.fire(handler, {"value": "pro"})
+    assert got == ["called", Plan.pro]
+
+
+def test_a_checkbox_groups_and_a_dates_handler_are_called_as_any_other():
+    got = []
+    app = App()
+
+    @app.page("/")
+    class Home(Page):
+        def kinds(self, kinds: list[Literal["a", "b", "c"]]):
+            got.append(kinds)
+
+        def day(self, day: datetime.date | None):
+            got.append(day)
+
+        def touched(self):
+            got.append("touched")
+
+        def render(self):
+            return Column(
+                CheckboxGroup("Kinds", KINDS, on_change=self.kinds),
+                DatePicker("Day", on_change=self.day),
+                DatePicker("Other", on_change=self.touched),
+            )
+
+    with TestClient(app) as client:
+        view = client.open("/")
+        kinds, day, other = list(app.pages.values()[0].handlers)
+        view.fire(kinds, {"value": ["a", "c"]})
+        view.fire(day, {"value": "2026-12-05"})
+        view.fire(day, {"value": ""})
+        view.fire(other, {"value": "2026-12-05"})
+    assert got == [["a", "c"], datetime.date(2026, 12, 5), None, "touched"]

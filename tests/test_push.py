@@ -10,7 +10,7 @@ import re
 
 import pytest
 
-from rational import App, Button, Column, Component, Page, State, Text
+from rational import App, Button, Column, Component, Limits, Page, State, Text, h, redirect, watch
 from rational.endpoints import websocket_endpoint
 from rational.testing import TestClient
 
@@ -384,3 +384,153 @@ async def test_websocket_is_off_by_default():
     raw = Raw(app)
     manifest, _html = await raw.open_page()
     assert manifest["ws"] is None
+
+
+# -- what an open stream may outlive ------------------------------------------------------------------------
+
+
+def make_busy_app(auth=None, **limits):
+    """A page that changes many times a second, so its stream never goes quiet."""
+    app = App(limits=Limits(**limits))
+
+    @app.page("/", auth=auth)
+    class Feed(Page):
+        n = State(0)
+
+        async def mount(self):
+            self.run_task(self.tick)
+
+        async def tick(self):
+            while True:
+                await asyncio.sleep(0.02)
+                self.n += 1
+
+        def render(self):
+            return Column(Text(f"n={self.n}"), Button("x", on_click=lambda: None))
+
+    @app.page("/login")
+    class Login(Page):
+        def mount(self):
+            self.context.session.login("ann")
+
+        def render(self):
+            return "in"
+
+    return app
+
+
+@pytest.mark.parametrize("transport", ["sse", "websocket"])
+async def test_a_busy_stream_ends_after_a_sign_out_elsewhere(transport, monkeypatch):
+    monkeypatch.setattr("rational.protocol.STREAM_KEEPALIVE_SECONDS", 0.4)  # longer than it is ever quiet
+    app = make_busy_app(auth="required")
+    raw = Raw(app)
+    app.websocket = transport == "websocket"
+    await raw.request("GET", "/login")
+    manifest, _html = await raw.open_page()
+    if transport == "websocket":
+        app.fastapi.add_api_websocket_route("/_rational/ws", websocket_endpoint(app))
+    stream = raw.stream(manifest) if transport == "sse" else Socket(raw, {**manifest, "ws": "/_rational/ws"})
+    assert "hello" in await stream.next()
+    app.pages.values()[0].session.data.clear()  # as another worker leaves it: no user, and nothing said here
+    async with asyncio.timeout(2):
+        while await stream.next() is not None:
+            pass
+    await stream.close()
+
+
+async def test_a_page_somebody_is_watching_does_not_expire(monkeypatch):
+    monkeypatch.setattr("rational.protocol.STREAM_KEEPALIVE_SECONDS", 0.1)
+    app = make_busy_app(page_ttl=0.3)
+    raw = Raw(app)
+    manifest, _html = await raw.open_page()
+    stream = raw.stream(manifest)
+    end = asyncio.get_running_loop().time() + 0.8
+    while asyncio.get_running_loop().time() < end:
+        assert await stream.next() is not None
+        app.pages.sweep()
+    await stream.close()
+
+
+async def test_a_watcher_hears_a_background_change_that_nothing_renders():
+    app = App()
+    heard = []
+
+    @app.page("/")
+    class Export(Page):
+        progress = State(0)
+
+        async def mount(self):
+            self.run_task(self.work)
+
+        async def work(self):
+            await asyncio.sleep(0.01)
+            self.progress = 100
+
+        @watch("progress")
+        def done(self):
+            heard.append(self.progress)
+
+        def render(self):
+            return Button("Working", on_click=lambda: None)
+
+    raw = Raw(app)
+    manifest, _html = await raw.open_page()
+    stream = raw.stream(manifest)
+    await stream.next()
+    await asyncio.sleep(0.1)
+    assert heard == [100]
+    await stream.close()
+
+
+async def test_a_redirect_from_a_pushed_render_takes_the_browser_there():
+    app = App(live_session=True)
+    errors = []
+    app.on_error(errors.append)
+
+    @app.page("/")
+    class Private(Page):
+        def render(self):
+            if self.context.session.get("out"):
+                raise redirect("/login")
+            return Button("x", on_click=lambda: None)
+
+    raw = Raw(app)
+    manifest, _html = await raw.open_page()
+    stream = raw.stream(manifest)
+    await stream.next()
+    app.pages.values()[0].session["out"] = True
+    assert (await stream.next())["actions"] == [{"op": "navigate", "url": "/login"}]
+    assert not errors
+    await stream.close()
+
+
+async def test_a_click_on_its_way_while_the_list_changes_acts_on_the_row_it_was_made_on():
+    app = App()
+    deleted, pages = [], []
+
+    @app.page("/")
+    class People(Page):
+        rows = State(factory=lambda: ["bob", "carol"])
+
+        async def mount(self):
+            pages.append(self)
+            self.run_task(self.idle)
+
+        async def idle(self):
+            await asyncio.sleep(60)
+
+        def render(self):
+            return Column(
+                *[h("p", r, Button("Delete", on_click=lambda r=r: deleted.append(r)), key=r) for r in self.rows]
+            )
+
+    raw = Raw(app)
+    manifest, html = await raw.open_page()
+    stream = raw.stream(manifest)
+    await stream.next()
+    bobs = re.findall(r'data-rw-on-click="([^"]+)"', html)[0]
+    pages[0].rows = ["alice", "bob", "carol"]  # pushed while the visitor's click on bob's button travels
+    await stream.next()
+    await raw.event(manifest, bobs)
+    assert deleted == ["bob"]
+    await stream.close()

@@ -14,7 +14,7 @@ from typing import Any, Generic, TypeVar
 
 try:
     from sqlalchemy import MetaData, func, inspect, select
-    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+    from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
     from sqlalchemy.orm import DeclarativeBase
     from sqlalchemy.pool import NullPool
 except ImportError as exc:  # pragma: no cover
@@ -45,8 +45,14 @@ class Database:
         if engine_options.get("poolclass") is not NullPool:
             # A pooled connection the server closed (a restart) is replaced before use, not handed out.
             engine_options.setdefault("pool_pre_ping", True)
+        self._engine_options = engine_options
         self.engine = create_async_engine(url, echo=echo, **engine_options)
         self.sessionmaker = async_sessionmaker(self.engine, expire_on_commit=False)
+
+    def migration_engine(self) -> AsyncEngine:
+        """An engine for one run of migrations: this database's options (TLS, credentials), without a pool."""
+        options = {name: v for name, v in self._engine_options.items() if not name.startswith(("pool", "max_overflow"))}
+        return create_async_engine(self.url, poolclass=NullPool, **options)
 
     def session(self) -> AsyncSession:
         """``async with db.session() as session: ...`` — commit explicitly."""
@@ -138,8 +144,10 @@ class Repository(Generic[M]):
         if order_by is None:
             mapper: Any = inspect(self.model)
             order_by = mapper.primary_key
-        items = await self.find(*where, order_by=order_by, limit=size, offset=(page - 1) * size)
-        return Paged(items, await self.count(*where), page, size)
+        offset = (page - 1) * size
+        items = await self.find(*where, order_by=order_by, limit=size, offset=offset)
+        last = len(items) < size and (items or page == 1)  # the last page tells how many there are
+        return Paged(items, offset + len(items) if last else await self.count(*where), page, size)
 
     async def add(self, **values: Any) -> M:
         """Insert a row built from ``values`` and return it."""

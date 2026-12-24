@@ -3,7 +3,7 @@
 ::
 
     async def on_login(context, person):            # person: an OAuthUser
-        user = await users_by_email(person.email) if person.email_verified else None
+        user = await user_linked_to(person.provider, person.id)
         return user.id if user else None             # None refuses the sign-in
 
     oauth = OAuth(app, base_url="https://shop.example", on_login=on_login)
@@ -24,8 +24,9 @@ straight from its token endpoint; its issuer, audience, expiry and ``nonce`` are
 others the ``nonce`` is sent but plays no part, since no ID token is read. A provider found by
 discovery (:func:`google`, :func:`oidc`) must name the configured issuer in its discovery document.
 
-Match people by ``person.id``. Email addresses can change hands, and only trust one when
-``person.email_verified`` is true (Microsoft does not report it, so it is false there).
+Match people by ``person.provider`` and ``person.id``. Email addresses can change hands: link an existing
+account by its address only if ``person.email_verified`` is true (Microsoft does not report it, so it is false
+there) *and* that account's own address was confirmed, or whoever signed up with it first shares the account.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import logging
 import secrets
 import time
 from collections.abc import Awaitable, Callable
@@ -44,15 +46,18 @@ from fastapi import Request, Response
 from fastapi.responses import RedirectResponse
 
 from . import _http
+from .bots import TooManyRequests, parse_rate
 from .concurrency import maybe_await
-from .errors import RationalError
-from .http import base_path, local_path
+from .context import Context
+from .errors import RationalError, Redirect
+from .http import base_path, local_path, redirect_response
 from .messages import Message
-from .security import InvalidToken, b64url_decode, b64url_encode, same_text
+from .security import InvalidToken, b64url_decode, b64url_encode, es256_jwt, same_text
 
 if TYPE_CHECKING:
     from .app import App
-    from .context import Context
+
+log = logging.getLogger("rational.oauth")
 
 _FLOW_COOKIE = "rw_oauth"
 _FLOW_TTL = 10 * 60.0  # seconds to complete a sign-in at the provider
@@ -214,30 +219,24 @@ class Apple(Provider):
         Raises ``ImportError`` without the ``cryptography`` package, and ``TypeError`` if the key is not an EC key.
         """
         try:
-            from cryptography.hazmat.primitives import hashes, serialization
+            from cryptography.hazmat.primitives import serialization
             from cryptography.hazmat.primitives.asymmetric import ec
-            from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
         except ImportError as e:
             msg = 'Sign in with Apple needs the cryptography package: pip install "rational[crypto]"'
             raise ImportError(msg) from e
 
         now = int(time.time())
-        header = {"alg": "ES256", "kid": self.key_id}
-        payload = {
+        claims = {
             "iss": self.team_id,
             "iat": now,
             "exp": now + self.secret_lifetime,
             "aud": "https://appleid.apple.com",
             "sub": self.client_id,
         }
-        parts = (b64url_encode(json.dumps(part, separators=(",", ":")).encode()) for part in (header, payload))
-        signing_input = ".".join(parts)
         key = serialization.load_pem_private_key(self.private_key.encode(), password=None)
         if not isinstance(key, ec.EllipticCurvePrivateKey):
             raise TypeError("Sign in with Apple needs the EC P-256 key of a Services ID")
-        der = key.sign(signing_input.encode(), ec.ECDSA(hashes.SHA256()))
-        r, s = decode_dss_signature(der)  # a JWT carries the raw r || s, not DER (RFC 7518, 3.4)
-        return signing_input + "." + b64url_encode(r.to_bytes(32, "big") + s.to_bytes(32, "big"))
+        return es256_jwt(key, claims, kid=self.key_id)
 
     async def identify(self, tokens: dict[str, Any], *, nonce: str, form_user: str | None = None) -> OAuthUser:
         """Who signed in, from the ID token: Apple has no userinfo endpoint."""
@@ -306,8 +305,12 @@ class OAuth:
     """Adds ``{path}/<provider>/login`` and ``{path}/<provider>/callback`` to ``app``.
 
     ``on_login(context, person)`` returns what to store with ``session.login`` (a user id, say),
-    or ``None`` to refuse. ``base_url`` is the site's public address, used for the redirect URI.
+    or ``None`` to refuse. It may also raise ``redirect("/somewhere")`` to go on without signing in yet (to
+    the two-factor page). ``base_url`` is the site's public address, used for the redirect URI. ``rate`` is
+    how often one address may start a sign-in, and finish one: each time calls the provider.
     """
+
+    rate = parse_rate("60/minute")
 
     def __init__(self, app: App, *, base_url: str, on_login: OnLogin, path: str = "/auth", after: str = "/") -> None:
         self.app = app
@@ -342,8 +345,12 @@ class OAuth:
         if chosen is None:
             return await self._fail(request, 404, Message("rw.signin.unknown_provider"))
         try:
+            await self.app.limiter.hit("rational.oauth.login", self.rate, Context(self.app, request))
             await chosen.endpoints()
+        except TooManyRequests as e:
+            return await self._fail(request, e.status, e.message)
         except (_http.HTTPError, KeyError, TypeError, ValueError):  # ValueError: another issuer answered
+            log.warning("could not start signing in with %s", provider, exc_info=True)
             return await self._fail(request, 502, Message("rw.signin.failed", provider=provider))
         verifier = secrets.token_urlsafe(48)
         flow = {
@@ -409,12 +416,18 @@ class OAuth:
         if "error" in query or "code" not in query:
             return await self._fail(request, 400, Message("rw.signin.cancelled"))
         try:
+            await self.app.limiter.hit("rational.oauth.callback", self.rate, ctx)
             form_user = query.get("user") if request.method == "POST" else None  # Apple: the name, first time only
             person = await self._person(chosen, provider, query, flow, form_user)
+        except TooManyRequests as e:
+            return await self._fail(request, e.status, e.message)
         except (_http.HTTPError, KeyError, TypeError, ValueError, AttributeError):  # a service's unexpected answer
+            log.warning("signing in with %s failed: check its client id, secret and answer", provider, exc_info=True)
             return await self._fail(request, 502, Message("rw.signin.failed", provider=provider))
         try:
             principal = await maybe_await(self.on_login(ctx, person))
+        except Redirect as e:  # not signed in yet: to the two-factor page, say
+            return redirect_response(request, e)
         except RationalError as e:
             return await self._fail(request, e.status, e.message)
         if principal is None:

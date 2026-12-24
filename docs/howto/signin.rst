@@ -52,7 +52,11 @@ password hash.
 
 .. literalinclude:: code/signin.py
    :start-at: app = App(
-   :end-at: return None if user is None
+   :end-at: session["stamp"] =
+
+``session_stamp`` is a short text that changes with the password. ``start_session`` keeps it in the session, and
+the authenticator refuses a session with an old one, so choosing a new password signs out every other browser,
+an intruder's included.
 
 ``App(login_path="/login")`` is where ``auth="required"`` pages send anonymous visitors.
 Components read the user with ``self.context.user``; services with ``self.user``.
@@ -82,7 +86,7 @@ the account page.
    :pyobject: Login.sign_in
    :dedent: 4
 
-Three details matter:
+Four details matter:
 
 * ``averify_password(password, None)`` is what you pass when there is no such user. It does the same work
   and answers no, so a failed sign-in takes as long for an address that has no account as for one that
@@ -91,6 +95,9 @@ Three details matter:
   ``per="session"`` are the other choices). Past it the visitor gets "Too many requests; try again in
   N s" (HTTP 429). Behind a proxy, list the proxy in ``FORWARDED_ALLOW_IPS`` or every visitor shares
   one address; see :doc:`proxy`.
+* ``app.limiter.hit(..., key=email)`` counts the attempts on *one account*, from all addresses together: whoever
+  guesses from a thousand machines gets 30 tries an hour, not 5 a minute from each. The price is that they can
+  use up those tries for the owner, who can still get in with "Forgot your password?".
 * ``self.next_url`` comes from ``?next=...``, which the login page reads in ``mount()``, because an event
   handler's request is the event and not the page. :func:`~rational.local_path` keeps it on this site, so
   a crafted link cannot send people elsewhere after sign-in (see :doc:`routing`).
@@ -218,15 +225,18 @@ sign-out and services all work unchanged:
 .. code-block:: python
 
    async def on_login(context, person):          # person: provider, id, email, email_verified, name...
-       if not person.email_verified:
+       user = find_or_create_user(person)         # by (person.provider, person.id): see the OAuth page
+       if user is None:
            return None                            # refuse
-       return find_or_create_user(person).id      # what the session stores
+       start_session(context.session, user)       # with the stamp that current_user looks for
+       return user["id"]                          # what the session stores
 
    oauth = OAuth(app, base_url="https://shop.example", on_login=on_login)
    oauth.add(google(client_id=GOOGLE_ID, client_secret=GOOGLE_SECRET))
 
-Recognize people by ``person.id`` and the provider, not by email address, which can change hands. Keep the
-password form next to it, or drop it.
+Recognize people by ``person.id`` and the provider, not by email address. Anyone can sign up here with somebody
+else's address: if "Sign in with Google" then joined that account, its real owner would share it with whoever
+set its password. :doc:`/batteries/oauth` shows the safe order. Keep the password form next to it, or drop it.
 
 Testing the flow
 ----------------

@@ -10,8 +10,9 @@
     admin.register(User, columns=["id", "name", "email"], readonly=["created"])
 
 Each model gets a list (sortable, paged, searchable, with rows to select and delete), a form to add a row and
-a form to edit or delete one, all under ``/admin``. Every page and every event checks ``auth``, which is
-required: an admin panel is never public by accident. See :doc:`/batteries/admin`.
+a form to edit or delete one, all under ``/admin``. ``@admin.page("review")`` adds a page of your own.
+Every page and every event checks ``auth``, which is required: an admin panel is never public by accident. See
+:doc:`/batteries/admin`.
 """
 
 from __future__ import annotations
@@ -23,11 +24,12 @@ import logging
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, NamedTuple, TypeVar
 from urllib.parse import quote, urlencode
 
 from pydantic import BaseModel, BeforeValidator, Field, create_model
 
+from .access import needs
 from .component import Page
 from .components import Button as ButtonNode
 from .components import (
@@ -48,6 +50,7 @@ from .components import (
     grid_view,
 )
 from .components.modelform import ModelForm
+from .concurrency import maybe_await
 from .errors import NotFound
 from .events import js
 from .messages import render_text
@@ -64,8 +67,12 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("rational")
 
+P = TypeVar("P", bound=type[Page])
+
 # Column names hidden unless a register() argument names them: what an admin should not see or overwrite.
-SENSITIVE = re.compile(r"password|passwd|secret|token|hash|salt|api_?key|private", re.IGNORECASE)
+SENSITIVE = re.compile(
+    r"password|passwd|secret|token|hash|salt|api_?key|private|recovery|otp|credential", re.IGNORECASE
+)
 EDITABLE = (str, int, float, bool, decimal.Decimal, datetime.date, datetime.datetime, datetime.time)
 SORTABLE = (str, int, float, decimal.Decimal, datetime.date, datetime.datetime, datetime.time)
 
@@ -103,6 +110,13 @@ class _Field:
         """Filled in by the database: an auto-increment primary key."""
         return bool(self.column.primary_key and self.column.autoincrement in (True, "auto") and self.kind is int)
 
+    @property
+    def ticked(self) -> bool:
+        """Whether the form to add a row starts with this boolean ticked: the column's default, in Python or in
+        the database. One that a function works out is not known before the row is added, and starts unticked."""
+        default = self.column.default if self.column.default is not None else self.column.server_default
+        return str(getattr(default, "arg", None)).strip("'").lower() in ("true", "t", "1")
+
     def pydantic(self) -> tuple[Any, Any]:
         """The field's annotation and default for the form's Pydantic model."""
         column, kind = self.column, self.kind
@@ -114,7 +128,7 @@ class _Field:
         if kind is str and type(column.type).__name__ in ("Text", "UnicodeText"):
             extra["json_schema_extra"] = {"widget": "textarea"}
         if kind is bool:
-            return kind, Field(default=False, title=self.label)
+            return kind, Field(default=self.ticked, title=self.label)
         if column.nullable or has_default:  # left empty: NULL, or the database's default
             return Annotated[kind | None, BeforeValidator(_blank_is_none)], Field(
                 default=None, title=self.label, **extra
@@ -213,7 +227,10 @@ class ModelAdmin:
         try:
             if kind in (datetime.date, datetime.datetime, datetime.time):
                 return kind.fromisoformat(text)
-            return kind(text)
+            key = kind(text)
+            if isinstance(key, int) and not -(2**63) <= key < 2**63:
+                raise ValueError(text)  # no database column holds it, and some drivers fail on it
+            return key
         except (TypeError, ValueError):
             raise NotFound from None
 
@@ -257,19 +274,26 @@ class ModelAdmin:
         columns = [getattr(self.model, f.name) for f in self.search]
         return [or_(*(func.lower(c).contains(needle, autoescape=True) for c in columns))]
 
-    async def delete(self, keys: Sequence[Any], user: Any) -> int:
-        """Delete the rows with these keys, logging each one; how many there were to delete."""
-        gone = 0
+    async def delete(self, keys: Sequence[Any], user: Any) -> tuple[int, int]:
+        """Delete the rows with these keys, logging each one: how many went, and how many the database kept
+        (another table refers to them)."""
+        from sqlalchemy.exc import SQLAlchemyError
+
+        gone = kept = 0
         for key in keys:
-            if await self.repo.delete(self.key_of(str(key))):  # as the column's type: a UUID, say
+            try:
+                deleted = await self.repo.delete(self.key_of(str(key)))  # as the column's type: a UUID, say
+            except SQLAlchemyError:
+                log.warning("the admin could not delete %s %s", self.model.__name__, key, exc_info=True)
+                kept += 1
+                continue
+            if deleted:
                 self.admin.record("admin.deleted", self, key, user)
                 gone += 1
-        return gone
+        return gone, kept
 
     async def run(self, name: str, key: Any, user: Any) -> str | None:
         """Run the action ``name`` on the row with this key, under the panel's auth; its message, if it gave one."""
-        from .concurrency import maybe_await
-
         action = self.actions.get(name)
         if action is None:
             raise ValueError(f"{name!r} is not an action of {self.model.__name__}")
@@ -305,6 +329,27 @@ class ModelAdmin:
             out[name] = value
         return out
 
+    async def save(self, key: Any, data: BaseModel, shown: dict[str, Any]) -> Any | None:
+        """Write the submitted values that differ from the ``shown`` ones; the row, or ``None`` if the database
+        refused. Somebody else may have changed the others since the page opened: writing them would undo that.
+        Raises ``NotFound`` if the row is gone."""
+        from sqlalchemy.exc import SQLAlchemyError
+
+        changed = {
+            name: value
+            for name, value in self.to_save(data).items()
+            if _plain(value) != shown.get(name)
+            and not (value is False and shown.get(name) is None)  # NULL shows as an unticked box, and still is one
+        }
+        try:
+            row = await self.repo.update(key, **changed)
+        except SQLAlchemyError:
+            log.warning("the admin could not save %s %s", self.model.__name__, key, exc_info=True)
+            return None
+        if row is None:  # deleted meanwhile
+            raise NotFound
+        return row
+
     def admin_field(self, name: str) -> _Field:
         """The field called ``name``."""
         return next(f for f in self.fields if f.name == name)
@@ -337,6 +382,21 @@ _SOURCE = Style(
     background="surface_alt", border_radius="md", white_space="pre",
 )  # fmt: skip
 _DIAGRAMS = "diagrams"  # the Diagrams page's slug, under the panel's path
+_SLUG = re.compile(r"[A-Za-z0-9_-]+")
+
+
+class _OwnPage(NamedTuple):
+    """A page that the app added to the panel with :meth:`Admin.page`."""
+
+    label: str
+    url: str
+    summary: Callable[[], Any] | None
+
+
+class _Tab(NamedTuple):
+    slug: str
+    label: str
+    url: str
 
 
 class Admin:
@@ -375,6 +435,7 @@ class Admin:
         self.title = title
         self.page_size = page_size
         self.models: dict[str, ModelAdmin] = {}
+        self.pages: dict[str, _OwnPage] = {}  # by slug: see page()
         self.diagrams = diagrams
         app.page(self.path, auth=auth)(_index_page(self))
         if diagrams:
@@ -407,8 +468,8 @@ class Admin:
         ``auth``, and logged as ``admin.action`` with who ran it.
 
         Raises ``TypeError`` for a model without a single-column primary key, and ``ValueError`` for a name
-        that is not a column, a field a form cannot edit, or a table named ``diagrams`` while the panel has
-        its Diagrams page there.
+        that is not a column, a field a form cannot edit, or a table whose address is taken: by another model, by
+        a page of your own (:meth:`page`), or ``diagrams`` while the panel has its Diagrams page there.
         """
         spec = ModelAdmin(
             self,
@@ -420,13 +481,46 @@ class Admin:
             label=label,
             actions=actions,
         )
-        if spec.slug in self.models or (self.diagrams and spec.slug == _DIAGRAMS):
-            raise ValueError(f"{model.__name__}: the admin already has pages at {spec.url}")
+        self._check_free(spec.slug, model.__name__)
         self.models[spec.slug] = spec
         self.app.page(f"{spec.url}/new", auth=self.auth)(_new_page(spec))  # before {pk}, which would match "new"
         self.app.page(spec.url, auth=self.auth)(_list_page(spec))
         self.app.page(f"{spec.url}/{{pk:path}}", auth=self.auth)(_edit_page(spec))  # a key may hold a /
         return spec
+
+    def page(
+        self, slug: str, *, label: str | None = None, summary: Callable[[], Any] | None = None
+    ) -> Callable[[P], P]:
+        """Register a ``Page`` of your own in the panel, at ``/admin/<slug>``::
+
+            @admin.page("review", label="Review", summary=waiting)
+            class Review(Page):
+                def render(self):
+                    return admin.frame("Review", ..., here="review")
+
+        It has a tab in the menu and a card on the panel's home page, both with ``label`` (default: the slug, as
+        words). ``summary`` is a function, sync or async, that returns a line of text for the card, such as how
+        many rows wait; it runs each time the home page opens. The panel's ``auth`` is checked on the page and its
+        events, and the class's own ``auth``, if it has one, as well.
+
+        Raises ``ValueError`` for a slug that is not one part of a path, or that a model or another page has.
+        """
+        if not _SLUG.fullmatch(slug):
+            raise ValueError(f"admin.page({slug!r}): use one part of a path, of letters, digits, - and _")
+
+        def decorator(cls: P) -> P:
+            self._check_free(slug, cls.__name__)
+            name, url = label or slug.replace("-", " ").replace("_", " ").strip().capitalize(), f"{self.path}/{slug}"
+            both = (*needs(self.auth), *needs(getattr(cls, "auth", None)))
+            self.app.page(url, title=self.title_of(name), auth=both)(cls)
+            self.pages[slug] = _OwnPage(name, url, summary)
+            return cls
+
+        return decorator
+
+    def _check_free(self, slug: str, name: str) -> None:
+        if slug in self.models or slug in self.pages or (self.diagrams and slug == _DIAGRAMS):
+            raise ValueError(f"{name}: the admin already has pages at {self.path}/{slug}")
 
     def heading(self) -> str:
         """The panel's name."""
@@ -435,21 +529,20 @@ class Admin:
     def frame(
         self, title: str, *content: Any, actions: Sequence[Any] = (), subtitle: Any = None, here: str | None = None
     ) -> Any:
-        """A page of the panel: a bar with every model (``here`` is the current one's slug), then the page's
+        """A page of the panel: a bar with every model and page (``here`` is the current one's slug), then the page's
         heading with its ``subtitle`` and ``actions``, then its content, centred and kept off the window's edges."""
-        tabs = [
-            Link(m.label, href=m.url, style=_TAB_HERE if slug == here else _TAB,
-                 aria_current="page" if slug == here else None)
-            for slug, m in self.models.items()
-        ]  # fmt: skip
+        tabs = [_Tab(slug, m.label, m.url) for slug, m in self.models.items()]
+        tabs += [_Tab(slug, p.label, p.url) for slug, p in self.pages.items()]
         if self.diagrams:
-            here_diagrams = here == _DIAGRAMS
-            tabs.append(Link(render_text("rw.admin.diagrams"), href=f"{self.path}/{_DIAGRAMS}",
-                             style=_TAB_HERE if here_diagrams else _TAB,
-                             aria_current="page" if here_diagrams else None))  # fmt: skip
+            tabs.append(_Tab(_DIAGRAMS, render_text("rw.admin.diagrams"), f"{self.path}/{_DIAGRAMS}"))
+        links = [
+            Link(tab.label, href=tab.url, style=_TAB_HERE if tab.slug == here else _TAB,
+                 aria_current="page" if tab.slug == here else None)
+            for tab in tabs
+        ]  # fmt: skip
         nav = Row(
             Link(self.heading(), href=self.path, style=_BRAND),
-            Row(*tabs, gap="xs", wrap=True),
+            Row(*links, gap="xs", wrap=True),
             gap="lg",
             wrap=True,
             align="center",
@@ -500,10 +593,13 @@ class _AdminPage(Page):
 def _index_page(admin: Admin) -> type[Page]:
     class AdminIndex(_AdminPage):
         counts = State[dict[str, int]](factory=dict)
+        summaries = State[dict[str, str]](factory=dict)  # of the app's own pages, by slug
 
         async def mount(self) -> None:
             self.title = admin.title_of(admin.heading())
             self.counts = {slug: await m.repo.count() for slug, m in admin.models.items()}
+            lines = {slug: await maybe_await(p.summary()) for slug, p in admin.pages.items() if p.summary}
+            self.summaries = {slug: str(line) for slug, line in lines.items() if line is not None}
 
         def render(self) -> Any:
             cards = [
@@ -515,6 +611,15 @@ def _index_page(admin: Admin) -> type[Page]:
                 )
                 for slug, m in admin.models.items()
             ]
+            for slug, page in admin.pages.items():
+                line = self.summaries.get(slug)
+                cards.append(
+                    Card(
+                        Link(Heading(page.label, level=2, style=_MODEL_NAME), href=page.url),
+                        Text(line, muted=True) if line else None,
+                        style=_MODEL_CARD,
+                    )
+                )
             return admin.frame(admin.heading(), Grid(*cards, min_column_width=240))
 
     AdminIndex.__qualname__ = "Admin.Index"
@@ -660,9 +765,10 @@ def _notices(saved: bool, failed: bool, ran: str = "") -> list[Any]:
     return out + ([Text(ran, role="status")] if ran else [])
 
 
-def _status_notes(deleted: int, ran: str) -> list[Any]:
+def _status_notes(deleted: int, kept: int, ran: str) -> list[Any]:
     """What became of the last delete and action on the list, said once and for screen readers too."""
     out = [Text(render_text("rw.admin.deleted", count=deleted), role="status")] if deleted else []
+    out += [Text(render_text("rw.admin.not_deleted", count=kept), role="alert")] if kept else []
     return out + ([Text(ran, role="status")] if ran else [])
 
 
@@ -686,6 +792,7 @@ def _list_page(spec: ModelAdmin) -> type[Page]:
         total = State(0)
         selected = State[list[Any]](factory=list)
         deleted = State(0)
+        kept = State(0)  # rows the last delete could not remove
         ran = State("")  # what the last action ran on
 
         async def mount(self) -> None:
@@ -712,7 +819,7 @@ def _list_page(spec: ModelAdmin) -> type[Page]:
             self.selected = sorted(keys, key=str)
 
         async def delete_selected(self) -> None:
-            self.deleted = await spec.delete(self.selected, self.context.user)
+            self.deleted, self.kept = await spec.delete(self.selected, self.context.user)
             self.selected = []
             await self.load()
 
@@ -739,7 +846,7 @@ def _list_page(spec: ModelAdmin) -> type[Page]:
                 align="center",
                 wrap=True,
             )
-            notice = _status_notes(self.deleted, self.ran)
+            notice = _status_notes(self.deleted, self.kept, self.ran)
             grid = DataGrid(
                 columns,
                 self.rows,
@@ -810,42 +917,35 @@ def _edit_page(spec: ModelAdmin) -> type[Page]:
         ran = State("")  # the message of the last action, if it gave one
 
         async def mount(self) -> None:
+            self.title = admin.title_of(f"{spec.label} {self.pk}")
+            await self.load()
+
+        async def load(self) -> None:
             row = await spec.repo.get(spec.key_of(self.pk))
             if row is None:
                 raise NotFound
-            self.title = admin.title_of(f"{spec.label} {self.pk}")
             self.values = spec.values(row)
             self.shown = {f.label: _plain(getattr(row, f.name)) for f in spec.readonly}
 
         async def save(self, data: BaseModel) -> None:
-            from sqlalchemy.exc import SQLAlchemyError
-
             key = spec.key_of(self.pk)
-            values = spec.to_save(data)
-            try:
-                row = await spec.repo.update(key, **values)
-            except SQLAlchemyError:
-                log.warning("the admin could not save %s %s", spec.model.__name__, key, exc_info=True)
-                self.saved, self.failed = False, True
-                return
-            if row is None:  # deleted meanwhile
-                raise NotFound
-            admin.record("admin.saved", spec, key, self.context.user)
-            self.values = spec.values(row)
-            self.saved, self.failed = True, False
+            row = await spec.save(key, data, self.values)
+            self.saved, self.failed = row is not None, row is None
+            if row is not None:
+                admin.record("admin.saved", spec, key, self.context.user)
+                self.values = spec.values(row)
 
         async def remove(self) -> None:
-            await spec.delete([spec.key_of(self.pk)], self.context.user)
+            _gone, kept = await spec.delete([spec.key_of(self.pk)], self.context.user)
+            if kept:
+                self.saved, self.failed = False, True
+                return
             self.navigate(spec.url)
 
         async def run_action(self, name: str) -> None:
             """Run one of the model's actions on this row, and show what it says; the row may have changed."""
             self.ran = (await spec.run(name, self.pk, self.context.user)) or render_text("rw.admin.action_done")
-            row = await spec.repo.get(spec.key_of(self.pk))
-            if row is None:
-                raise NotFound
-            self.values = spec.values(row)
-            self.shown = {f.label: _plain(getattr(row, f.name)) for f in spec.readonly}
+            await self.load()
 
         def render(self) -> Any:
             facts = Row(

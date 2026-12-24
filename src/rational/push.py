@@ -11,6 +11,8 @@ import asyncio
 import contextlib
 from typing import TYPE_CHECKING, Any
 
+from .errors import Redirect
+
 if TYPE_CHECKING:
     from .runtime import PageRuntime
 
@@ -60,9 +62,14 @@ class PushChannel:
                     await stack.enter_async_context(runtime.session.lock)
                 await stack.enter_async_context(runtime.lock)
                 runtime.refresh_session_state()
-                if not runtime.dirty and not runtime.actions:
+                if not runtime.dirty and not runtime.actions and not runtime.pending_watch:
                     return
-                patches = await runtime.flush()
+                try:
+                    patches = await runtime.flush()
+                except Redirect as target:  # a render that sends the visitor elsewhere, as in an event's reply
+                    runtime.resend()
+                    runtime.add_action({"op": "navigate", "url": target.url})
+                    patches = []
                 runtime.seq += 1
                 self.publish(runtime.batch(patches))
                 app = runtime.context.app

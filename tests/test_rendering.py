@@ -112,3 +112,27 @@ def test_js_set_attr_allows_safe_values():
     js_ns.set_attr("href", "/home")
     js_ns.set_attr("aria-expanded", "true")
     js_ns.toggle_attr("aria-expanded")
+
+
+class Website:
+    """An object that is written as its text, like pydantic's AnyUrl."""
+
+    def __init__(self, url):
+        self.url = url
+
+    def __str__(self):
+        return self.url
+
+
+def test_a_url_object_is_checked_like_a_url():
+    with pytest.raises(UnsafeMarkupError, match="unsafe URL"):
+        h("a", "site", href=Website("javascript:alert(1)//"))
+    assert to_html(h("a", "site", href=Website("https://example.com"))) == '<a href="https://example.com">site</a>'
+
+
+@pytest.mark.parametrize("tag", ["textarea", "pre"])
+def test_a_first_line_break_survives(tag):
+    """A browser drops the line break right after these tags, so it is written twice."""
+    assert to_html(h(tag, "\nfirst")) == f"<{tag}>\n\nfirst</{tag}>"
+    assert to_html(h(tag, "first\n")) == f"<{tag}>first\n</{tag}>"
+    assert to_html(h(tag)) == f"<{tag}></{tag}>"

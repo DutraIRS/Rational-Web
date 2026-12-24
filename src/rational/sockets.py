@@ -43,7 +43,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from . import access
 from .concurrency import cancel_and_wait
 from .errors import RationalError
-from .http import same_origin
+from .http import parse_json, same_origin
 from .limits import TokenBucket
 from .messages import Message
 from .typehints import annotations_of
@@ -265,7 +265,7 @@ async def _messages(socket: Socket, adapter: TypeAdapter[Any]) -> None:
             await socket._close(POLICY_VIOLATION)
             return
         try:
-            message = adapter.validate_python(json.loads(text if text is not None else "invalid"))
+            message = adapter.validate_python(parse_json(text if text is not None else "invalid"))
         except (ValueError, ValidationError):  # binary frames too: messages are JSON text
             await socket.send(_refusal(socket, "bad_message", Message("rw.socket.invalid")))
             continue

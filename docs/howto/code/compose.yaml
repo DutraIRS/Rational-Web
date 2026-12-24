@@ -6,7 +6,8 @@ services:
       RATIONAL_ENV: production
       RATIONAL_SECRET_KEY: ${RATIONAL_SECRET_KEY:?set RATIONAL_SECRET_KEY in .env}
       # Trust the X-Forwarded-* headers of whoever reaches the app. Safe only because the port is not
-      # published to the host: nginx, on the same network, is the only one that can connect.
+      # published to the host (nginx, on the same network, is the only one that can connect) and because
+      # nginx.conf replaces the headers a visitor sends.
       FORWARDED_ALLOW_IPS: "*"
     expose:
       - "8000"

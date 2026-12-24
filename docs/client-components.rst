@@ -140,7 +140,11 @@ JavaScript has one number type, so a few things cannot match exactly. They are d
 * A float with no fractional part prints like an integer: ``f"{8 / 2}"`` shows ``4`` in the browser
   and ``4.0`` on the server. Give floats a format (``f"{price:.2f}"``, ``f"{ratio:g}"``) and both agree.
 * Tuples become lists, so ``repr((1, 2))`` shows ``[1, 2]``.
-* Dictionary keys are strings, as in JSON.
+* Dictionary keys are strings, as in JSON, and keys that are whole numbers (``"10"``) come first, in
+  ascending order. Sort the keys, or use a list, where the order shows.
+* ``&``, ``|``, ``^``, ``~``, ``<<`` and ``>>`` work on 32 bits: ``1 << 40`` is ``256``.
+* ``//`` divides, then rounds down, so ``1 // 0.1`` is ``10`` where Python says ``9.0``.
+* Very large and very small floats print in full (``0.00001``, not ``1e-05``).
 * ``isinstance(x, float)`` is false for whole numbers.
 
 Reaching the browser
@@ -237,7 +241,9 @@ check sign-in (``auth="required"``) and validate their inputs exactly as for any
 Security
 --------
 
-The browser builds elements with DOM methods, never by parsing strings: text is text. Tag names,
+The browser builds elements with DOM methods, never by parsing strings: text is text. A dict from a
+service or a JSON column cannot be shown as it is, whatever it holds: as on the server, that is a
+``TypeError``, so show its fields, or ``str()`` of it. Tag names,
 attribute names and event wiring are fixed at compile time; a URL attribute built from data
 (``href=f"/items/{id}"``) is checked in the browser, and ``javascript:`` URLs are refused.
 ``unsafe_html()`` accepts constant markup only. Calls to services carry the session's CSRF token.

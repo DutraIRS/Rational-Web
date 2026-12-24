@@ -82,6 +82,9 @@ the stream only when it has tasks. Details worth knowing:
 * Every batch has a ``seq`` number. The browser applies pushed and event-driven updates in render
   order, and reloads the page if a reconnect shows it missed some.
 * An exception in the task is logged, not shown to the user. Only ``async`` functions are accepted.
+* If the stream ends or is refused (a deploy, a proxy's 502), the browser opens it again, waiting longer
+  after each failure, up to 30 seconds.
+* A page whose visitor signed out in the meantime gets no more updates, however busy its stream is.
 * A page may hold at most four open streams (for example, one tab plus reconnects).
 * Task code does not hold the session or page locks while it runs, so keep each state change
   small and consistent. Request-scoped helpers such as ``self.context`` refer to the most recent

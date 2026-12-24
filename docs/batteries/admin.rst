@@ -20,8 +20,9 @@ Each model you register gets three pages under ``/admin``:
 * ``/admin/<table>/new`` adds a row, with a form built from the columns.
 * ``/admin/<table>/<key>`` edits one row, or deletes it.
 
-``/admin`` itself shows a card per model, with how many rows it has. ``/admin/diagrams`` draws the
-database's tables and the app's classes, and exports them as SVG or Mermaid: see :doc:`diagrams`.
+``/admin`` itself shows a card per model, with how many rows it has, and one per `page of your own`_.
+``/admin/diagrams`` draws the database's tables and the app's classes, and exports them as SVG or Mermaid: see
+:doc:`diagrams`.
 
 Who can use it
 --------------
@@ -63,8 +64,10 @@ overwrite it by accident.
 
 The forms follow the columns. ``String(80)`` allows at most 80 characters, ``Text`` gets a text area,
 a date gets a date picker and an enum a choice. A field left empty means ``NULL`` for a nullable
-column, and the column's default for one that has a default. An auto-increment primary key is filled in
-by the database. A row's key cannot be changed on its page. If the database refuses a change (say a
+column, and the column's default for one that has a default. A checkbox cannot be left empty, so the form
+to add a row starts it as the column's default says (``default=True``, ``server_default=sqlalchemy.true()``);
+a default that a function works out is not known yet, and starts unticked. An auto-increment primary key is
+filled in by the database. A row's key cannot be changed on its page. If the database refuses a change (say a
 unique column already holds that value), the page says it was not saved, and the log says why.
 
 A column's ``info={"label": "..."}`` names it in the panel. Otherwise its name is used, as in
@@ -89,6 +92,43 @@ shows; with none, the page says "Done.". The row's values are read again afterwa
 stays open shows what the action changed. Like everything else in the panel, an action runs under
 ``auth``, and it is logged as ``admin.action`` with the model, the row's key, the user and the
 action's name.
+
+.. _page of your own:
+
+Pages of your own
+-----------------
+
+A page of numbers or a review queue belongs next to the generated pages. ``@admin.page`` registers it in the
+panel::
+
+    async def waiting():
+        return f"{await drafts.count()} wait"
+
+    @admin.page("review", label="Review", summary=waiting)
+    class Review(Page):
+        def render(self):
+            return admin.frame("Review", ReviewQueue(), here="review")
+
+It is served at ``/admin/review``, with a tab in the panel's menu and a card on its home page.
+:meth:`~rational.admin.Admin.frame` draws the page inside the panel, and ``here`` marks its tab.
+
+* The panel's ``auth`` is checked on the page and on its events. A class that declares its own ``auth`` needs
+  both: with ``auth = role("owner")``, an admin who is not an owner sees the tab and gets a 403.
+* ``summary`` is a function, ``def`` or ``async def``, that returns the line of text on the card. It runs each
+  time the home page opens. Leave it out for a card with the name alone.
+* ``label`` defaults to the first argument, as words.
+* The first argument is one part of a path. One that a model, another page or Diagrams already has raises
+  ``ValueError``.
+
+For a page further down, such as one draft of the queue, use ``app.page`` with the panel's rule, and the tab
+stays marked::
+
+    @app.page(f"{admin.path}/review/{{id}}", auth=admin.auth)
+    class ReviewOne(Page):
+        id: int
+
+        def render(self):
+            return admin.frame(f"Draft {self.id}", here="review")
 
 Limits
 ------

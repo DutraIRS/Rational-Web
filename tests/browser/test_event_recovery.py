@@ -1,5 +1,7 @@
 """How the browser runtime copes when things change under it: tokens, sessions, widgets and URLs."""
 
+import asyncio
+
 import pytest
 
 from rational import App, Button, Column, Component, Forbidden, Form, Link, Page, State, Text
@@ -206,6 +208,52 @@ def test_going_back_over_an_anchor_stays_on_the_page_after_the_query_changed(bro
         page.get_by_role("button", name="Inc").click()
         playwright.expect(page.locator("#status")).to_have_text("q=cats n=1")  # still the same live page
         assert requests == []
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)
+
+
+def nav_app():
+    app = App(client_nav=True)
+
+    @app.page("/")
+    class First(Page):
+        def render(self):
+            return Column(Button("Wait", on_click=lambda: None), Link("Next", href="/next#100%"))
+
+    @app.page("/next")
+    class Next(Page):
+        n = State(0)
+
+        async def inc(self):
+            await asyncio.sleep(1)
+            self.n += 1
+
+        def render(self):
+            return Column(Text(f"n={self.n}", id="n"), Button("Inc", on_click=self.inc))
+
+    return app
+
+
+def test_an_answer_for_the_page_we_left_does_not_disturb_the_next_one(browser):
+    """It used to free the queue: two events of the new page then overlapped, and the second was stale."""
+    server, thread, url = serve(nav_app())
+    try:
+        page = browser.new_page()
+        errors = collect_errors(page)
+        page.goto(url)
+        page.evaluate("window.kept = true")
+        waiting = []
+        page.route("**/_rational/event", lambda route: route.continue_() if waiting else waiting.append(route))
+        page.get_by_role("button", name="Wait").click()
+        page.get_by_role("link", name="Next").click()  # and "#100%" is not an escaped fragment: no crash
+        page.get_by_role("button", name="Inc").click()
+        waiting[0].fulfill(json={"rev": 1, "seq": 1, "patches": []})
+        page.wait_for_timeout(100)
+        page.get_by_role("button", name="Inc").click()  # while the first is in flight
+        playwright.expect(page.locator("#n")).to_have_text("n=2")
+        assert page.evaluate("window.kept") is True  # no reload
+        assert errors == []
     finally:
         server.should_exit = True
         thread.join(timeout=5)

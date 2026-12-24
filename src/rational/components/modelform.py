@@ -8,13 +8,14 @@ import types
 from collections.abc import Mapping
 from typing import Any, Literal, Union, get_args, get_origin
 
-from pydantic import BaseModel
+from pydantic import AliasChoices, AliasPath, BaseModel
 from pydantic.fields import FieldInfo
 
 from ..messages import render_text
 from ..rendering.builder import EventValue
 from ..rendering.nodes import Node
 from ..styling.style import Style
+from ._handlers import each_handler, form_of
 from .basic import Button
 from .forms import Checkbox, Form, Input, Select, Textarea
 from .pickers import Combobox, DatePicker, RadioGroup
@@ -157,6 +158,14 @@ def _input_type(name: str, annotation: Any, info: FieldInfo, widget: Any) -> tup
     return "text", {}
 
 
+def _sent_as(name: str, info: FieldInfo) -> set[str]:
+    """Every name under which a form could set the field."""
+    validation = info.validation_alias
+    choices = validation.choices if isinstance(validation, AliasChoices) else [validation]
+    names = [choice.path[0] if isinstance(choice, AliasPath) else choice for choice in choices]
+    return {str(alias) for alias in (name, info.alias, *names) if alias is not None}
+
+
 def ModelForm(
     model: type[BaseModel],
     *,
@@ -179,19 +188,34 @@ def ModelForm(
     ``min_length``/``max_length``/``ge``/``le`` become the matching HTML attributes. Fields named
     ``*password*`` and ``*email*`` get the right input type. Annotate the handler's parameter with the
     same model and a failed validation is shown under the right field automatically.
+
+    Fields named in ``exclude`` (and those with ``Field(exclude=True)``) are not in the form, and the handler
+    does not get them even if a forged request sends them: the model's defaults apply. An optional field that
+    is not text and was left empty is ``None``.
     """
     errors = errors or {}
+    fields = model.model_fields
+    left_out = {name for name, info in fields.items() if name in exclude or info.exclude}
+    hidden = {alias for name in left_out for alias in _sent_as(name, fields[name])}
+    optional = {name for name, info in fields.items() if _unwrap(info.annotation) not in (info.annotation, str)}
+    # Without these, a box that starts ticked could not be unticked: the model's default would apply.
+    boxes = {
+        name
+        for name, info in fields.items()
+        if _unwrap(info.annotation) is bool and not info.is_required() and info.default is not None
+    } - left_out
+    on_submit = each_handler(on_submit, lambda fn: form_of(fn, hidden=hidden, blank_is_none=optional, boxes=boxes))
     controls = [
         _control(name, info, _initial(values, name, info), errors.get(name), disabled)
-        for name, info in model.model_fields.items()
-        if name not in exclude and not info.exclude
+        for name, info in fields.items()
+        if name not in left_out
     ]
     return Form(
         *controls,
         Button(
             render_text("rw.form.submit") if submit_label is None else submit_label, type="submit", disabled=disabled
         ),
-        on_submit=on_submit,
+        on_submit=None if disabled else on_submit,
         style=style,
         key=key,
         **attrs,

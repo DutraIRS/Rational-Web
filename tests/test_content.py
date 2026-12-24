@@ -143,3 +143,14 @@ def test_a_collection_served_as_pages(blog):
     (article,) = page.dom.find_all("article")
     assert article.find_all("h2")[0].get("id") == "part-one"
     assert client.open("/blog/nothing").status_code == 404
+
+
+def test_a_byte_order_mark_does_not_publish_a_draft(tmp_path):
+    (tmp_path / "wip.md").write_text("---\ntitle: Not yet\ndraft: true\n---\nsoon\n", encoding="utf-8-sig")
+    assert list(Collection(tmp_path)) == []
+
+
+def test_every_heading_gets_an_id_of_its_own(tmp_path):
+    write(tmp_path, "a.md", "# Setup\n\n# Setup\n\n# Setup 1\n\n# Setup\n")
+    anchors = [heading.id for heading in Collection(tmp_path).get("a").headings]
+    assert len(set(anchors)) == 4 and anchors[:2] == ["setup", "setup-1"]

@@ -32,8 +32,6 @@ ENV_PY = '''\
 import asyncio
 
 from alembic import context
-from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.pool import NullPool
 
 db = context.config.attributes["rational_db"]
 
@@ -57,7 +55,7 @@ def run_migrations(connection):
 
 
 async def main():
-    engine = create_async_engine(db.url, poolclass=NullPool)
+    engine = db.migration_engine()
     async with engine.connect() as connection:
         await connection.run_sync(run_migrations)
         await connection.commit()

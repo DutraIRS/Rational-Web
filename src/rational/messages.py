@@ -138,6 +138,7 @@ MESSAGES: dict[str, str] = {
     "rw.admin.save": "Save",
     "rw.admin.saved": "Saved.",
     "rw.admin.not_saved": "Not saved: the database refused the change.",
+    "rw.admin.not_deleted": "Not deleted: {count}. The database refused, perhaps because other data refers to it.",
     "rw.admin.delete": "Delete",
     "rw.admin.delete_selected": "Delete the selected rows",
     "rw.admin.confirm_delete": "Delete for good? This cannot be undone.",

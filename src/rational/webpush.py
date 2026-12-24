@@ -17,7 +17,6 @@ The pages need :class:`~rational.pwa.Pwa`: its service worker shows the notifica
 
 from __future__ import annotations
 
-import base64
 import fnmatch
 import hashlib
 import hmac
@@ -31,6 +30,7 @@ from urllib.parse import urlsplit
 
 from . import _http
 from .errors import RationalError
+from .security import b64url_decode, b64url_encode, es256_jwt
 
 # The push services of Chrome, Edge, Firefox and Safari. A subscription comes from the browser, so its
 # address is checked before the server sends anything to it.
@@ -43,6 +43,7 @@ PUSH_SERVICES = (
     "*.push.apple.com",
 )
 RECORD_SIZE = 4096
+MAX_ENDPOINT = 1024  # what SQLNotificationStore holds
 
 
 class PushError(RationalError):
@@ -54,14 +55,6 @@ class PushError(RationalError):
     def __init__(self, message: str, *, gone: bool = False) -> None:
         super().__init__(message)
         self.gone = gone
-
-
-def _b64(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
-
-
-def _unb64(text: str) -> bytes:
-    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
 def _crypto() -> Any:
@@ -76,13 +69,13 @@ def new_vapid_key() -> str:
     """A new VAPID private key (P-256, base64url), to keep in an environment variable."""
     ec = _crypto()
     number = ec.generate_private_key(ec.SECP256R1()).private_numbers().private_value
-    return _b64(number.to_bytes(32, "big"))
+    return b64url_encode(number.to_bytes(32, "big"))
 
 
 def _private_key(text: str) -> Any:
     ec = _crypto()
     try:
-        return ec.derive_private_key(int.from_bytes(_unb64(text), "big"), ec.SECP256R1())
+        return ec.derive_private_key(int.from_bytes(b64url_decode(text), "big"), ec.SECP256R1())
     except ValueError:
         raise ValueError("not a VAPID private key: make one with rational.webpush.new_vapid_key()") from None
 
@@ -110,7 +103,7 @@ def encrypt(
 
     if len(payload) > RECORD_SIZE - 17 - 86:
         raise PushError("a push message carries at most 3993 bytes")
-    receiver = _unb64(p256dh)
+    receiver = b64url_decode(p256dh)
     server = _private_key(sender_key) if sender_key else ec.generate_private_key(ec.SECP256R1())
     try:
         receiver_key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), receiver)
@@ -118,7 +111,7 @@ def encrypt(
         raise PushError("the subscription's p256dh key is malformed") from None
     server_public = _public_bytes(server)
     secret = server.exchange(ec.ECDH(), receiver_key)
-    ikm = _hkdf(_unb64(auth), secret, b"WebPush: info\x00" + receiver + server_public, 32)
+    ikm = _hkdf(b64url_decode(auth), secret, b"WebPush: info\x00" + receiver + server_public, 32)
     salt = salt if salt is not None else os.urandom(16)
     cek = _hkdf(salt, ikm, b"Content-Encoding: aes128gcm\x00", 16)
     nonce = _hkdf(salt, ikm, b"Content-Encoding: nonce\x00", 12)
@@ -129,17 +122,10 @@ def encrypt(
 
 def vapid_authorization(endpoint: str, private_key: str, contact: str, *, ttl: int = 12 * 60 * 60) -> str:
     """The ``Authorization`` header for a request to ``endpoint``'s push service (VAPID, RFC 8292)."""
-    from cryptography.hazmat.primitives import hashes
-    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
-
-    ec = _crypto()
     key = _private_key(private_key)
     parts = urlsplit(endpoint)
     claims = {"aud": f"{parts.scheme}://{parts.netloc}", "exp": int(time.time()) + ttl, "sub": contact}
-    signing_input = _b64(json.dumps({"typ": "JWT", "alg": "ES256"}).encode()) + "." + _b64(json.dumps(claims).encode())
-    r, s = decode_dss_signature(key.sign(signing_input.encode(), ec.ECDSA(hashes.SHA256())))
-    token = f"{signing_input}.{_b64(r.to_bytes(32, 'big') + s.to_bytes(32, 'big'))}"
-    return f"vapid t={token}, k={_b64(_public_bytes(key))}"
+    return f"vapid t={es256_jwt(key, claims, typ='JWT')}, k={b64url_encode(_public_bytes(key))}"
 
 
 class WebPush:
@@ -161,7 +147,7 @@ class WebPush:
     @property
     def public_key(self) -> str:
         """The key browsers subscribe with (``applicationServerKey``), base64url."""
-        return _b64(_public_bytes(_private_key(self.private_key)))
+        return b64url_encode(_public_bytes(_private_key(self.private_key)))
 
     def check(self, subscription: Any) -> dict[str, Any]:
         """The subscription the browser sent, if it is well formed and at a known push service.
@@ -177,7 +163,15 @@ class WebPush:
         p256dh, auth = keys.get("p256dh"), keys.get("auth")
         if not isinstance(p256dh, str) or not isinstance(auth, str):
             raise PushError("a subscription's keys are p256dh and auth")
-        parts = urlsplit(endpoint)
+        try:
+            sizes = len(b64url_decode(p256dh)), len(b64url_decode(auth))
+            parts = urlsplit(endpoint)
+        except ValueError:
+            raise PushError("a subscription's keys are base64url and its endpoint is a URL") from None
+        if sizes != (65, 16):
+            raise PushError("a subscription's p256dh key has 65 bytes and its auth secret 16")
+        if not endpoint.isascii() or len(endpoint) > MAX_ENDPOINT:
+            raise PushError(f"a subscription's endpoint is ASCII, of at most {MAX_ENDPOINT} characters")
         host = parts.hostname or ""
         if parts.scheme != "https" or not any(fnmatch.fnmatchcase(host, pattern) for pattern in self.services):
             raise PushError(f"{host or endpoint!r} is not a known push service")

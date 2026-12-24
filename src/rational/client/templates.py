@@ -29,6 +29,7 @@ from collections.abc import Callable, Iterator
 from typing import Any, cast
 
 from .._tracking import Frame, current_frame, dom_slug
+from ..events import ClientOp
 
 OPEN, CLOSE = "", ""
 TOKEN = re.compile(f"{OPEN}(\\d+){CLOSE}")
@@ -42,7 +43,7 @@ class HoleError(AttributeError):
         self.hole = hole
 
 
-class Hole:  # noqa: PLW1641 - unhashable on purpose: comparing stays symbolic
+class Hole:
     """A browser-side value passed through a primitive. Any inspection raises ``HoleError``."""
 
     __slots__ = ("js", "label")
@@ -108,6 +109,18 @@ class HandlerRef:
 
     def __repr__(self) -> str:
         return "<browser handler>"
+
+
+class OpRef(ClientOp):
+    """A ``js.*`` operation with arguments only known in the browser: ``js`` is its list, as JavaScript."""
+
+    __slots__ = ("js",)
+
+    js: str
+
+    def __init__(self, js: str) -> None:
+        super().__init__("", ())
+        object.__setattr__(self, "js", js)
 
 
 class _Stub:

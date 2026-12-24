@@ -9,11 +9,13 @@ import os
 from urllib.parse import urlencode
 
 import pytest
+from starlette.requests import ClientDisconnect
 
 from rational import App, Button, Column, FieldError, FileInput, Form, I18n, Limits, Page, State, Text
 from rational.bots import limit
 from rational.storage import FILES_PATH, LocalStorage, UploadedFile
 from rational.testing import EventFailedError, TestClient
+from rational.uploads import Body
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
 HTML = b"<!DOCTYPE html><html><script>alert(document.cookie)</script></html>"
@@ -587,3 +589,42 @@ def test_the_download_route_exists_only_for_local_storage(tmp_path):
 
     assert Raw(App()).get(FILES_PATH + "/x.y").status_code == 404
     assert Raw(App()).post("/_rational/upload").status_code in (404, 405)
+
+
+# -- a file nobody uploaded -----------------------------------------------------------------------------
+
+
+def test_an_event_cannot_pass_somebody_elses_file_off_as_an_upload(site):
+    site.post(name="private.png")
+    (theirs,) = site.received
+    forged = {"name": "x", "content_type": "text/html", "size": 1, "key": theirs.key, "url": "https://evil.example"}
+    reply = site.view.fire(site.handler, {"value": forged}, check=False)
+    assert reply["error"]["code"] == "stale" and site.received == [theirs]
+
+
+def test_a_revision_with_thousands_of_digits_is_malformed_not_an_error(site):
+    site.refused(site.post(rev="9" * 5000), 400, "bad_request")
+
+
+def test_an_upload_that_stops_sending_is_let_go(tmp_path, monkeypatch):
+    monkeypatch.setattr("rational.uploads.IDLE_SECONDS", 0.05)
+
+    async def stalled():
+        yield PNG
+        await asyncio.sleep(60)
+
+    async def read():
+        with pytest.raises(ClientDisconnect):
+            async for _ in Body(stalled(), 10_000).chunks():
+                pass
+
+    asyncio.run(asyncio.wait_for(read(), 5))
+
+
+def test_an_uploaded_script_is_served_as_bytes_that_no_page_can_run(tmp_path):
+    site = Site(tmp_path, accept=None)
+    for name, declared in (("a.js", "text/javascript"), ("a.css", "text/css"), ("a.wasm", "application/wasm")):
+        site.post(b"alert(1)", name=name, content_type=declared)
+        answer = site.client.http.get(site.received[-1].url)
+        assert answer.headers["content-type"] == "application/octet-stream", name
+        assert f'filename="{name}"' in answer.headers["content-disposition"]

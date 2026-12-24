@@ -33,8 +33,10 @@ Values
   ``word_break``, ``filter`` (``drop-shadow(0 1px 2px black)``).
 * Anything else: ``raw={"text-underline-offset": "3px"}``.
 
-Values containing ``; { } < >`` or ``/*`` are rejected when the ``Style`` is created, so
-the error points at your line and CSS injection is impossible.
+Values containing ``; { } < >`` or ``/*``, or a quote or bracket that is not closed, are rejected when
+the ``Style`` or ``Theme`` is created, so the error points at your line and a value cannot reach past
+its own declaration. A color that a visitor chose is still theirs: it may be unreadable, or a
+``url(...)`` that loads an image from elsewhere. Check it with a pattern such as ``#[0-9a-f]{6}``.
 
 States and responsiveness
 -------------------------

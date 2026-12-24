@@ -20,6 +20,62 @@ How to upgrade
 The versions below are in the order you meet them. If you skip a release, do the steps of every release you
 skipped.
 
+Version 0.7.0a1
+---------------
+
+From 0.6.2a1. A security review, five new components and stores, and no renamed API. **Upgrade if visitors can
+sign in to your app**: ``CHANGELOG.md`` lists what an attacker could do before, under Security.
+
+Check your deployment:
+
+* **nginx.** If your configuration has ``proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;``, as
+  the recipe of :doc:`howto/proxy` had, change it to ``$remote_addr``. The old line passes on what the visitor
+  wrote, so anyone could choose the address that rate limits count.
+* **Migrations.** In ``migrations/env.py``, take the engine from ``db.migration_engine()``, as a newly generated
+  file does: it connects with the database's own options (TLS, credentials) (:ref:`migrations`).
+* **The secret key.** One under 32 bytes, in ``secret_key``, ``old_secret_keys`` or their environment variables,
+  now stops the app when it is created. The app used to start and fail at the first page that signed something.
+  Make one with ``python -c "import secrets; print(secrets.token_urlsafe(32))"``.
+* **Your sign-in code**, if it began as the recipe of :doc:`howto/signin`: compare it with the recipe now. It
+  keeps ``Accounts.session_stamp`` in the session, so that a new password signs out the other browsers, and limits
+  attempts per account as well as per address. With "sign in with", check ``email_verified`` before you attach a
+  provider's identity to an existing account (:doc:`batteries/oauth`).
+
+What visitors notice, once:
+
+* **Signed and encrypted cookies are read as missing**, because they are now sealed for the cookie's name. A
+  visitor sets that preference again. The session cookie is not affected.
+* **Reset and sign-in links sent before the upgrade no longer work.** They ask for a new one.
+
+Things that now behave differently:
+
+* **``login()`` as another user empties the session** of what the first user had in it. What an anonymous
+  visitor had, such as a cart, stays.
+* **A ``disabled`` element has no handler.** A test that calls the handler of a disabled button must enable it.
+* **Fields keep what the visitor typed** when something else in the component changes. If you counted on that
+  to empty a field after a click, hold its value in a ``State`` and set it to ``""``, or use ``js.set_value("", ...)``.
+  A submitted form still shows what the server renders.
+* **A form sent twice with the same values** before the first answer is handled once.
+* **In a client component, a dict among the children is a ``TypeError``**, as on the server.
+* **``Style`` and ``Theme`` refuse values with an unclosed quote or bracket.**
+* **A message to several recipients** goes out with each address checked on its own: pass a list, not one text
+  with commas.
+* **``ModelForm``** gives ``None`` for an optional number, date or choice left blank, where it gave a validation
+  error.
+* **``ModelForm`` gives ``False`` for an unticked box** whose field defaults to ``True``. It gave ``True``, so nobody
+  could opt out: if you have such a form, what it stored as ``True`` may not be what the visitor chose.
+* **In the admin panel, the form to add a row ticks a boolean** whose column defaults to true. It was saved as
+  false unless somebody ticked it: look for rows added there.
+* **``submit()`` of the test client sends the boxes that the page shows ticked.** Pass ``{"news": False}`` in a test
+  that wants one unticked.
+* **Scripts, styles and WebAssembly files in ``LocalStorage`` and ``S3Storage``** are downloaded
+  (``application/octet-stream``) and not run.
+* **A two-factor account takes 20 codes an hour** (``attempts_per_hour=``), and a person keeps the 20 devices
+  that subscribed to notifications last.
+
+For code that plugs into the framework: a job store may have an ``async renew(record, until)``, which keeps the
+lease of a job that runs longer than ``lease``. A store without it works as before, and such a job may run twice.
+
 Version 0.6.2a1
 ---------------
 

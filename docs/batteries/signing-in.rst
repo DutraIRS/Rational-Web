@@ -30,11 +30,19 @@ authenticator::
         user_id = ctx.session.user if ctx.peek_session() else None
         return await Repository(ctx.db, User).get(user_id) if user_id else None
 
+Put ``@limit`` on every handler or method that checks or hashes a password. ``app.limiter.hit(..., key=email)``
+also counts the attempts on one account, whatever addresses they come from (:doc:`/howto/signin`).
+
 Sessions
 --------
 
 ``self.context.session`` is a dict that survives between requests of one browser. It lives in memory
 by default; give the app a persistent store for several workers and restarts (see :doc:`/running`).
+
+A session ends ``App(session_ttl=...)`` (a day) after the browser got it, however much it is used, so a stolen
+id does not work for ever. Signing in keeps what an anonymous visitor had in it, such as a cart; signing in as
+*somebody else* clears it first. To sign out a user's other browsers when their password changes, keep
+``accounts.session_stamp(user)`` in the session and compare it in the authenticator (:doc:`accounts`).
 
 API clients and JSON Web Tokens
 -------------------------------
@@ -51,6 +59,7 @@ algorithm)::
     @app.service
     class Auth(Service):
         @remote()
+        @limit("5/minute")                       # from rational.bots: this checks passwords too
         async def token(self, email: str, password: str) -> dict:
             user = await check_credentials(email, password)
             return {"token": tokens.issue(str(user.id), role=user.role)}

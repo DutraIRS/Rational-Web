@@ -21,13 +21,20 @@ _request_id: ContextVar[str | None] = ContextVar("rational_request_id", default=
 _SECRET_PARAMS = re.compile(r"([?&](?:token|code|access_token|id_token)=)[^&#\s]*", re.IGNORECASE)
 
 
+_FILE_LINK = re.compile(r"(/_rational/files/)[^/?#\s]+")  # whoever has the link has the file, until it expires
+
+
+def _without_secrets(url: str) -> str:
+    return _FILE_LINK.sub(r"\1[hidden]", _SECRET_PARAMS.sub(r"\1[hidden]", url))
+
+
 class _HideSecretsInAccessLog(std_logging.Filter):
     """Blank the value of secret query parameters in the server's access log, which keeps the full URL."""
 
     def filter(self, record: std_logging.LogRecord) -> bool:
         args = record.args  # uvicorn's access log: (client, method, path with query, HTTP version, status)
-        if isinstance(args, tuple) and len(args) > 2 and "?" in str(args[2]):
-            record.args = (*args[:2], _SECRET_PARAMS.sub(r"\1[hidden]", str(args[2])), *args[3:])
+        if isinstance(args, tuple) and len(args) > 2:
+            record.args = (*args[:2], _without_secrets(str(args[2])), *args[3:])
         return True
 
 
@@ -199,7 +206,7 @@ class TelemetryMiddleware:
 
         attributes = {
             "http.request.method": scope.get("method", ""),
-            "url.path": scope.get("path", ""),
+            "url.path": _without_secrets(scope.get("path", "")),
             "request.id": request_id,
         }
         try:
@@ -223,7 +230,7 @@ class TelemetryMiddleware:
                         "http.request.completed",
                         level=std_logging.ERROR if failed is not None or status_code >= 500 else std_logging.INFO,
                         method=scope.get("method", ""),
-                        path=scope.get("path", ""),
+                        path=_without_secrets(scope.get("path", "")),
                         route=route_template(scope, root_path),
                         status_code=status_code,
                         duration_ms=duration_ms,

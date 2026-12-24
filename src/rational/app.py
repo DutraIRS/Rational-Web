@@ -8,6 +8,7 @@ import inspect
 import logging
 import os
 import secrets
+import time
 import traceback
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
@@ -15,7 +16,6 @@ from importlib import resources
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
 
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import RedirectResponse
 from starlette.requests import HTTPConnection
 from starlette.types import Receive, Scope, Send
 
@@ -33,17 +33,17 @@ from .devstate import outlive_reloads
 from .errors import ErrorInfo, RationalError, Redirect
 from .health import Health
 from .http import (
-    CSRF_HEADER,
     SESSION_COOKIE,
     THEME_COOKIE,
     BodyLimitMiddleware,
     ScopedCORS,
     SecurityHeadersMiddleware,
     StaticDirectory,
-    base_path,
     content_security_policy,
-    csrf_ok,
+    cross_site_refusal,
+    hsts_header,
     json_error,
+    redirect_response,
 )
 from .i18n import I18n
 from .limits import Limits
@@ -55,7 +55,7 @@ from .pagestore import PageStore
 from .resume import PageResumer
 from .router import Router
 from .runtime import PageRuntime
-from .security import Box, Signer
+from .security import Box, Signer, secret_bytes
 from .session import Session, SessionBackend, SessionStore
 from .sockets import Rooms
 from .storage import LocalStorage, Storage
@@ -118,21 +118,12 @@ def _check_error_page(error_page: type[Page] | None) -> None:
         raise TypeError(f"{error_page.__name__} needs an annotated prop 'message' to be an error page")
 
 
-def _csrf_refusal(request: Request, ctx: Context) -> Response | None:
-    """The answer to a cross-site call with the visitor's cookies: the CSRF check of ``App.endpoint``.
-
-    With a framework session the token must match. Without one, a call that carries cookies must carry the
-    ``X-RW-CSRF`` header anyway (even empty), or an ``Authorization`` header: another site cannot add either
-    without a CORS preflight, which these routes never grant with credentials. Unlike ``@remote`` the body
-    may be any media type: an endpoint is exactly for callers that send something else (a form, a webhook).
-    """
-    session = ctx.peek_session()
-    if session is not None:
-        if not csrf_ok(request, session):
-            return json_error(403, "csrf", Message("rw.error.csrf"), context=ctx)
-    elif request.cookies and CSRF_HEADER not in request.headers and "authorization" not in request.headers:
-        return json_error(403, "csrf", "Missing CSRF header")
-    return None
+def _check_secret_keys(current: str | None, old: Sequence[str]) -> None:
+    """A key too short to sign with fails when the app is built, not at the first page that signs something."""
+    if current is not None:
+        secret_bytes(current, "App(secret_key=...) or RATIONAL_SECRET_KEY")
+    for key in old:
+        secret_bytes(key, "Each key in App(old_secret_keys=...) or RATIONAL_OLD_SECRET_KEYS")
 
 
 class App:
@@ -165,6 +156,7 @@ class App:
         favicon: str | Literal[False] | None = None,
         secure_cookies: bool | None = None,
         csp: bool = False,
+        hsts: int | str | None = None,
         session_store: SessionBackend | None = None,
         session_ttl: float = 24 * 60 * 60,
         limits: Limits | None = None,
@@ -231,8 +223,9 @@ class App:
         self.session_ttl = session_ttl
         if self.debug:  # under the dev supervisor, what outlives a hot reload: see rational.devstate
             self._secret_key, session_store, page_snapshots = outlive_reloads(
-                self._secret_key, session_store, page_snapshots, session_ttl
+                self._secret_key or None, session_store, page_snapshots, session_ttl
             )
+        _check_secret_keys(self._secret_key, self._old_secret_keys)
         self.logging = Logging()
         self.health = Health(self)  # /_rational/live and /_rational/ready; @app.health.check adds to them
 
@@ -297,7 +290,7 @@ class App:
         # An upload counts its own bytes (Limits.max_upload_bytes): a file may be larger than a request body.
         self.fastapi.add_middleware(BodyLimitMiddleware, limit=self.limits.max_request_bytes, exempt=(UPLOAD_PATH,))
         self.fastapi.add_middleware(TelemetryMiddleware, telemetry=self.logging)
-        self.fastapi.add_middleware(SecurityHeadersMiddleware)
+        self.fastapi.add_middleware(SecurityHeadersMiddleware, hsts=hsts_header(hsts))
         if self.cors_origins:
             self.fastapi.add_middleware(ScopedCORS, prefix=self.api_prefix, origins=self.cors_origins)
         endpoints.install(self)
@@ -368,16 +361,19 @@ class App:
 
         The handler receives the request's :class:`~rational.Context` — ``context.request`` is the Starlette
         request, ``context.session`` the visitor's session when they carry the cookie — and returns a
-        ``Response``; a ``def`` handler runs in a worker thread like any other. The app's ``on_error`` hooks
-        hear of a raising handler (as ``kind="endpoint"``) and the answer is a 500; a ``RationalError`` such
-        as ``redirect("/somewhere")`` or ``NotFound`` becomes its own status and headers. Either way the
-        session is persisted (``app.finish``) before the answer goes out.
+        ``Response``. A ``def`` handler runs in a worker thread (``@threaded(enabled=False)`` keeps it on the
+        event loop), and ``@limit``, ``@timeout`` and ``Limits(handler_timeout=...)`` apply as they do to
+        ``@remote``. The app's ``on_error`` hooks hear of a raising handler (as ``kind="endpoint"``) and the
+        answer is a 500; a ``RationalError`` such as ``redirect("/somewhere")`` or ``NotFound`` becomes its own
+        status and headers. Either way the session is saved before the answer goes out, and requests of one
+        session run one at a time.
 
         Unlike ``@remote`` there is no JSON-only rule, and with ``csrf=False`` there is no cross-site check
         at all: the handler authenticates the caller itself (a signed token in the URL, a verified webhook
         signature) — a mail client's POST carries no cookies and no headers. With ``csrf=True`` (the default)
-        the request must pass the same check ``@remote`` does. ``methods`` is one or more HTTP verbs, and
-        ``name`` is the route's name for ``url_path_for`` (default: the handler's).
+        a request that is not a ``GET`` must pass the same check ``@remote`` does. ``methods`` is one or more
+        HTTP verbs, and ``name`` is the route's name for ``url_path_for`` (default: the handler's). A handler
+        that returns something other than a ``Response`` is reported through the error hooks::
 
             @app.endpoint("/email/unsubscribe", methods=["POST"], csrf=False)
             async def one_click(context: Context) -> Response:
@@ -386,41 +382,36 @@ class App:
 
         Raises:
             ValueError: ``methods`` is not a list of HTTP verbs.
-            TypeError: the handler returned something other than a ``Response`` (checked per call, and
-                reported through the error hooks).
         """
         verbs = [method.upper() for method in methods]
         if not verbs or any(method not in HTTP_METHODS for method in verbs):
             raise ValueError(f"endpoint {path!r} takes HTTP verbs, got {methods!r}")
 
         def decorate(fn: F) -> F:
-            async def handle(request: Request) -> Response:
-                ctx = await self.context_for(request)
+            async def answer(request: Request, ctx: Context) -> Response:
+                refusal = cross_site_refusal(request, ctx.peek_session(), ctx) if csrf else None
+                if refusal is not None:
+                    return refusal
                 try:
-                    refusal = _csrf_refusal(request, ctx) if csrf else None
-                    if refusal is not None:
-                        await self.finish(request, refusal, ctx)
-                        return refusal
-                    result = await maybe_await(fn(ctx))
+                    await self.limiter.check(fn, ctx)
+                    result = await invoke(fn, (ctx,), timeout=self.limits.handler_timeout, threads=True)
                     if not isinstance(result, Response):
                         raise TypeError(f"the handler of {path!r} returned {type(result).__name__}, not a Response")
-                    await self.finish(request, result, ctx)
                     return result
                 except Redirect as e:  # on purpose: the answer is the redirect itself
-                    base = base_path(request)
-                    url = base + e.url if e.url.startswith("/") and not e.url.startswith("//") else e.url
-                    answer: Response = RedirectResponse(url, status_code=e.status)
-                    await self.finish(request, answer, ctx)
-                    return answer
+                    return redirect_response(request, e)
                 except RationalError as e:
-                    answer = json_error(e.status, e.code, e.message, details=e.details, headers=e.headers, context=ctx)
-                    await self.finish(request, answer, ctx)
-                    return answer
+                    return json_error(e.status, e.code, e.message, details=e.details, headers=e.headers, context=ctx)
                 except Exception as e:  # noqa: BLE001 - a 500, and the error hooks hear of it
                     await self.report_error(e, "endpoint", f"error in endpoint {path}", request=request, context=ctx)
-                    answer = json_error(500, "internal", Message("rw.error.internal"), context=ctx)
-                    await self.finish(request, answer, ctx)
-                    return answer
+                    return json_error(500, "internal", Message("rw.error.internal"), context=ctx)
+
+            async def handle(request: Request) -> Response:
+                ctx = await self.context_for(request)
+                async with self.session_lock(ctx):  # which saves what the handler changed in the session
+                    response = await answer(request, ctx)
+                    await self.finish(request, response, ctx)
+                return response
 
             self.fastapi.add_api_route(path, handle, methods=verbs, include_in_schema=False, name=name or fn.__name__)
             return fn
@@ -586,8 +577,15 @@ class App:
     # -- request context & sessions -----------------------------------------------------------
 
     async def load_session(self, conn: HTTPConnection) -> Session | None:
-        """The session the request's (or WebSocket handshake's) cookie names, if the store has it."""
-        return await self.sessions.load(conn.cookies.get(SESSION_COOKIE))
+        """The session the request's (or WebSocket handshake's) cookie names, if the store has it.
+
+        One older than ``session_ttl`` is over: the browser dropped its cookie by then, so whoever still
+        sends the id is not that browser, and using it must not keep a stolen one alive.
+        """
+        session = await self.sessions.load(conn.cookies.get(SESSION_COOKIE))
+        if session is not None and time.time() - session.started_at > self.session_ttl:
+            return None
+        return session
 
     async def context_for(self, conn: HTTPConnection, session: Session | None = None) -> Context:
         """The context of a request or a WebSocket connection; ``session`` defaults to the cookie's."""

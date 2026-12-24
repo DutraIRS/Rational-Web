@@ -62,7 +62,14 @@ def site(browser, tmp_path):
         def render(self):
             return Text("signed in")
 
-    Admin(app, db, auth=role("admin")).register(Book)
+    admin = Admin(app, db, auth=role("admin"))
+    admin.register(Book)
+
+    @admin.page("review", label="Review", summary=lambda: "2 books wait")
+    class Review(Page):
+        def render(self):
+            return admin.frame("Review", Text("Nothing is wrong with them."), here="review")
+
     server, thread, url = serve(app)
     page = browser.new_page()
     page.errors = collect_errors(page)
@@ -133,3 +140,16 @@ def test_selected_rows_are_deleted_after_confirming(site):
     delete.click()
     expect(page.get_by_role("status")).to_have_text("Rows deleted: 2")
     assert titles(db) == ["Ulysses"]
+
+
+def test_a_page_of_your_own_opens_from_the_home_page_and_the_menu(site):
+    page, url, _ = site
+    expect = playwright.expect
+    page.goto(f"{url}/admin")
+    expect(page.get_by_text("2 books wait")).to_be_visible()
+    page.get_by_role("main").get_by_role("link", name="Review").click()
+    expect(page).to_have_url(f"{url}/admin/review")
+    expect(page).to_have_title("Review - Admin")
+    tab = page.get_by_role("navigation", name="Admin").get_by_role("link", name="Review")
+    expect(tab).to_have_attribute("aria-current", "page")
+    assert page.evaluate(AUDIT) == []

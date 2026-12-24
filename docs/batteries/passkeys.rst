@@ -50,7 +50,9 @@ answer reaches ``on_passkey``:
            )
 
 ``verify_registration`` returns a :class:`~rational.passkeys.Passkey`: store its ``credential_id``,
-``public_key``, ``sign_count``, ``user_id`` and ``transports``. ``exclude`` lists the user's passkeys, so a
+``public_key``, ``sign_count``, ``user_id`` and ``transports``. Make ``credential_id``
+unique in your table and refuse one that is there already, never overwrite it: the ids are not secret, and
+somebody could register a key of their own under yours. ``exclude`` lists the user's passkeys, so a
 device that already has one says so instead of making a second. ``user_id`` is stored on the device: use the
 account's id, not an email (at most 64 bytes).
 

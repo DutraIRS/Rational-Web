@@ -403,15 +403,13 @@ def _used_components(candidates: dict[str, type], roots: list[type]) -> set[type
 
 def _endpoints(app: Any, cls: type) -> list[str]:
     """``GET /api/polls/get`` for each ``@remote`` method of a service."""
-    from .backend.services import service_slug
+    from .backend.services import remote_path
 
-    prefix = getattr(app, "api_prefix", "/api")
     out = []
     for name, func in inspect.getmembers(cls, inspect.isfunction):
         spec = getattr(func, markers.REMOTE, None)
         if spec is not None:
-            path = spec.path or f"{prefix}/{service_slug(cls)}/{name.replace('_', '-')}"
-            out.append(f"{spec.method} {path}")
+            out.append(f"{spec.method} {remote_path(app, cls, name, spec)}")
     return out
 
 

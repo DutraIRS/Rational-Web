@@ -19,6 +19,7 @@ default; ``app.limiter = Limiter(RedisSessionDriver(url=...))`` shares them betw
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import time
 from collections.abc import Callable
@@ -34,13 +35,16 @@ from .metrics import refused
 from .rendering.builder import h
 from .rendering.nodes import Node
 from .security import InvalidToken, Signer
+from .session import user_key
 from .state import State
+from .stores import KeyValueStore, MemorySessionDriver, count_up
 from .styling.style import Style
 
 if TYPE_CHECKING:
     from .app import App
     from .context import Context
-    from .stores import KeyValueStore
+
+log = logging.getLogger("rational.bots")
 
 T = TypeVar("T")
 
@@ -110,8 +114,6 @@ class Limiter:
     """Counts calls per client and time window, in a session driver (memory or Redis)."""
 
     def __init__(self, driver: KeyValueStore | None = None) -> None:
-        from .stores import MemorySessionDriver
-
         self.driver: KeyValueStore = MemorySessionDriver() if driver is None else driver
 
     @staticmethod
@@ -125,25 +127,20 @@ class Limiter:
         if spec is not None:
             await self.hit(getattr(target, "__qualname__", type(target).__name__), spec, context)
 
-    async def hit(self, name: str, spec: Limit, context: Context, cost: int = 1) -> None:
+    async def hit(self, name: str, spec: Limit, context: Context, cost: int = 1, *, key: str | None = None) -> None:
         """Count a call of ``name`` by this client, worth ``cost`` (one call, or a number of bytes);
-        raise ``TooManyRequests`` past ``spec``."""
+        raise ``TooManyRequests`` past ``spec``. A refused call is not counted.
+
+        ``key`` counts calls about one thing instead, whoever makes them: the account someone signs in to."""
         now = self.now()
         slot = int(now // spec.window)
         # Hashed: of a size any driver can store, and session ids stay out of the store's keys.
-        who = hashlib.sha256(f"{name}:{_client(context, spec.per)}".encode()).hexdigest()
-        key = f"rational:limit:{who}:{slot}"
-        if await self._increment(key, int(spec.window) + 1, cost) > spec.count:
+        whom = _client(context, spec.per) if key is None else f"key:{key}"
+        who = hashlib.sha256(f"{name}:{whom}".encode()).hexdigest()
+        counter = f"rational:limit:{who}:{slot}"
+        if await count_up(self.driver, counter, spec.window + 1, by=cost, most=spec.count) > spec.count:
             refused(context.app, spec.per)
             raise TooManyRequests((slot + 1) * spec.window - now)
-
-    async def _increment(self, key: str, ttl: int, cost: int = 1) -> int:
-        for _ in range(50):  # compare-and-swap: lose a race with another worker, read and try again
-            raw = await self.driver.get(key)
-            count = int(raw or 0) + cost
-            if await self.driver.cas(key, raw, str(count).encode(), ttl):
-                return count
-        raise RuntimeError(f"could not update rate limit counter {key!r}")
 
 
 def _ip(context: Context) -> str:
@@ -152,7 +149,7 @@ def _ip(context: Context) -> str:
 
 def _client(context: Context, per: str) -> str:
     if per == "user" and context.user is not None:
-        return "user:" + str(getattr(context.user, "id", context.user))
+        return "user:" + user_key(context.user)
     if per == "session" and (session := context.peek_session()) is not None:
         return "session:" + session.id
     return "ip:" + (client_network(context.client_address) or "unknown")
@@ -298,7 +295,8 @@ class Captcha:
             form["remoteip"] = ip
         try:
             answer = await _http.request("POST", self.verify_url, form=form)
-        except _http.HTTPError:
+        except _http.HTTPError as e:
+            log.warning("could not check a CAPTCHA with %s: %s", self.provider, e)
             raise FieldError("captcha", Message("rw.captcha.unavailable")) from None
         if not (isinstance(answer, dict) and answer.get("success") is True):
             raise FieldError("captcha", Message("rw.captcha.required"))

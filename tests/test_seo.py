@@ -150,3 +150,27 @@ def test_pages_without_seo_or_an_image():
     assert '<meta name="twitter:card" content="summary">' in head and "og:image" not in head
     with pytest.raises(ValueError, match="absolute URL"):
         Seo(App(), site_url="x.example")
+
+
+def test_the_sitemap_is_made_once_a_minute_however_often_it_is_asked_for(monkeypatch):
+    app = App()
+    queries = []
+
+    async def paths():
+        queries.append(1)
+        return [{"slug": f"p{len(queries)}"}]
+
+    @app.page("/p/{slug}", paths=paths)
+    class Product(Page):
+        slug: str
+
+        def render(self):
+            return Text(self.slug)
+
+    Seo(app, site_url="https://shop.example")
+    client = TestClient(app).http
+    first = client.get("/sitemap.xml")
+    assert client.get("/sitemap.xml").text == first.text and len(queries) == 1
+    assert first.headers["cache-control"] == "public, max-age=60"
+    app.seo._sitemap = (app.seo._sitemap[0] - 61, app.seo._sitemap[1])
+    assert "/p/p2" in client.get("/sitemap.xml").text

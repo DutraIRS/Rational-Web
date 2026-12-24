@@ -20,6 +20,7 @@ from rational import (
     Style,
     Text,
     Textarea,
+    h,
     js,
 )
 from rational.testing import TestClient
@@ -443,3 +444,31 @@ def test_form_controls_are_labelled_and_described():
     assert control.get("name") == "e_mail_address" and control.get("required") == ""
     described = control.get("aria-describedby").split()
     assert len(described) == 2 and all(page.dom.find_all(id=i) for i in described)
+
+
+def test_the_test_client_submits_ticked_boxes_as_a_browser_does():
+    got = []
+    app = App()
+
+    @app.page("/")
+    class Home(Page):
+        def save(self, event: Event):
+            got.append(event.form)
+
+        def render(self):
+            return Form(
+                h("input", type="hidden", name="token", value="t"),
+                Checkbox("News", name="news", checked=True),
+                Checkbox("Tips", name="tips"),
+                Checkbox("Locked", name="locked", checked=True, disabled=True),
+                h("input", type="checkbox", name="plain", checked=True),
+                *[Checkbox(c, name="colors", value=c, checked=c == "red") for c in ("red", "blue")],
+                *[Checkbox(s, name="sizes", value=s) for s in ("s", "m")],
+                on_submit=self.save,
+            )
+
+    view = TestClient(app).open("/")
+    view.submit({})
+    assert got[-1] == {"token": "t", "news": "true", "plain": "on", "colors": ["red"], "sizes": []}
+    view.submit({"news": False, "colors": []})
+    assert got[-1]["news"] is False and got[-1]["colors"] == []

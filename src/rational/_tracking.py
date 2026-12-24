@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import itertools
 import re
+from collections import Counter
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -24,7 +25,8 @@ class Frame:
 
     runtime: PageRuntime
     component: Component
-    handler_seq: int = 0
+    handlers: Counter[str] = field(default_factory=Counter)  # event handlers so far, by keyed scope
+    lists: int = 0  # groups of keyed elements so far
     id_seq: int = 0
 
     def next_dom_id(self, hint: str = "el") -> str:

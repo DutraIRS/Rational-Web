@@ -88,7 +88,7 @@ What this means for you
 * **State belongs to a page view.** ``State`` on a component lasts as long as that visit; for
   anything that must outlive it, use the session or a database.
 * **The server is the source of truth.** A browser-side change survives only until the server
-  renders the same element again (see :doc:`components`, browser-local operations).
+  changes the same thing (see :doc:`components`, browser-local operations).
 * **One process is the easy case.** Everything above works with no setup on one worker. Several
   workers, or restarts that must not log people out, need the stores in step 5.
 

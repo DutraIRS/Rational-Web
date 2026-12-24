@@ -3,7 +3,9 @@
  * No framework, no build step. Python never runs here. */
 (() => {
   "use strict";
-  const manifestEl = document.getElementById("rw-manifest");
+  const MANIFEST = "script#rw-manifest";  // by tag: markup a page inserts (unsafe_html) may carry any id
+  const STYLES = "style#rw-styles";
+  const manifestEl = document.querySelector(MANIFEST);
   if (!manifestEl || window.rational) return;
   let M = JSON.parse(manifestEl.textContent);
   const PROTOCOL = 1;
@@ -11,7 +13,11 @@
   let rev = M.rev;
   let lastSeq = M.seq || 0;
   let busy = false;
+  let inFlight = null;  // the event being answered
   let source = null;
+  let retryMs = 0;  // how long the last try to open the stream again waited; 0 once it is open
+  let answered = null;  // the event that the batch being applied answers (see takesServerValue)
+  let shifted = false;  // the element being morphed is in a list without keys whose length changed (as above)
   let epoch = 0;  // bumped on every client-side navigation so late responses from the old page are ignored
   let navAbort = null;
   let pendingSnapshot = null;  // set by js.optimistic, claimed by the event it precedes
@@ -375,12 +381,18 @@
     const payload = payloadFor(name, el, e);
     const snapshot = pendingSnapshot;
     pendingSnapshot = null;
+    if (name === "submit" && [inFlight, ...queue].some((q) => q && q.el === el && sameForm(q, payload))) return;
     if (name === "input" || STREAM_MS[name]) {
       const pending = queue.find((q) => q.handler === handler && q.name === name);
       if (pending) { pending.payload = payload; return; }
     }
     queue.push({ handler, name, el, payload, snapshot });
     pump();
+  }
+
+  // A double click on "Pay" submits the same form, with the same values, again before the answer to the first is here.
+  function sameForm(item, payload) {
+    return item.name === "submit" && JSON.stringify(item.payload) === JSON.stringify(payload);
   }
 
   // Put back a component that an optimistic operation changed, unless the server re-rendered it.
@@ -392,7 +404,10 @@
     const tpl = document.createElement("template");
     tpl.innerHTML = snap.html;
     const prev = tpl.content.firstElementChild;
-    if (el && prev) morph(el, prev);
+    if (!el || !prev) return;
+    answered = { el, name: "submit" };  // js.set_value() may have changed a field: back to what the server sent
+    morph(el, prev);
+    answered = null;
   }
 
   async function pump() {
@@ -401,6 +416,7 @@
     if (!item) return;
     if (!M.page) { queue.length = 0; return; }  // a page without events (navigation-only manifest)
     busy = true;
+    inFlight = item;
     const mine = epoch;
     const el = item.el;
     // A stream of small events is not something the user waits for: no progress bar, no busy element.
@@ -425,13 +441,14 @@
       const seq = typeof data.seq === "number" ? data.seq : Infinity;
       held.sort((a, b) => a.seq - b.seq);
       while (held.length && held[0].seq < seq) apply(held.shift());
-      apply(data, { handler: item.handler, event: item.name, payload: item.payload, ms: performance.now() - started });
+      apply(data, { handler: item.handler, event: item.name, payload: item.payload, ms: performance.now() - started }, item);
       while (held.length) apply(held.shift());
       if (data.error) { rollback(item, data); showError(data.error, el); }
       else if (el && item.name === "submit") clearErrors(el);
       else if (el) { const field = el.closest("[data-rw-field]"); if (field) clearErrors(field); }
       if (item.file) uploadStatus(item, data.error ? "error" : "done", data.error);
     } catch (err) {
+      if (mine !== epoch) return;
       while (held.length) apply(held.shift());
       rollback(item, null);
       const message = say("offline", "Could not reach the server");
@@ -440,9 +457,12 @@
       if (M.debug) console.error("[rational]", err);
     } finally {
       if (el) el.removeAttribute("aria-busy");
-      busy = false;
-      if (!queue.length) document.documentElement.removeAttribute("data-rw-busy");
-      pump();
+      if (mine === epoch) {  // else the page has changed: the queue and what is in flight are the new page's
+        busy = false;
+        inFlight = null;
+        if (!queue.length) document.documentElement.removeAttribute("data-rw-busy");
+        pump();
+      }
     }
   }
 
@@ -680,22 +700,30 @@
     } catch { return false; }
     let opened = false;
     source = ws;
-    ws.onopen = () => { opened = true; };
+    ws.onopen = () => { opened = true; retryMs = 0; };
     ws.onmessage = (m) => onPush(m.data);
     ws.onclose = () => {
       if (source !== ws) return;
       source = null;
-      if (opened) setTimeout(openStream, 1000); else { M.ws = null; openStream(); }
+      if (opened) reopen(); else { M.ws = null; openStream(); }
     };
     return true;
   }
 
   function openSse() {
     source = new EventSource(`${M.stream}?page=${encodeURIComponent(M.page)}`);
+    source.onopen = () => { retryMs = 0; };
     source.onmessage = (m) => onPush(m.data);
-    source.onerror = () => {
-      if (source && source.readyState === EventSource.CLOSED) { source.close(); source = null; }
+    source.onerror = () => {  // the browser retries a lost connection by itself, but not after an error status
+      if (source && source.readyState === EventSource.CLOSED) { source = null; reopen(); }
     };
+  }
+
+  // After a deploy, a proxy's 502 or a rate limit: later each time, and not every open page in the same second.
+  function reopen() {
+    retryMs = Math.min(2 * (retryMs || 500), 30000);
+    const mine = epoch;
+    setTimeout(() => { if (mine === epoch && !source) openStream(); }, retryMs * (0.5 + Math.random() / 2));
   }
 
   // Scripts a response or a new page needs (client component modules), in order, each once.
@@ -710,30 +738,43 @@
     }
   }
 
-  // cause: the event whose response this is (for the devtools); none for a batch the server pushed.
-  function apply(data, cause) {
-    if (typeof data.seq === "number" && data.seq > lastSeq) lastSeq = data.seq;
-    load(data.load);
-    if (typeof data.rev === "number") rev = data.rev;
-    if (data.csrf) M.csrf = data.csrf;
-    if (data.css_reset) dropCss();  // data.css is then every rule the page uses, and its patch is the whole page
-    if (data.css && data.css.length) insertCss(data.css);
-    // Moving an element (a reordered row) takes the focus off it: give it back if it is still in the page.
+  // Moving an element (a reordered row) takes the focus off it: give it back if it is still in the page.
+  function keepingFocus(change) {
     const focused = document.activeElement;
-    for (const p of data.patches || []) {
+    const result = change();
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (lost && focused && focused !== document.body && focused.isConnected) focused.focus({ preventScroll: true });
+    return result;
+  }
+
+  // False if the page is not what the server diffed against: only a reload helps.
+  function applyPatches(patches) {
+    for (const p of patches) {
       const el = document.querySelector(`[data-rw-c="${CSS.escape(p.id)}"]`);
       if (!el) continue;
-      if (p.op === "edit") { if (!applyEdits(el, p.edits)) { location.reload(); return; } continue; }
+      if (p.op === "edit") { if (!applyEdits(el, p.edits)) return false; continue; }
       if (p.op !== "morph") continue;
       const tpl = document.createElement("template");
       tpl.innerHTML = p.html;
       const next = tpl.content.firstElementChild;
       if (next) morph(el, next);
     }
-    const lost = !document.activeElement || document.activeElement === document.body;
-    if (lost && focused && focused !== document.body && focused.isConnected) {
-      focused.focus({ preventScroll: true });
-    }
+    return true;
+  }
+
+  // cause: the event whose response this is (for the devtools), and item its place in the queue; neither for a
+  // batch the server pushed.
+  function apply(data, cause, item) {
+    if (typeof data.seq === "number" && data.seq > lastSeq) lastSeq = data.seq;
+    load(data.load);
+    if (typeof data.rev === "number") rev = data.rev;
+    if (data.csrf) M.csrf = data.csrf;
+    if (data.css_reset) dropCss();  // data.css is then every rule the page uses, and its patch is the whole page
+    if (data.css && data.css.length) insertCss(data.css);
+    answered = item || null;
+    const fits = keepingFocus(() => applyPatches(data.patches || []));
+    answered = null;
+    if (!fits) { location.reload(); return; }
     for (const a of data.actions || []) {
       if (a.op === "navigate") {
         if (isSameOrigin(a.url)) go(a.url.startsWith("/") ? (M.base || "") + a.url : a.url);
@@ -755,12 +796,12 @@
   }
 
   function dropCss() {
-    const sheet = document.getElementById("rw-styles").sheet;
+    const sheet = document.querySelector(STYLES).sheet;
     while (sheet.cssRules.length) sheet.deleteRule(sheet.cssRules.length - 1);
   }
 
   function insertCss(rules) {
-    const sheet = document.getElementById("rw-styles").sheet;
+    const sheet = document.querySelector(STYLES).sheet;
     for (const rule of rules) {
       try { sheet.insertRule(rule, sheet.cssRules.length); } catch { if (M.debug) console.warn("[rational] bad rule", rule); }
     }
@@ -809,24 +850,25 @@
       if (!el || el.localName !== tag) return false;
       if (el.hasAttribute("data-rw-ignore")) continue;
       if (kind === "a") {
-        const focused = document.activeElement === el;
+        const before = served(el);
         for (const name of Object.keys(arg)) {
-          if (focused && name === "value") continue;
+          if (name === "value" && document.activeElement === el) continue;
+          if (name === "open") delete el.__rwOpen;
           if (arg[name] === null) el.removeAttribute(name); else el.setAttribute(name, arg[name]);
         }
         if (el instanceof HTMLInputElement) {
-          if (el.type === "checkbox" || el.type === "radio") el.checked = el.hasAttribute("checked");
-          else if (!focused) el.value = el.getAttribute("value") ?? "";
+          const value = "value" in arg ? arg.value ?? "" : before.value;
+          syncInput(el, before, { value, checked: el.hasAttribute("checked") });
         } else if (el instanceof HTMLOptionElement && el.parentElement instanceof HTMLSelectElement) {
           const select = el.parentElement;
           if (select.multiple) {
-            el.selected = el.hasAttribute("selected");
-          } else if (el.hasAttribute("selected")) {
+            if (arg.selected !== undefined) el.selected = el.hasAttribute("selected");
+          } else if (arg.selected !== undefined && el.hasAttribute("selected")) {
             select.value = el.value;
           }
         }
       } else if (kind === "t") {
-        if (el instanceof HTMLTextAreaElement) { if (document.activeElement !== el) el.value = arg; }
+        if (el instanceof HTMLTextAreaElement) { syncInput(el, served(el), { value: arg }); }
         else el.textContent = arg;
       } else if (kind === "h") {
         const tpl = document.createElement("template");
@@ -862,16 +904,18 @@
     if (from.hasAttribute("data-rw-ignore")) return;
     if (from.localName === "rw-island") { islandMorph(from, to); return; }  // its DOM belongs to the browser
     if (from.localName === "rw-slot" && to.__rwKeep) return;  // server-rendered children stay as they are
+    const before = served(from);
     syncAttributes(from, to);
-    if (from instanceof HTMLTextAreaElement) {
-      if (document.activeElement !== from && from.value !== to.value) from.value = to.value;
-      return;
-    }
+    if (from instanceof HTMLTextAreaElement) { syncInput(from, before, { value: to.defaultValue }); return; }
     // An element a client component reaches through a Ref, with no children in render(): what its code
     // (or a library it handed the element to) puts inside is the code's.
     if (to.hasAttribute("data-rw-ref") && !to.hasChildNodes()) return;
     morphChildren(from, to);
-    syncFormState(from, to);
+    if (from instanceof HTMLInputElement) {
+      syncInput(from, before, { value: to.getAttribute("value") ?? "", checked: to.hasAttribute("checked") });
+    } else if (from instanceof HTMLSelectElement) {
+      syncSelect(from, before, chosen(to));
+    }
   }
 
   function islandMorph(from, to) {
@@ -886,34 +930,104 @@
     // removed when render() stops setting them (all of them, the first time: no code has run yet).
     const ref = to.hasAttribute("data-rw-ref");
     const managed = ref ? from.__rwAttrs : undefined;
+    const keepOpen = keepsOpen(from, to);
     for (const { name } of Array.from(from.attributes)) {
+      if (name === "open" && keepOpen) continue;
       if (to.hasAttribute(name) || (focused && name === "value") || (managed && !managed.has(name))) continue;
       from.removeAttribute(name);
     }
     for (const { name, value } of Array.from(to.attributes)) {
-      if (focused && name === "value") continue;
+      if ((focused && name === "value") || (name === "open" && keepOpen)) continue;
       if (from.getAttribute(name) !== value) from.setAttribute(name, value);
     }
     if (ref) from.__rwAttrs = new Set(Array.from(to.attributes, (a) => a.name));
   }
 
-  function syncFormState(from, to) {
-    if (from instanceof HTMLInputElement) {
-      if (from.type === "file") return;  // the chosen files are the browser's: the server never has them
-      if (from.type === "checkbox" || from.type === "radio") from.checked = to.hasAttribute("checked");
-      else if (document.activeElement !== from) {
-        const v = to.getAttribute("value") ?? "";
-        if (from.value !== v) from.value = v;
-      }
-    } else if (from instanceof HTMLSelectElement) {
-      if (from.multiple) {
-        const wanted = new Set(Array.from(to.options).filter((o) => o.hasAttribute("selected")).map((o) => o.value));
-        for (const o of from.options) o.selected = wanted.has(o.value);
-      } else {
-        const selected = Array.from(to.options).find((o) => o.hasAttribute("selected"));
-        if (selected && from.value !== selected.value) from.value = selected.value;
-      }
+  // Whether an element opened or closed in the browser stays so. A modal does: showModal() set its attribute, and
+  // without it the dialog would be invisible and still block the page. A <details> does until the server's own
+  // value changes; that value is noted when the visitor first uses it.
+  document.addEventListener("click", (e) => {
+    const details = e.target instanceof Element ? e.target.closest("summary")?.parentElement : null;
+    if (details?.localName === "details" && details.__rwOpen === undefined) details.__rwOpen = details.open;
+  }, true);
+
+  function keepsOpen(from, to) {
+    if (from.localName === "dialog") return from.matches(":modal");
+    if (from.localName !== "details" || from.__rwOpen === undefined) return false;
+    if (from.__rwOpen === to.hasAttribute("open")) return true;
+    delete from.__rwOpen;
+    return false;
+  }
+
+  // What a visitor typed, ticked or chose is theirs until the server has another value for the field than the one
+  // it sent before, or answers the field's own event: a message pushed to the page must not empty a half-filled
+  // form. The value sent before is in the attributes, which typing does not change; a value that was held back
+  // while the visitor was in the field is in __rwValue (null once the field shows something else).
+  function served(el) {
+    if (el instanceof HTMLSelectElement) {
+      return { field: fieldOf(el), value: chosen(el), live: Array.from(el.selectedOptions, (o) => o.value) };
     }
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return null;
+    const value = el.__rwValue !== undefined ? el.__rwValue : el.defaultValue;
+    return { field: fieldOf(el), value, checked: el.defaultChecked };
+  }
+
+  const isTick = (el) => el.type === "checkbox" || el.type === "radio";
+
+  // Which field of the form an element is. A box is told from the others of its group by its value.
+  function fieldOf(el) {
+    return [el.type, el.id, el.name, isTick(el) ? el.defaultValue : ""].join("\n");
+  }
+
+  function chosen(select) {
+    return Array.from(select.options).filter((o) => o.hasAttribute("selected")).map((o) => o.value);
+  }
+
+  function takesServerValue(el, before) {
+    if (answered && (answered.el === el || (answered.name === "submit" && answered.el.contains(el)))) return true;
+    return before.field !== fieldOf(el) || (shifted && !isOnlyOne(el));
+  }
+
+  // With rows added to or removed from a list without keys, the third row's box may now be another record's: only
+  // a field that is the only one of its name is surely still the same.
+  function isOnlyOne(el) {
+    if (el.id) return true;
+    const value = isTick(el) ? `[value="${CSS.escape(el.defaultValue)}"]` : "";
+    return Boolean(el.name) && document.querySelectorAll(`[name="${CSS.escape(el.name)}"]${value}`).length === 1;
+  }
+
+  function syncInput(el, before, now) {
+    if (el.type === "file") return;  // the chosen files are the browser's: the server never has them
+    const takes = takesServerValue(el, before);
+    if (isTick(el)) {
+      if (takes || before.checked !== now.checked) el.checked = now.checked;
+      return;
+    }
+    if (!takes && before.value === now.value) return;
+    if (document.activeElement === el) {
+      el.__rwValue = el.value === now.value ? now.value : null;
+      return;
+    }
+    delete el.__rwValue;
+    el.defaultValue = now.value;
+    if (el.value !== now.value) el.value = now.value;
+  }
+
+  // The options may have changed around the choice, so it is made again either way, by value.
+  function syncSelect(select, before, now) {
+    const has = (value) => Array.from(select.options).some((o) => o.value === value);
+    const kept = !takesServerValue(select, before) && before.value.join("\n") === now.join("\n")
+      && (select.multiple || before.live.length > 0) && before.live.every(has);
+    const wanted = kept ? before.live : now;
+    if (select.multiple) for (const o of select.options) o.selected = wanted.includes(o.value);
+    else if (wanted.length && select.value !== wanted[0]) select.value = wanted[0];
+  }
+
+  // How many children without a key there are of each tag: another number means that they may have moved up or down.
+  function unkeyed(nodes) {
+    const counts = {};
+    for (const n of nodes) if (n.nodeType === 1 && keyOf(n) === null) counts[n.localName] = (counts[n.localName] || 0) + 1;
+    return counts;
   }
 
   function morphChildren(parent, next) {
@@ -921,8 +1035,9 @@
     const keyed = new Map();
     for (const n of oldNodes) { const k = keyOf(n); if (k !== null) keyed.set(k, n); }
     const used = new Set();
+    const was = unkeyed(oldNodes), will = unkeyed(next.childNodes);
     let cursor = 0;
-    Array.from(next.childNodes).forEach((n, idx) => {
+    const placed = Array.from(next.childNodes, (n) => {
       const k = keyOf(n);
       let match = null;
       if (k !== null) {
@@ -933,12 +1048,21 @@
         const c = oldNodes[cursor];
         if (c && same(c, n)) { match = c; cursor++; }
       }
-      let node = n;
-      if (match) { used.add(match); morph(match, n); node = match; }
-      const at = parent.childNodes[idx];
-      if (at !== node) parent.insertBefore(node, at || null);
+      if (!match) return n;
+      used.add(match);
+      const outer = shifted;
+      shifted = k === null && (outer || was[n.localName] !== will[n.localName]);
+      morph(match, n);
+      shifted = outer;
+      return match;
     });
+    // What is gone leaves first, so that the rows after a deleted one stay where they are: moving an element
+    // blurs it and resets what is scrolled inside it.
     for (const n of oldNodes) if (!used.has(n) && n.parentNode === parent) parent.removeChild(n);
+    let at = parent.firstChild;
+    for (const node of placed) {
+      if (node === at) at = at.nextSibling; else parent.insertBefore(node, at);
+    }
   }
 
   // ---- declarative client operations -----------------------------------------------------
@@ -946,6 +1070,12 @@
     if (sel === null || sel === undefined) return [el];
     if (sel.startsWith("closest:")) { const t = el.closest(sel.slice(8)); return t ? [t] : []; }
     return Array.from(document.querySelectorAll(sel));
+  }
+
+  // js.set_attr() refuses these on the server. Markup that a page inserts (unsafe_html) can hold an operation too.
+  function setAttr(el, name, value) {
+    if (/^on|^srcdoc$/i.test(name) || /^\s*(javascript|vbscript|data):/i.test(value)) return;
+    el.setAttribute(name, value);
   }
 
   function setTheme(mode) {
@@ -959,8 +1089,8 @@
     toggle_class: (el, sel, cls) => targets(el, sel).forEach((t) => t.classList.toggle(cls)),
     add_class: (el, sel, cls) => targets(el, sel).forEach((t) => t.classList.add(cls)),
     remove_class: (el, sel, cls) => targets(el, sel).forEach((t) => t.classList.remove(cls)),
-    set_attr: (el, sel, name, value) => targets(el, sel).forEach((t) => t.setAttribute(name, value)),
-    toggle_attr: (el, sel, name, on, off) => targets(el, sel).forEach((t) => t.setAttribute(name, t.getAttribute(name) === on ? off : on)),
+    set_attr: (el, sel, name, value) => targets(el, sel).forEach((t) => setAttr(t, name, value)),
+    toggle_attr: (el, sel, name, on, off) => targets(el, sel).forEach((t) => setAttr(t, name, t.getAttribute(name) === on ? off : on)),
     focus: (el, sel) => { const t = targets(el, sel)[0]; if (t) t.focus(); },
     confirm: (_el, _sel, message) => window.confirm(message),
     optimistic: (el, _sel, json) => {
@@ -1232,7 +1362,8 @@
     emit(document, "rw:navigating", { url });
     document.documentElement.setAttribute("aria-busy", "true");
     try {
-      const res = await fetch(url, { credentials: "same-origin", headers: { Accept: "text/html" }, signal: abort.signal });
+      // same-origin: a link of ours that redirects to another site fails here, and is then loaded as a normal page.
+      const res = await fetch(url, { mode: "same-origin", credentials: "same-origin", headers: { Accept: "text/html" }, signal: abort.signal });
       if (!(res.headers.get("Content-Type") || "").includes("text/html")) throw new Error("not a page");
       const doc = new DOMParser().parseFromString(await res.text(), "text/html");
       if (abort.signal.aborted) return;
@@ -1247,8 +1378,13 @@
     }
   }
 
+  function anchorOf(url) {
+    const hash = new URL(url).hash.slice(1);
+    try { return decodeURIComponent(hash); } catch { return hash; }  // "#100%" is no escape
+  }
+
   function swap(doc, url, push) {
-    const nextManifest = doc.getElementById("rw-manifest");
+    const nextManifest = doc.querySelector(MANIFEST);
     if (!nextManifest) { location.assign(url); return; }  // a page without the runtime
     const next = JSON.parse(nextManifest.textContent);
     if (next.full) { location.assign(url); return; }  // its scripts need a real page load
@@ -1264,16 +1400,23 @@
     rev = M.rev;
     lastSeq = M.seq || 0;
     busy = false;
+    inFlight = null;
+    retryMs = 0;
+    document.documentElement.removeAttribute("data-rw-busy");
     if (push) history.pushState(null, "", url);
     here = location.pathname + location.search;
     document.title = doc.title;
+    for (const name of ["lang", "dir"]) {
+      const value = doc.documentElement.getAttribute(name);
+      if (value === null) document.documentElement.removeAttribute(name); else document.documentElement.setAttribute(name, value);
+    }
     const description = doc.querySelector('meta[name="description"]');
     const current = document.querySelector('meta[name="description"]');
     if (description && current) current.setAttribute("content", description.getAttribute("content") || "");
     else if (description) document.head.appendChild(document.importNode(description, true));
     else if (current) current.remove();
-    document.getElementById("rw-styles").textContent = doc.getElementById("rw-styles").textContent;
-    const keep = document.getElementById("rw-manifest");
+    document.querySelector(STYLES).textContent = doc.querySelector(STYLES).textContent;
+    const keep = document.querySelector(MANIFEST);
     for (const n of Array.from(document.body.childNodes)) if (n !== keep && n.nodeName !== "SCRIPT") n.remove();
     keep.textContent = nextManifest.textContent;
     for (const n of Array.from(doc.body.childNodes)) {
@@ -1282,12 +1425,20 @@
     }
     load(Array.from(doc.querySelectorAll("script[data-rw-load]"), (s) => s.getAttribute("src")));
     openStream();
-    const hash = new URL(url).hash;
-    const anchor = hash && document.getElementById(decodeURIComponent(hash.slice(1)));
+    const anchor = document.getElementById(anchorOf(url));
     if (anchor) anchor.scrollIntoView(); else window.scrollTo(0, 0);
     const heading = document.querySelector("main, h1");
     if (heading) { if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1"); heading.focus({ preventScroll: true }); }
     emit(document, "rw:navigated", { url });
+  }
+
+  // Arguments as FastAPI reads them from a query string: a list repeats its name, and null is left out.
+  function queryOf(args) {
+    const query = new URLSearchParams();
+    for (const [name, value] of Object.entries(args)) {
+      for (const one of Array.isArray(value) ? value : [value]) if (one !== null && one !== undefined) query.append(name, one);
+    }
+    return query;
   }
 
   // ---- public hook for custom scripts ------------------------------------------------------
@@ -1295,7 +1446,7 @@
   window.rational = {
     version: PROTOCOL,
     // For islands.js (client components); not a public API.
-    _morphChildren: morphChildren,
+    _morphChildren: (parent, next) => keepingFocus(() => morphChildren(parent, next)),
     _runOps: runOps,
     _go: (url) => { if (isSameOrigin(url)) go(url.startsWith("/") ? (M.base || "") + url : url); },
     get _debug() { return Boolean(M.debug); },
@@ -1312,7 +1463,7 @@
       let url = options && options.path
         ? (M.base || "") + options.path
         : `${M.api}/${encodeURIComponent(service)}/${encodeURIComponent(method)}`;
-      if (bodyless && args) url += "?" + new URLSearchParams(args);
+      if (bodyless && args) url += "?" + queryOf(args);
       const send = () => fetch(url, {
         method: verb,
         credentials: "same-origin",

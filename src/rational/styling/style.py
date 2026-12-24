@@ -17,11 +17,44 @@ Length: TypeAlias = int | float | str
 Color: TypeAlias = str
 
 UNSAFE_VALUE = re.compile(r"[;{}<>]|/\*")
+_NESTING = re.compile(r"[\"'()\[\]\\]")
 RAW_PROPERTY = re.compile(r"^-{0,2}[a-zA-Z][a-zA-Z0-9-]*$")
 
 
 class StyleError(ValueError):
     """An invalid or unsafe style value."""
+
+
+def check_value(name: str, value: str) -> None:
+    """Raise ``StyleError`` for a CSS value that could reach out of its declaration.
+
+    That is one that ends it (``;``, a brace) or that swallows what follows: a page's rules share one style
+    sheet, so an open quote or bracket would switch off every rule after it.
+    """
+    if UNSAFE_VALUE.search(value) or (_NESTING.search(value) and not _is_closed(value)):
+        raise StyleError(f"unsafe characters in {name}={value!r}")
+
+
+def _is_closed(value: str) -> bool:
+    """Whether every quote and bracket that ``value`` opens is closed in it, and it does not end in a backslash."""
+    closers: list[str] = []
+    quote = ""
+    chars = iter(value)
+    for char in chars:
+        if char == "\\":
+            if next(chars, None) is None:
+                return False
+        elif quote:
+            if char in "\n\r\f":
+                return False
+            quote = "" if char == quote else quote
+        elif char in "\"'":
+            quote = char
+        elif char in "([":
+            closers.append(")" if char == "(" else "]")
+        elif char in ")]" and (not closers or closers.pop() != char):
+            return False
+    return not quote and not closers
 
 
 PSEUDO_FIELDS = ("hover", "focus", "focus_visible", "active", "disabled", "placeholder")
@@ -148,8 +181,8 @@ class Style:
                 continue
             if name == "line_clamp" and (isinstance(value, bool) or not isinstance(value, int)):
                 raise StyleError(f"line_clamp must be a number of lines, not {value!r}")
-            if isinstance(value, str) and UNSAFE_VALUE.search(value):
-                raise StyleError(f"unsafe characters in {name}={value!r}")
+            if isinstance(value, str):
+                check_value(name, value)
             if name in MAPPING_FIELDS:
                 frozen = MappingProxyType(dict(value))
                 object.__setattr__(self, name, frozen)
@@ -159,8 +192,7 @@ class Style:
         for prop, raw_value in (self.raw or {}).items():
             if not RAW_PROPERTY.match(prop):
                 raise StyleError(f"invalid raw CSS property {prop!r}")
-            if UNSAFE_VALUE.search(str(raw_value)):
-                raise StyleError(f"unsafe characters in raw[{prop!r}]={raw_value!r}")
+            check_value(f"raw[{prop!r}]", str(raw_value))
         key = tuple((name, _key_of(value)) for name, value in items)
         object.__setattr__(self, "_items", tuple(items))
         object.__setattr__(self, "_key", key)

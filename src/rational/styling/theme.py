@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from .responsive import DEFAULT_BREAKPOINTS
+from .style import check_value
 
 ThemeMode = Literal["light", "dark", "system"]
 
@@ -59,10 +61,17 @@ SHADOWS = {
     "lg": "0 12px 32px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.06)",
 }
 
+_TOKEN = re.compile(r"[\w-]+", re.ASCII)
+
 
 @dataclass(frozen=True)
 class Theme:
-    """A named set of colors (``light`` and ``dark``) and scales for space, radius, font size, fonts and shadows."""
+    """A named set of colors (``light`` and ``dark``) and scales for space, radius, font size, fonts and shadows.
+
+    Raises:
+        ValueError: a color is missing, or a token's name or value could not be written into the style sheet
+            safely (a tenant's own colors may come from a form).
+    """
 
     name: str
     light: Mapping[str, str]
@@ -80,6 +89,12 @@ class Theme:
             missing = set(COLOR_TOKENS) - set(getattr(self, mode))
             if missing:
                 raise ValueError(f"theme {self.name!r} ({mode}) is missing colors: {sorted(missing)}")
+        for scale in ("light", "dark", "space", "radius", "font_size", "fonts", "shadows"):
+            for token, value in getattr(self, scale).items():
+                if not _TOKEN.fullmatch(token):
+                    raise ValueError(f"theme {self.name!r}: {token!r} cannot be the name of a {scale} token")
+                check_value(f"{scale}[{token!r}]", str(value))
+        check_value("motion", self.motion)
 
     def with_colors(self, *, light: Mapping[str, str] | None = None, dark: Mapping[str, str] | None = None) -> Theme:
         """Return a copy with some color tokens overridden (or new ones added)."""
@@ -187,8 +202,8 @@ BASE_CSS = (
 # plain text. The conditions come from the framework's default breakpoints, the one place the widths
 # live, so nothing copies them by hand to drift.
 _OPEN_FROM_CSS = "".join(
-    f'@media {bp.condition()}{{.rw-disclosure[data-open-from={name}]>summary{{display:none}}'
-    f'.rw-disclosure[data-open-from={name}]::details-content{{content-visibility:visible;display:contents}}}}'
+    f"@media {bp.condition()}{{.rw-disclosure[data-open-from={name}]>summary{{display:none}}"
+    f".rw-disclosure[data-open-from={name}]::details-content{{content-visibility:visible;display:contents}}}}"
     for name, bp in sorted(DEFAULT_BREAKPOINTS.items(), key=lambda item: item[1].sort_key())
 )
 

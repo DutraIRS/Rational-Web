@@ -893,7 +893,7 @@ def _own_cookie_app():
             return {"pong": True}
 
     client = TestClient(app)
-    client.http.cookies.set("me", app.signer("rational.cookie").sign("ada"))
+    client.http.cookies.set("me", app.signer("rational.cookie:me").sign("ada"))
     return app, client, deleted
 
 
