@@ -3,7 +3,7 @@
 from .account import SignInForm
 from .database import Base, create_tables, database
 from .money import price
-from .order import CheckoutForm, Order, OrderLine, OrderLineOut, OrderOut
+from .order import CheckoutForm, Order, OrderLine, OrderLineOut, OrderOut, OrderStatus
 from .product import SORTS, Product, ProductOut, Sort
 
 __all__ = [
@@ -14,6 +14,7 @@ __all__ = [
     "OrderLine",
     "OrderLineOut",
     "OrderOut",
+    "OrderStatus",
     "Product",
     "ProductOut",
     "SignInForm",

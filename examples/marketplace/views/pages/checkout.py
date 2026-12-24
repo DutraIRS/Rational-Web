@@ -18,6 +18,7 @@ from rational import (
     Textarea,
     h,
     js,
+    redirect,
 )
 
 from models import CheckoutForm, ProductOut, price
@@ -48,6 +49,8 @@ class CartPage(CartAware, Page):
             self.products = await self.use(ShopService).products_by_id(list(self.cart_items()))
             return
         self.empty_cart()
+        if order.pay_url:
+            raise redirect(order.pay_url)  # to Stripe, which sends the customer back to /orders
         self.navigate(f"/orders?placed={order.id}")
 
     def line(self, product: ProductOut, quantity: int):

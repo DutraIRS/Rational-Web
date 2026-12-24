@@ -7,7 +7,7 @@ the REST API directly (``pip install`` nothing extra)::
     from rational.stripe import Stripe
 
     stripe = Stripe(app, secret_key=STRIPE_SECRET_KEY, webhook_secret=STRIPE_WEBHOOK_SECRET,
-                    base_url="https://shop.example")
+                    base_url="https://shop.example", api_version="2026-12-16.endive")
 
     ButtonLink("Upgrade", href=stripe.checkout_url(     # a signed link; Stripe is called on click
         self.context,                                    # only this visitor's browser can use it
@@ -44,3 +44,42 @@ sends the customer back). Webhook handlers run only after the ``Stripe-Signature
 against the raw request body, and calls signed more than five minutes earlier are refused; a call
 replayed within those five minutes is not. Without ``webhook_secret`` every webhook call is refused. Point Stripe at ``https://shop.example/stripe/webhook``. Stripe may send
 an event more than once: make handlers idempotent (record ``event["id"]``).
+
+The marketplace example is a complete shop that does this, stock included (:doc:`../examples/marketplace`).
+
+The version of Stripe's API
+---------------------------
+
+Stripe changes its API in dated versions, and each account has a default one. A new version can refuse what an
+older one took: ``payment_method_types=["card"]`` creates a checkout in ``2025-03-31.basil`` and is an error in
+``2026-12-16.endive``, which calls it ``allowed_payment_method_types``. Set ``api_version`` to the version you
+tested with, and your code keeps working when the account's default changes, or on another account.
+
+Webhook events are not answers to your calls, so ``api_version`` does not reach them: they come in the version of
+the webhook endpoint, chosen when you create it at Stripe. Choose the same one.
+
+A call that must not happen twice
+---------------------------------
+
+When the answer to a call is lost (a timeout, a restart), you cannot know whether Stripe did what you asked. Give a
+call that moves money an ``idempotency_key``, and send it again with the same one::
+
+    await stripe.request("POST", "/v1/refunds", payment_intent=paid, idempotency_key=f"refund-order-{order.id}")
+
+Stripe does it once, and answers a repeat with the first answer for at least 24 hours, errors included. The other
+parameters must be the same too. ``stripe.checkout(..., idempotency_key=...)`` gives an order one payment page
+however often you ask for it, so it cannot be paid twice.
+
+Trying it on your machine
+-------------------------
+
+Use the keys of Stripe's test mode (``sk_test_...``), and the card number ``4242 4242 4242 4242`` with any later date
+and any code. Stripe cannot reach your machine, so let its command-line tool pass the webhooks on::
+
+    $ stripe listen --forward-to localhost:8000/stripe/webhook
+
+It prints the ``whsec_...`` secret to use as ``webhook_secret`` meanwhile. ``stripe listen`` needs a key that may
+use it: a restricted key without that permission is refused.
+
+The customer often returns before the webhook arrives. Do not take ``success_url`` as proof of payment, since anybody
+can open it: say that the payment is being confirmed, and look again.

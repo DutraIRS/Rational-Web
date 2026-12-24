@@ -443,9 +443,10 @@
       while (held.length && held[0].seq < seq) apply(held.shift());
       apply(data, { handler: item.handler, event: item.name, payload: item.payload, ms: performance.now() - started }, item);
       while (held.length) apply(held.shift());
-      if (data.error) { rollback(item, data); showError(data.error, el); }
+      if (data.error) { rollback(item, data); showError(data.error, el, quiet || Boolean(item.row)); }
       else if (el && item.name === "submit") clearErrors(el);
       else if (el) { const field = el.closest("[data-rw-field]"); if (field) clearErrors(field); }
+      if (!data.error && !quiet) dropNotice();
       if (item.file) uploadStatus(item, data.error ? "error" : "done", data.error);
     } catch (err) {
       if (mine !== epoch) return;
@@ -453,7 +454,9 @@
       rollback(item, null);
       const message = say("offline", "Could not reach the server");
       if (item.file) uploadStatus(item, "error", { code: "offline", message });
-      emit(document, "rw:offline", { error: String(err), message });
+      const handled = !emit(document, "rw:offline", { error: String(err), message });
+      // After a moment: leaving the page also ends its requests, and is nothing to report.
+      if (!handled && !quiet && !item.row) setTimeout(() => { if (mine === epoch) notify(message, el); }, 300);
       if (M.debug) console.error("[rational]", err);
     } finally {
       if (el) el.removeAttribute("aria-busy");
@@ -771,6 +774,7 @@
     if (data.csrf) M.csrf = data.csrf;
     if (data.css_reset) dropCss();  // data.css is then every rule the page uses, and its patch is the whole page
     if (data.css && data.css.length) insertCss(data.css);
+    if (notice?.closest("dialog")) dropNotice();  // in a component: patches expect only what the server sent
     answered = item || null;
     const fits = keepingFocus(() => applyPatches(data.patches || []));
     answered = null;
@@ -812,7 +816,8 @@
   }
 
   // ---- errors ------------------------------------------------------------------------------
-  function showError(error, el) {
+  // Under the fields it is about; else, unless it is ``shown`` elsewhere or the page has its own way, in a notice.
+  function showError(error, el, shown = false) {
     const form = el && el.closest("form, [data-rw-field]");  // a control outside a form has its own wrapper
     if (error.code === "validation_error" && form) {
       clearErrors(form);
@@ -823,11 +828,12 @@
         if (field && field.type === "hidden") field = field.closest("[data-rw-combobox]")?.querySelector("[role=combobox]") ?? null;
         const slot = form.querySelector(`[data-rw-error-for="${CSS.escape(name)}"]`);
         if (field) { field.setAttribute("aria-invalid", "true"); first = first || field; }
-        if (slot) { slot.textContent = d.message; slot.hidden = false; }
+        if (slot) { slot.textContent = d.message; slot.hidden = false; shown = true; }
       }
       if (first) first.focus();
     }
-    emit(el || document, "rw:error", error);
+    const handled = !emit(el || document, "rw:error", error);
+    if (!handled && !shown && !error.debug) notify(error.message, el);  // with debug, dev.js shows the traceback
     if (M.debug && error.code !== "validation_error") console.warn("[rational]", error.code, error.message);
   }
 
@@ -836,8 +842,39 @@
     for (const s of form.querySelectorAll("[data-rw-error-for]")) { s.textContent = ""; s.hidden = true; }
   }
 
+  /** False when a listener called preventDefault(). */
   function emit(target, type, detail) {
-    target.dispatchEvent(new CustomEvent(type, { bubbles: true, detail }));
+    return target.dispatchEvent(new CustomEvent(type, { bubbles: true, cancelable: true, detail }));
+  }
+
+  // ---- notices ---------------------------------------------------------------------------
+  // One line at the bottom of the window about what the visitor just did, when it failed and nothing else on the
+  // page says so. It leaves after a while, on a click, or when the next event succeeds.
+  const NOTICE_MS = 10000;
+  let notice = null;
+  let noticeTimer = 0;
+
+  function notify(message, near) {
+    dropNotice();
+    notice = document.createElement("div");
+    notice.setAttribute("role", "alert");
+    notice.setAttribute("data-rw-notice", "");
+    notice.style.cssText = "position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);z-index:1000;" +
+      "box-sizing:border-box;width:max-content;max-width:min(32rem,calc(100vw - 2rem));padding:.75rem 1rem;cursor:pointer;" +
+      "border:1px solid var(--rw-color-border,GrayText);border-left:4px solid var(--rw-color-danger,#c62828);border-radius:8px;" +
+      "background:var(--rw-color-surface,Canvas);color:var(--rw-color-on-surface,CanvasText);box-shadow:0 8px 24px rgb(0 0 0/.2)";
+    notice.textContent = message;
+    notice.addEventListener("click", (e) => { e.stopPropagation(); dropNotice(); });
+    // Behind an open dialog it would be covered, and screen readers would not announce it.
+    const dialog = near && near.isConnected ? near.closest("dialog[open]") : null;
+    (dialog || document.body).append(notice);
+    noticeTimer = setTimeout(dropNotice, NOTICE_MS);
+  }
+
+  function dropNotice() {
+    clearTimeout(noticeTimer);
+    notice?.remove();
+    notice = null;
   }
 
   // ---- fine-grained edits ----------------------------------------------------------------

@@ -13,7 +13,7 @@ and the documentation walks through every example file by file.
 | [todos](todos/) | Multi-user todo lists | Databases, services, per-user isolation, the JSON API |
 | [blog](blog/) | A blog with an editor | Path parameters, safe rich text, live preview, RSS |
 | [user-platform](user-platform/) | Accounts, roles and an admin area | Password hashing, authenticators, `FieldError`, access control |
-| [marketplace](marketplace/) | A shop with a cart and checkout | Session state, transactions, money, overselling |
+| [marketplace](marketplace/) | A shop with a cart, checkout and payments | Session state, transactions, Stripe, overselling |
 | [social-network](social-network/) | Posts, likes, follows and timelines | Relational queries without N+1, local updates |
 
 ## Running an example

@@ -20,6 +20,14 @@ How to upgrade
 The versions below are in the order you meet them. If you skip a release, do the steps of every release you
 skipped.
 
+Next version
+------------
+
+* **An event that fails shows a notice.** When a handler raises, a ``@limit`` refuses or the server cannot be
+  reached, the browser runtime shows the message at the bottom of the window. If your app already shows it, from
+  a listener of its own for ``rw:error`` or ``rw:offline``, visitors now see it twice: call
+  ``event.preventDefault()`` in that listener. :doc:`troubleshooting` has an example.
+
 Version 0.7.0a1
 ---------------
 
