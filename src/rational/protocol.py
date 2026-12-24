@@ -240,7 +240,8 @@ async def _handle(
 ) -> tuple[Response, bool]:
     """Run the event's handler on its page: the reply with what changed, and whether the handler ran to the end."""
     runtime.refresh_session_state()
-    (owner, handler_fn, _) = runtime.handlers.get(event.handler, (None, None, None))
+    handler = runtime.handlers.get(runtime.handlers.find(event.handler) or "")
+    owner = handler.component if handler is not None else None
     before = _plain_attributes(owner) if app.debug and owner is not None else {}
     error, status = await _dispatch(app, runtime, event, request, ctx, limited)
     patches: list[dict[str, Any]] = []
@@ -251,7 +252,7 @@ async def _handle(
         failure = await _failure(app, runtime, e, request, ctx, event.handler)
         if failure[0] is not None:
             error, status = failure
-    handler_name = getattr(handler_fn, "__qualname__", event.handler)
+    handler_name = getattr(handler and handler.call, "__qualname__", event.handler)
     _warn_about_silent_changes(app, runtime, owner, before, handler_name, patches, error)
     response = await _reply(app, runtime, ctx, patches, error, status)
     await app.finish(request, response, ctx)

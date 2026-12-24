@@ -77,7 +77,13 @@ def app():
     return app
 
 
-def post_event(client, view, handler="c1.1", **overrides):
+def clicks(view, label):
+    """The id of the handler that the button ``label`` runs."""
+    return view.find(label, "click").attrs["data-rw-on-click"]
+
+
+def post_event(client, view, handler=None, **overrides):
+    handler = clicks(view, "Increment") if handler is None else handler
     body = {
         "v": 1,
         "page": view.manifest["page"],
@@ -178,7 +184,8 @@ def test_event_revision_prevents_duplicate_mutations(app):
     page = client.open("/")
     original_revision = page.manifest["rev"]
     page.click("Increment")
-    request = {"v": 1, "page": page.manifest["page"], "rev": original_revision, "handler": "c1.1", "payload": {}}
+    request = {"v": 1, "page": page.manifest["page"], "rev": original_revision, "payload": {}}
+    request["handler"] = clicks(page, "Increment")
     headers = {"X-RW-CSRF": page.manifest["csrf"]}
 
     replay = client.http.post("/_rational/event", json=request, headers=headers)
@@ -195,7 +202,7 @@ def test_testing_client_accepts_stale_revision_responses(app):
     page.click("Increment")
     page.manifest["rev"] = original_revision
 
-    replay = page.fire("c1.1", {})
+    replay = page.fire(clicks(page, "Increment"), {})
 
     assert replay["error"]["code"] == "stale_revision"
     assert "Count: 1" in page.text
@@ -261,19 +268,32 @@ def test_malformed_and_oversized_events(app):
     assert client.http.post("/_rational/event", content=b"x" * 70_000).status_code == 413
 
 
-def test_handler_ids_cannot_reach_arbitrary_methods(app):
+@pytest.mark.parametrize(
+    "forged",
+    [
+        lambda real: "increment",
+        lambda real: "__init__",
+        lambda real: "c1.1",
+        lambda real: "c1.99~",
+        lambda real: "",
+        lambda real: "~",
+        lambda real: ".",
+        lambda real: real.replace("c1.", "c0.", 1),
+        lambda real: "c1." + "a" * 7 + ".1~",
+    ],
+)
+def test_handler_ids_cannot_reach_arbitrary_methods(app, forged):
     client = TestClient(app)
     page = client.open("/")
-    for handler in ("increment", "c1.99", "c0.1", "__init__"):
-        data = post_event(client, page, handler=handler).json()
-        assert data["error"]["code"] == "stale"
+    data = post_event(client, page, handler=forged(clicks(page, "Increment"))).json()
+    assert data["error"]["code"] == "stale"
     assert "Count: 0" in page.text
 
 
 def test_internal_errors_are_not_leaked(app):
     client = TestClient(app)
     page = client.open("/")
-    response = post_event(client, page, handler="c1.2")
+    response = post_event(client, page, handler=clicks(page, "Boom"))
     assert response.status_code == 500
     assert "secret" not in response.text and response.json()["error"]["code"] == "internal"
 

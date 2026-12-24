@@ -222,7 +222,7 @@ def test_a_csrf_header_with_non_ascii_bytes_is_refused_not_a_crash():
 
     client = TestClient(app)
     page = client.open("/")
-    body = {"v": 1, "page": page.manifest["page"], "rev": 0, "handler": "c0.1", "payload": {}}
+    body = {"v": 1, "page": page.manifest["page"], "rev": 0, "handler": "any", "payload": {}}
     reply = client.http.post("/_rational/event", json=body, headers={"x-rw-csrf": b"\xc3\xa9"})
     assert reply.status_code == 403 and reply.json()["error"]["code"] == "csrf"
 

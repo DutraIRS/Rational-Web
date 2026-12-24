@@ -147,10 +147,31 @@ A component's identity is its position: ``parent/ClassName:index``, or
 same identity and class is **reused** — its state survives and its props are refreshed.
 Always pass ``key=`` for items in lists or conditional branches, as you would in React.
 
-Elements need one too when a list's rows hold handlers or fields: ``h("li", ..., key=str(todo.id))``. A click
-can be on its way while the page is drawn again. With a key, its handler is the one of the row that was
-clicked, or none if that row is gone. Without, rows are told apart by position alone, and the click may
-reach the row that took its place.
+Give elements one too when a list's rows hold handlers or fields: ``h("li", ..., key=str(todo.id))``. The browser
+then moves the row instead of rewriting it, so the focus and the text typed in it stay with it.
+
+.. _handler-identity:
+
+Which row a click reaches
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A click can be on its way while the page is drawn again: a double click, or a push at the same moment. It runs the
+function it was sent for, on the row it was sent for, or nothing. In the last case the page is refreshed and
+the browser says "This part of the page changed; it has been refreshed". A click never reaches the row or the
+button that took its place.
+
+The row is known by its ``key=`` or, without one, by what its handler captured::
+
+   Button("Delete", on_click=lambda todo=todo: self.delete(todo))       # todo.id, or todo["id"]
+   Button("Delete", on_click=partial(self.delete, todo.id))             # a parameter named id or ..._id
+   Button("Delete", on_click=lambda name=name: self.delete(name))       # the text itself
+
+The rest of what a handler captured may change in the meantime: with
+``lambda text=self.text: self.add(text)``, a click that was sent before the last key press adds the new text.
+
+Two things say nothing about the row: its number (``lambda i=i: self.delete(i)``), and an object without an ``id`` or
+``pk`` attribute. Then a click can reach the row that moved there. ``--dev`` warns when such a list changes, and names
+the component and the handler. Pass ``key=``.
 
 Events
 ------

@@ -157,8 +157,8 @@ async def _admit(
     runtime, session = found
     if not csrf_ok(request, session):
         return _error(403, "csrf", Message("rw.error.csrf"), Context(app, request))
-    rule = runtime.upload_rules.get(handler)
-    if rule is None or handler not in runtime.handlers:
+    rule = runtime.upload_rules.get(runtime.handlers.find(handler) or "")
+    if rule is None:
         return _error(409, "stale", Message("rw.upload.input_changed"), Context(app, request))
     if rev != runtime.revision:
         return _stale(runtime, Message("rw.event.changed_elsewhere"), Context(app, request))
@@ -185,7 +185,9 @@ async def _count(app: App, runtime: PageRuntime, ctx: Context, handler: str, cos
         await app.limiter.hit("rational.uploads", limits.upload_limit, ctx)
     if limits.upload_quota_limit is not None:
         await app.limiter.hit("rational.upload_bytes", limits.upload_quota_limit, ctx, cost)
-    await app.limiter.check(runtime.handlers[handler][1], ctx)  # the handler's @limit
+    called = runtime.handlers.get(runtime.handlers.find(handler) or "")
+    if called is not None:  # else the page changed since: running the event will say so
+        await app.limiter.check(called.call, ctx)  # the handler's @limit
 
 
 async def _top_up(app: App, ctx: Context, declared: int, size: int) -> None:

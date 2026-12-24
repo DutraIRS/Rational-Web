@@ -261,10 +261,11 @@ def _summary(view: GridView, count: int, total: int, pages: int, loading: bool) 
     return render_text("rw.grid.rows", first=first, last=last, count=total, page=view.page, pages=pages)
 
 
-def _pager_button(label: str, target: int | None, on_page: Callable[[int], Any] | None) -> Node:
+def _pager_button(key: Literal["previous", "next"], target: int | None, on_page: Callable[[int], Any] | None) -> Node:
+    label = render_text("rw.grid.previous" if key == "previous" else "rw.grid.next")
     if target is None or on_page is None:  # still focusable, so a keyboard user does not lose their place
-        return Button(label, variant="outline", size="sm", aria_disabled="true", style=UNAVAILABLE)
-    return Button(label, variant="outline", size="sm", on_click=forwarding(on_page, target))
+        return Button(label, variant="outline", size="sm", aria_disabled="true", style=UNAVAILABLE, key=key)
+    return Button(label, variant="outline", size="sm", on_click=forwarding(on_page, target), key=key)
 
 
 def _pager(
@@ -277,8 +278,8 @@ def _pager(
     buttons = (
         h(
             "div",
-            _pager_button(render_text("rw.grid.previous"), previous, on_page),
-            _pager_button(render_text("rw.grid.next"), following, on_page),
+            _pager_button("previous", previous, on_page),
+            _pager_button("next", following, on_page),
             style=PAGER_BUTTONS,
         )
         if pages > 1

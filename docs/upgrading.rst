@@ -20,6 +20,36 @@ How to upgrade
 The versions below are in the order you meet them. If you skip a release, do the steps of every release you
 skipped.
 
+Next version
+------------
+
+From 0.7.0a1. **Upgrade if a client component calls a** ``@remote`` **method in** ``mount()`` **and keeps the result in a**
+``State``: until now the page's HTML held the whole returned object, whatever the method's return type said. If a method
+like that returned an object with something secret, such as a password hash or a token, treat it as seen by whoever
+opened the page.
+
+What can stop an app that worked:
+
+* **Every** ``@remote`` **method needs a return type.** The app stops when the service is registered, and the error names
+  the method. Annotate it with a model that has only the fields the browser may see. ``-> None`` sends nothing, and
+  ``-> Any`` sends everything, as before.
+* **Submitted choices are checked.** A form with a ``Select``, ``RadioGroup``, ``CheckboxGroup`` or ``Combobox`` is
+  refused if it sends a value that the page did not offer (:ref:`offered-choices`). If a script of yours adds options
+  in the browser, pass ``any_value=True`` to that control.
+* **A quick second click can be refused.** An event runs the function and the row it was sent for, or nothing
+  (:ref:`handler-identity`). A double click on "Follow" follows; it used to follow and unfollow. In ``--dev``, a warning
+  names the lists that still need ``key=``.
+* **New minimums**: FastAPI 0.133, Starlette 1.3.1, pydantic 2.7, cryptography 49 (``rational[crypto]``) and httpx2 2.12
+  (``rational[testing]``). ``rational[testing]`` no longer installs ``httpx``: add it if your tests import it.
+
+In your tests:
+
+* Handler ids look different (``c1.3f09b1e.1~``) and change from one page view to the next. Read them from the page, as
+  ``page.click("Save")`` does, instead of writing them down.
+
+A page that is open while you upgrade, with ``page_snapshots=``, answers its first click with "This part of the page
+changed; it has been refreshed", and works from then on.
+
 Version 0.7.0a1
 ---------------
 

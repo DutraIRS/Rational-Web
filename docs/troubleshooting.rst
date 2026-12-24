@@ -93,8 +93,9 @@ message). The third message is a different case: the page needs ``auth="required
 signed out, in another tab or because the session expired, so the reload leads to the sign-in page.
 
 A fourth message, "This part of the page changed; it has been refreshed" (code ``stale``), is not a 409:
-it comes with status 200. The browser sent a handler id that this version of the page no longer has,
-and the server answered by sending the whole page again. Nothing to fix.
+it comes with status 200. The button or row that was clicked is not on the page any more, as after a double click
+on "Delete", so nothing ran, and the server sent the whole page again. If it comes when a visitor clicks quickly on
+the same button of a list, give the rows ``key=`` (:ref:`handler-identity`).
 
 **What to do.** Nothing for the visitor. If you see it often, look for a second client driving the same
 page view, and for several workers writing the same snapshot: sticky routing avoids that (see

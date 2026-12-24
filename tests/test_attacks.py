@@ -442,7 +442,7 @@ def test_a_disabled_control_runs_nothing():
     app.page("/")(type("Home", (Page,), {"render": render, "save": save}))
     TestClient(app).open("/")
     (runtime,) = app.pages.values()
-    assert [event for _, _, event in runtime.handlers.values()] == ["click"]
+    assert [handler.event for handler in runtime.handlers.values()] == ["click"]
 
 
 @pytest.mark.parametrize("payload", [{}, {"form": None}, {"form": [["name", "x"]]}, {"form": "x"}])

@@ -32,6 +32,12 @@ def _inherit_marks(source: Callable[..., Any], target: Callable[..., Any]) -> No
             setattr(target, name, getattr(source, name))
 
 
+def _stand_for(source: Callable[..., Any], target: Callable[..., Any], field: str = "") -> None:
+    """Make ``target``, which checks what the control ``field`` sent, count as ``source`` everywhere else."""
+    _inherit_marks(source, target)
+    setattr(target, markers.HANDLES, (source, field))
+
+
 def each_handler(value: EventValue, wrap: Callable[[Callable[..., Any]], Callable[..., Any]]) -> EventValue:
     """``value`` (what ``on_change=`` takes) with ``wrap`` applied to each server handler (not to ``js.*``)."""
     if isinstance(value, list):
@@ -60,7 +66,7 @@ def form_of(
         }
         return handler(*bind_payload(handler, "submit", {"form": form}))
 
-    _inherit_marks(handler, submitted)
+    _stand_for(handler, submitted)
     return submitted
 
 
@@ -75,7 +81,7 @@ def one_of(handler: Callable[..., Any], field: str, allowed: Collection[str], me
             raise FieldError(field, message)
         return _call(handler, value)
 
-    _inherit_marks(handler, checked)
+    _stand_for(handler, checked, field)
     return checked
 
 
@@ -91,7 +97,7 @@ def many_of(handler: Callable[..., Any], field: str, allowed: Collection[str], m
                 raise FieldError(field, message)
         return _call(handler, values)
 
-    _inherit_marks(handler, checked)
+    _stand_for(handler, checked, field)
     return checked
 
 
@@ -104,7 +110,7 @@ def text_of(handler: Callable[..., Any], field: str, check: Callable[[str], str 
             raise FieldError(field, complaint)
         return _call(handler, value)
 
-    _inherit_marks(handler, checked)
+    _stand_for(handler, checked, field)
     return checked
 
 
@@ -134,7 +140,7 @@ def a_date(
             raise FieldError(field, f"Choose a date on or before {maximum.isoformat()}.")
         return _call(handler, chosen)
 
-    _inherit_marks(handler, checked)
+    _stand_for(handler, checked, field)
     return checked
 
 

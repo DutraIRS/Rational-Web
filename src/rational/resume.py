@@ -101,6 +101,7 @@ class PageResumer:
             "sid": hashed_id(runtime.session.id),
             "rev": runtime.revision,
             "seq": runtime.seq,
+            "key": runtime.handlers.key,
             "page_state": _usable(runtime.page_state, unsaved_page_state),
             "components": components,
         }
@@ -203,6 +204,8 @@ class PageResumer:
             runtime.id = page_id
             runtime.origin = (route.path, snap["params"])
             runtime.auth = route.auth
+            if "key" in snap:  # not in one that 0.7 or older saved
+                runtime.handlers.use_key(snap["key"])
             runtime.page_state.update(snap["page_state"])
             runtime.restore = snap["components"]
             runtime.resuming = True

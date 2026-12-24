@@ -71,9 +71,12 @@ def state_of(comp: Component) -> dict[str, Any]:
 def snapshot(runtime: PageRuntime) -> dict[str, Any]:
     """The page view's component tree, state and handlers, as JSON data."""
     handlers = {
-        hid: {"component": comp.cid, "method": getattr(fn, "__name__", repr(fn)), "event": event}
-        for hid, (comp, fn, event) in runtime.handlers.items()
+        hid: {"component": h.component.cid, "method": getattr(h.call, "__name__", repr(h.call)), "event": h.event}
+        for hid, h in runtime.handlers.items()
     }
+    runs: dict[str | None, list[str]] = {}
+    for handler in handlers.values():
+        runs.setdefault(handler["component"], []).append(f"{handler['event']}: {handler['method']}")
     components = []
     for cid, comp in runtime.components.items():
         cls = type(comp)
@@ -88,11 +91,7 @@ def snapshot(runtime: PageRuntime) -> dict[str, Any]:
                 "client": bool(getattr(cls, "_rw_client", False)),
                 "props": {name: preview(getattr(comp, name, None)) for name in cls._rw_props},
                 "state": state_of(comp),
-                "handlers": sorted(
-                    f"{handlers[hid]['event']}: {handlers[hid]['method']}"
-                    for hid in runtime.component_handlers.get(cid, ())
-                    if hid in handlers
-                ),
+                "handlers": sorted(runs.get(cid, ())),
             }
         )
     names = {c["id"]: c["name"] for c in components}

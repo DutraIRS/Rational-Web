@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+Five changes can stop an app or a test that worked before. See "Next version" in the upgrade guide.
+
+### Security
+- **A client component's `self.remote(...)` keeps to the return type of its method during the first render too.** The
+  endpoint left out what the annotation hides, but on the server's first render the whole object went into the
+  page's HTML: `-> PublicUser` on a method that returned a `User` put the password hash in the page source.
+  **Affects 0.7.0a1 and older**, for client components that call a remote method in `mount()` and keep the result in
+  a `State`.
+- **A `@remote` method without a return type is refused** when the service is registered. It sent every field of
+  what it returned (#43).
+- **A form cannot send a choice that the page did not offer.** The options of `Select`, `RadioGroup`,
+  `CheckboxGroup` and `Combobox` are checked before the submit handler runs, and those of `Select` also for
+  `on_change=` and `bind=`. `any_value=True` turns it off for a control whose options a script changes (#42).
+- **A click never runs for another row.** Rows without `key=` were known by their position, so a double click on
+  "Delete" could delete two of them. An event now runs the function it was sent for, on the row that its handler
+  captured, or nothing. In `--dev`, a list whose rows cannot be told apart is named when it changes (#41).
+- **The lowest versions the package accepts have no known vulnerabilities**: FastAPI 0.133, Starlette 1.3.1,
+  pydantic 2.7, cryptography 49 and httpx2 2.12. CI installs exactly those, runs every test and audits them (#44).
+
+### Added
+- `App(root_style=Style(...))` and `Page.root_style` style the page itself: its background, or a font size that
+  everything follows (#54).
+
+### Changed
+- `rational[testing]` installs `httpx2` only. Add `httpx` yourself if your tests import it.
+
 ## [0.7.0a1] - 2026-12-24
 
 A security release: the framework was attacked as someone would attack a site built with it. Every finding below
