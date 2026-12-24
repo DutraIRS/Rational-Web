@@ -71,7 +71,7 @@ dev = [
     "build>=1.2",
     "twine>=5",
 ]
-browser = ["playwright>=1.44"]
+browser = ["playwright>=1.44", "axe-playwright-python>=0.1.4"]  # axe-core, to check accessibility
 telemetry = ["opentelemetry-api>=1.25"]
 docs = ["rational[db,testing,migrations]", "sphinx>=7", "furo>=2024.1", "sphinx-autobuild>=2024.2"]
 

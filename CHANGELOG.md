@@ -32,6 +32,11 @@ Five changes can stop an app or a test that worked before. See "Next version" in
   choices and heavy frames in place of colors, shadows and motion. Light, and dark as its negative.
 - `Theme(rules=...)`: a theme's own CSS, after the base styles. Buttons, badges, links and selected grid rows have a
   `data-rw-*` attribute that it can use.
+- `Card(title_level=2)`: which heading a card's title is. It was always an `<h3>`, which skips a level right under the
+  page's `<h1>` (#46).
+- "Accessibility" in the docs: what the components do, what was tested and what was not. CI now runs axe-core over every
+  component in every theme, the admin panel, sign-in and the examples, and tests forced colors, 400% zoom, reduced motion
+  and the keyboard (#46).
 - "What is stable" in the docs: which names and behaviour 1.0 will keep, and how something is deprecated. CI now
   notices when a public name or argument changes (#45).
 

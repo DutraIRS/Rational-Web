@@ -30,3 +30,18 @@ def collect_errors(page):
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
     return errors
+
+
+def axe_problems(page):
+    """What axe-core finds on the page as it is now: WCAG 2.2 level A and AA, and its best practices."""
+    page.evaluate(pytest.importorskip("axe_playwright_python.sync_playwright").Axe().axe_script)
+    return page.evaluate(
+        """async () => {
+          const tags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
+          const { violations } = await axe.run(document, { runOnly: tags });
+          return violations.flatMap((rule) => rule.nodes.map((node) => {
+            const why = (node.any[0] || node.all[0] || node.none[0] || {}).message;
+            return `${rule.id}: ${node.html.slice(0, 160)} (${why})`;
+          }));
+        }"""
+    )

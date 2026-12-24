@@ -18,8 +18,8 @@ What is not
 
 These can change in any release. Do not build on them:
 
-* **How the browser and the server talk**: the event protocol, the paths under ``/_rational/``, the ``data-rw-*``
-  attributes and handler ids.
+* **How the browser and the server talk**: the event protocol, the paths under ``/_rational/``, handler ids and the
+  ``data-rw-*`` attributes, except the four for themes in :doc:`styling`.
 * **The HTML of the built-in components**: their elements, class names and generated ids. Find things in a test by
   their text, label or role, as :class:`~rational.testing.PageView` does.
 * **What is kept in a store**: sessions, page snapshots, jobs and bus messages. Upgrade all workers together. Tables
