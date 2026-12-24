@@ -182,7 +182,12 @@ _TEXT_ON_COLOR = (
     ("on_surface", "surface_alt"),
     ("muted", "surface"),
     ("muted", "background"),
+    ("muted", "surface_alt"),
     ("primary", "surface"),  # links
+    ("primary", "background"),
+    ("danger", "surface"),  # the errors under a field
+    ("danger", "background"),
+    ("danger", "surface_alt"),
     ("on_primary", "primary"),  # button labels
     ("on_primary", "primary_hover"),
     ("on_secondary", "secondary"),
@@ -203,6 +208,22 @@ def test_theme_text_is_readable(name, mode):
             f"{name} ({mode}): {foreground} ({colors[foreground]}) on {background} ({colors[background]}) "
             f"is {_contrast(colors[foreground], colors[background]):.2f}:1"
         )
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+@pytest.mark.parametrize("name", sorted(PRESETS))
+def test_badges_are_readable_on_every_surface(name, mode):
+    """A badge is its tone at 14% over whatever is behind it."""
+    colors = getattr(PRESETS[name], mode)
+
+    def parts(color):
+        return [int(color[i : i + 2], 16) for i in (1, 3, 5)]
+
+    for tone in ("success", "warning", "danger"):
+        for behind in ("background", "surface", "surface_alt"):
+            pairs = zip(parts(colors[tone]), parts(colors[behind]), strict=True)
+            tint = "#" + "".join(f"{round(0.14 * top + 0.86 * under):02x}" for top, under in pairs)
+            assert _contrast(colors[f"{tone}_text"], tint) >= 4.5, f"{name} ({mode}): a {tone} badge on {behind}"
 
 
 def test_identical_styles_share_one_class(compiler):

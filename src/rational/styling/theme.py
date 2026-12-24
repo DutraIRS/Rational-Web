@@ -154,6 +154,9 @@ BASE_CSS = (
     "img,svg,video{display:block;max-width:100%;height:auto}"
     "button,input,select,textarea{font:inherit;color:inherit}"
     "a{color:var(--rw-color-primary)}"
+    # A link in a sentence needs more than its color (WCAG 1.4.1). A Style on the link still decides: :where() has no
+    # weight of its own.
+    ":where([data-rw-link]){text-decoration:none}:where(p [data-rw-link]){text-decoration:underline}"
     ":focus-visible{outline:2px solid var(--rw-color-focus);outline-offset:2px}"
     # WebKit does not count date and time fields as text fields, so their keyboard focus is not :focus-visible
     "input:is([type=date],[type=time],[type=datetime-local],[type=month],[type=week]):focus"
@@ -193,6 +196,13 @@ BASE_CSS = (
     ".rw-disclosure[open]>summary::after{transform:rotate(180deg)}"
     ".rw-disclosure-content{display:flex;flex-direction:column;gap:var(--rw-space-md);"
     "padding-top:var(--rw-space-xs)}"
+    # Windows high contrast replaces every color and shows transparent borders: say again what is selected.
+    "@media (forced-colors: active){"
+    "[role=tab]:not([aria-selected=true]){border-bottom-color:Canvas!important}"
+    "[role=tab][aria-selected=true]{border-bottom-color:Highlight!important}"
+    "[role=listbox] [role=option][aria-selected=true]{forced-color-adjust:none;background:Highlight;"
+    "color:HighlightText}"
+    "html[data-rw-busy]::before{forced-color-adjust:none;background:Highlight}}"
     "@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:0.01ms!important;"
     "animation-iteration-count:1!important;transition-duration:0.01ms!important;scroll-behavior:auto!important}}"
 )
@@ -226,8 +236,8 @@ MODERN = Theme(
         "surface_alt": "#f1f5f9",
         "on_surface": "#0f172a",
         "border": "#e2e8f0",
-        "muted": "#64748b",
-        "danger": "#dc2626",
+        "muted": "#617187",
+        "danger": "#d82525",
         "danger_hover": "#b91c1c",
         "on_danger": "#ffffff",
         "success": "#16a34a",
@@ -332,8 +342,8 @@ SOFT = Theme(
         "surface_alt": "#f5f0ea",
         "on_surface": "#292524",
         "border": "#ebe3d9",
-        "muted": "#78716c",
-        "danger": "#e11d48",
+        "muted": "#736c68",
+        "danger": "#d61c44",
         "danger_hover": "#be123c",
         "on_danger": "#ffffff",
         "success": "#059669",
@@ -428,9 +438,9 @@ _HELVETICA = '"Helvetica Neue", Helvetica, Arial, sans-serif'
 RETRO = Theme(
     name="retro",
     light={
-        "success_text": "#3c763d",
-        "warning_text": "#8a6d3b",
-        "danger_text": "#a94442",
+        "success_text": "#386e39",
+        "warning_text": "#7b6135",
+        "danger_text": "#9f403e",
         "primary": "#1f6fb2",
         "primary_hover": "#185a91",
         "on_primary": "#ffffff",
@@ -468,7 +478,7 @@ RETRO = Theme(
         "on_surface": "#e3e8ed",
         "border": "#2c3b4b",
         "muted": "#9aa7b4",
-        "danger": "#e5605c",
+        "danger": "#e66864",
         "danger_hover": "#ec817e",
         "on_danger": "#1a0606",
         "success": "#5cb85c",

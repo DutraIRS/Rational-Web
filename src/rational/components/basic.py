@@ -55,7 +55,6 @@ LINK = Style(
     color="primary",
     raw={"text-underline-offset": "3px"},
     hover=Style(text_decoration="underline"),
-    text_decoration="none",
 )
 IMAGE = Style(max_width="100%", height="auto")
 
@@ -142,11 +141,15 @@ def Link(
     key: str | int | None = None,
     **attrs: Any,
 ) -> Node:
-    """A link to ``href``. ``external=True`` opens it in a new tab and sets ``rel="noopener noreferrer"``."""
+    """A link to ``href``. ``external=True`` opens it in a new tab and sets ``rel="noopener noreferrer"``.
+
+    It is underlined inside a paragraph, such as a ``Text``, where color alone does not show that it is a link.
+    ``Style(text_decoration=...)`` decides otherwise.
+    """
     if external:
         attrs.setdefault("target", "_blank")
         attrs.setdefault("rel", "noopener noreferrer")
-    return h("a", *content, href=href, key=key, style=merge(LINK, style), **attrs)
+    return h("a", *content, href=href, key=key, style=merge(LINK, style), data_rw_link=True, **attrs)
 
 
 def ButtonLink(
