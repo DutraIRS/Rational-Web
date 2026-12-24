@@ -5,8 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, ClassVar
 
-from fastapi.encoders import jsonable_encoder
-
 from .. import markers
 from ..component import Component
 from ..errors import RationalError, RemoteError
@@ -50,8 +48,9 @@ class ClientComponent(Component):
 
         In the browser this is an HTTP request (with the session's CSRF token); on the server, during
         the first render, the method is called directly, with the same sign-in check and ``@limit``
-        budget as its HTTP endpoint. Either way the result is plain JSON data
-        (dicts, lists, strings, numbers), and any failure is raised as :class:`~rational.RemoteError`.
+        budget as its HTTP endpoint. Either way the result is plain JSON data (dicts, lists, strings,
+        numbers) with what the method's return annotation lets out, and any failure is raised as
+        :class:`~rational.RemoteError`.
         """
         service = getattr(method, markers.SERVICE, None)
         if service is None or getattr(method, markers.REMOTE, None) is None:
@@ -59,7 +58,7 @@ class ClientComponent(Component):
                 f"{getattr(method, '__qualname__', method)!r} is not a @remote method of a registered service"
             )
         app = self.context.require_app("a client component's remote()")
-        from ..backend.services import call_remote  # services import the component layer
+        from ..backend.services import as_sent, call_remote  # services import the component layer
 
         try:
             result = await call_remote(app, self.context, service, method.__name__, method, args)
@@ -67,4 +66,4 @@ class ClientComponent(Component):
             raise
         except RationalError as e:
             raise RemoteError(e.message, code=e.code, status=e.status, details=e.details) from e
-        return jsonable_encoder(result)
+        return as_sent(method, result)  # it goes into the page: nothing that the endpoint would not send

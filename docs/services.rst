@@ -46,8 +46,9 @@ annotation as the response model, and publishes everything in OpenAPI at ``/api/
   error; any other exception becomes a generic 500 and is logged.
 * ``GET`` is for safe, idempotent reads only. Its arguments travel in the query string: a list repeats its
   name (``?ids=1&ids=2``), and ``None`` is left out, so give an argument that may be ``None`` that default.
-* The return annotation decides what leaves the server: ``-> UserOut`` sends the fields of ``UserOut``.
-  Without one, everything in the object is sent, a password hash included. Annotate every ``@remote``.
+* The return annotation decides what leaves the server: ``-> UserOut`` sends the fields of ``UserOut``, whatever
+  else the object holds. Every ``@remote`` method needs one, or the app does not start: ``-> None`` sends nothing,
+  and ``-> Any`` sends everything in the object, a password hash included.
 * Answers are ``Cache-Control: no-store``. A ``GET`` that may be cached says so:
   ``@remote(method="GET", cache_control="public, max-age=60")``. A method with ``auth`` is always
   ``private``, whatever it declares.
