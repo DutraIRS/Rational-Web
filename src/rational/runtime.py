@@ -693,6 +693,8 @@ class PageRuntime:
     def add_action(self, action: dict[str, Any]) -> None:
         """Queue ``action`` (navigate, focus, open a stream...) for the browser's next batch."""
         self.actions.append(action)
+        if self.tasks:  # from a background task there may be no other batch to go with
+            self.push.schedule()
 
     def take_actions(self) -> list[dict[str, Any]]:
         """The queued actions, once each."""

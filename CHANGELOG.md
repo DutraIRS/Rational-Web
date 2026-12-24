@@ -24,6 +24,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 - With `App(client_nav=True)`, a click on a Stripe checkout link no longer leaves a 503 in the log (issue #58).
+- `navigate()` and `run_js()` called from a background task reach the browser at once (issue #60). They waited for
+  the next `State` change, which may never come.
 - The marketplace example locks the products of an order while it checks their stock. On PostgreSQL two customers
   could both buy the last one.
 
