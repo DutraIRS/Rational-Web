@@ -2,8 +2,11 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from rational import App, Page, Text
+from rational.export import export_site
 from rational.styling import Breakpoint, Style, StyleCompiler, StyleError, StyleSheet, Theme
 from rational.styling.theme import MODERN, PRESETS, RETRO
+from rational.testing import TestClient
 
 
 @pytest.fixture
@@ -337,3 +340,79 @@ def test_a_value_with_closed_quotes_and_brackets_is_fine(value):
 def test_a_themes_token_names_are_checked_too():
     with pytest.raises(ValueError, match="cannot be the name"):
         MODERN.with_colors(light={"x:red}body{display": "none"})
+
+
+# -- the page itself (<html>) -------------------------------------------------------------------------------
+
+
+def root_app(root_style=None, page_style=None, **options):
+    app = App(root_style=root_style, **options)
+
+    @app.page("/")
+    class Home(Page):
+        root_style = page_style
+
+        def render(self):
+            return Text("hello")
+
+    return app
+
+
+def test_the_page_itself_takes_a_style_like_any_other():
+    style = Style(overflow_y="scroll", raw={"scroll-padding-top": "4rem"}, viewport={"mobile": Style(padding="md")})
+    css = root_app(style).theme_css
+    assert "html{overflow-y:scroll;scroll-padding-top:4rem;}" in css
+    assert css.endswith("{html{padding:var(--rw-space-md);}}")  # after the theme's own rules, so it wins
+    with pytest.raises(StyleError):
+        root_app(Style(overflow_y="}body{display:none"))
+
+
+def test_a_site_with_its_own_css_can_still_style_the_page():
+    app = root_app(Style(overflow_y="scroll"), theme=None)
+    page = TestClient(app).http.get("/").text
+    assert app.theme_css == "html{overflow-y:scroll;}" and app.theme_href in page
+    assert root_app(theme=None).theme_href is None  # nothing to send: no stylesheet, as before
+
+
+def test_a_page_adds_to_the_apps_style_and_wins():
+    app = root_app(Style(overflow_y="scroll", cursor="default"), Style(overflow_y="hidden"))
+    assert "html{overflow-y:hidden;cursor:default;}</style>" in TestClient(app).http.get("/").text
+    alone = root_app(None, Style(overflow_y="hidden"))
+    assert "html{overflow-y:hidden;}</style>" in TestClient(alone).http.get("/").text
+
+
+def test_a_page_may_choose_its_root_style_when_it_mounts():
+    app = App()
+
+    @app.page("/{kind}")
+    class Board(Page):
+        kind: str
+
+        def mount(self):
+            if self.kind == "board":
+                self.root_style = Style(overflow_y="hidden")
+
+        def render(self):
+            return Text(self.kind)
+
+    client = TestClient(app)
+    assert "html{overflow-y:hidden;}" in client.http.get("/board").text
+    assert "html{overflow-y:hidden;}" not in client.http.get("/list").text
+
+
+def test_the_root_style_outlives_a_new_style_sheet():
+    """The browser drops every rule when a page's style sheet starts again: the page's own one must come back."""
+    sheet = StyleSheet(StyleCompiler("modern"))
+    sheet.use_root(Style(overflow_y="hidden"))
+    first = sheet.use(Style(color="primary"))
+    assert "html{overflow-y:hidden;}" in sheet.drain()
+    sheet.restart()
+    rules = sheet.drain()
+    assert rules == ["html{overflow-y:hidden;}"] and first not in "".join(rules)
+
+
+async def test_the_root_style_is_in_a_static_export(tmp_path):
+    await export_site(root_app(Style(overflow_y="scroll"), Style(cursor="default")), tmp_path)
+    assert "html{overflow-y:scroll;}" in (tmp_path / "_rational" / "theme.css").read_text(encoding="utf-8")
+    page = (tmp_path / "index.html").read_text(encoding="utf-8")
+    assert "html{overflow-y:scroll;cursor:default;}" in page

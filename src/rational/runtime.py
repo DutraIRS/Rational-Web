@@ -140,9 +140,17 @@ class PageRuntime:
         """Render the whole page for the first time."""
         node = await self._render_component(self.page, "page", None)
         self._remember()
+        self._use_root_style()
         self.sync_session_revision()
         self.pending_watch.clear()  # initial values are not changes
         return node
+
+    def _use_root_style(self) -> None:
+        """Style ``<html>`` as the page asks (``root_style``), over what the app sets for every page."""
+        own = getattr(self.page, "root_style", None)
+        if own is not None:
+            app = self.context.app
+            self.sheet.use_root(own if app is None or app.root_style is None else app.root_style | own)
 
     def _shown(self, cid: str) -> Node | None:
         """What the browser shows of a component: the tree it last rendered, with the latest one of each nested one."""

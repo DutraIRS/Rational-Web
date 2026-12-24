@@ -37,7 +37,8 @@ The HTML document around a page is set by attributes that are *not* props: ``tit
 (``"rtl"`` for Arabic, Hebrew, Persian or Urdu), ``favicon`` (``False``: no icon link),
 ``head_start`` (trusted markup right after ``<meta charset>``, such as a CSP ``<meta>``) and
 ``head_end`` (trusted markup closing ``<head>``, after Rational's and the app's stylesheets, so a
-page's own CSS wins). ``image``, ``canonical``, ``noindex``, ``alternates`` and
+page's own CSS wins). ``root_style`` is a ``Style`` for ``<html>`` itself, over the app's (:ref:`root-style`).
+``image``, ``canonical``, ``noindex``, ``alternates`` and
 ``structured_data`` feed search engines and link previews (see :doc:`batteries/seo`). A ``{lang}``
 path parameter sets ``lang``.
 

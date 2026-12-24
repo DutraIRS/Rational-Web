@@ -67,11 +67,17 @@ class StyleCompiler:
         self._collect(style, (), ("",), rules)
         canonical = "|".join(f"{at}{sfx}{decls}" for at, sfx, decls in rules)
         name = "rw-" + hashlib.sha256(canonical.encode()).hexdigest()[:8]
-        compiled = CompiledStyle(name, tuple(self._render(name, r) for r in rules))
+        compiled = CompiledStyle(name, tuple(self._render(f".{name}", r) for r in rules))
         self._cache[key] = compiled
         while len(self._cache) > self._max_cache:
             self._cache.popitem(last=False)
         return compiled
+
+    def root_rules(self, style: Style) -> tuple[str, ...]:
+        """The CSS rules of ``style`` for the page itself, the ``<html>`` element, which has no generated class."""
+        rules: list[Rule] = []
+        self._collect(style, (), ("",), rules)
+        return tuple(self._render("html", rule) for rule in rules)
 
     def declarations(self, style: Style) -> str:
         """The CSS declarations of ``style`` as text, with its tokens resolved against the theme.
@@ -119,9 +125,9 @@ class StyleCompiler:
         return [(bp.condition(), sub) for bp, sub in out]
 
     @staticmethod
-    def _render(name: str, rule: Rule) -> str:
+    def _render(selector: str, rule: Rule) -> str:
         at, suffixes, decls = rule
-        text = ",".join(f".{name}{s}" for s in suffixes) + "{" + decls + "}"
+        text = ",".join(f"{selector}{s}" for s in suffixes) + "{" + decls + "}"
         for wrapper in reversed(at):
             text = f"{wrapper}{{{text}}}"
         return text
@@ -325,6 +331,7 @@ class StyleSheet:
         self.compiler = compiler
         self._seen: set[str] = set()
         self._pending: list[str] = []
+        self._root: tuple[str, ...] = ()
         self._restarted = False
 
     def __len__(self) -> int:
@@ -334,7 +341,7 @@ class StyleSheet:
     def restart(self) -> None:
         """Forget what the browser holds: it is told to drop it, and is sent what the page uses from here on."""
         self._seen.clear()
-        self._pending.clear()
+        self._pending = list(self._root)
         self._restarted = True
 
     def take_restart(self) -> bool:
@@ -349,6 +356,11 @@ class StyleSheet:
             self._seen.add(compiled.class_name)
             self._pending.extend(compiled.rules)
         return compiled.class_name
+
+    def use_root(self, style: Style) -> None:
+        """Queue the rules of ``style`` for the page itself (``<html>``); a sheet has one such style."""
+        self._root = self.compiler.root_rules(style)
+        self._pending.extend(self._root)
 
     def drain(self) -> list[str]:
         """Rules added since the last drain (to ship with an event response)."""

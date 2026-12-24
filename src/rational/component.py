@@ -232,7 +232,7 @@ class Page(Component):
 
     auth: ClassVar[Auth | None] = None
     _rw_reserved = frozenset(
-        {"title", "description", "lang", "dir", "favicon", "head_start", "head_end"}
+        {"title", "description", "lang", "dir", "favicon", "head_start", "head_end", "root_style"}
         | {"image", "canonical", "noindex", "alternates", "structured_data"}
         | {"status", "cache_control", "etag"}
     )
@@ -246,6 +246,7 @@ class Page(Component):
     favicon: str | Literal[False] | None = None  # None: App(favicon=...); False: no icon link at all
     head_start: str = ""  # trusted markup right after <meta charset>: a CSP <meta>, early metas
     head_end: str = ""  # trusted markup closing <head>, after Rational's and the app's stylesheets
+    root_style: Style | None = None  # the style of <html> on this page, merged over App(root_style=...)
     # Search engines and link previews, written when the app has rational.seo.Seo:
     image: str | None = None  # the preview image (Open Graph); default: Seo(image=...)
     canonical: str | None = None  # the page's one true URL, if others show the same content

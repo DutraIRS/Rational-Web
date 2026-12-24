@@ -61,6 +61,7 @@ from .sockets import Rooms
 from .storage import LocalStorage, Storage
 from .styling.compiler import StyleCompiler
 from .styling.responsive import Breakpoint
+from .styling.style import Style
 from .styling.theme import Theme, ThemeMode, get_theme
 from .wire import UPLOAD_PATH
 
@@ -96,15 +97,17 @@ SWEEP_SECONDS = 60  # how often expired pages and sessions are let go of
 SHUTDOWN_TASK_SECONDS = 5  # how long background work (an email on its way, say) may finish at shutdown
 
 
-def _theme_css(theme: Theme | None, mode: ThemeMode, adapter: Adapter | None, *, view_transitions: bool) -> str:
-    """The app's own stylesheet: the theme, an adapter's rules that match its framework to the theme, and the
-    view-transition opt-in."""
+def _theme_css(
+    theme: Theme | None, mode: ThemeMode, adapter: Adapter | None, root_rules: Sequence[str], *, view_transitions: bool
+) -> str:
+    """The app's own stylesheet: the theme, an adapter's rules that match its framework to the theme, the
+    view-transition opt-in and the app's own rules for ``<html>``."""
     css = theme.css(mode) if theme is not None else ""
     if css and adapter is not None:
         css += adapter.theme_css
     if view_transitions:  # animated page changes: full loads (supporting browsers) and client navigation
         css += "@view-transition{navigation:auto}"
-    return css
+    return css + "".join(root_rules)
 
 
 def _check_error_page(error_page: type[Page] | None) -> None:
@@ -145,6 +148,7 @@ class App:
         version: str = "0.1.0",
         theme: str | Theme | None = "modern",
         theme_mode: ThemeMode = "system",
+        root_style: Style | None = None,
         lang: str = "en",
         database: str | Database | None = None,
         breakpoints: Mapping[str, Breakpoint] | None = None,
@@ -268,7 +272,9 @@ class App:
             database = Database(database)
         self.db: Database | None = database
 
-        self.theme_css = _theme_css(self.theme, theme_mode, adapter, view_transitions=view_transitions)
+        self.root_style = root_style  # the style of <html>, which no component renders
+        root_rules = self.compiler.root_rules(root_style) if root_style is not None else ()
+        self.theme_css = _theme_css(self.theme, theme_mode, adapter, root_rules, view_transitions=view_transitions)
         self.theme_href: str | None = f"/_rational/theme.css?v={_digest(self.theme_css)}" if self.theme_css else None
         static = resources.files("rational").joinpath("static")
         self.runtime_js = static.joinpath("runtime.js").read_text("utf-8")

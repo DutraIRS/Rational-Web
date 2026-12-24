@@ -89,6 +89,28 @@ Every theme includes a reset, a visible ``:focus-visible`` ring and
 ``prefers-reduced-motion`` support. ``App(theme=None)`` leaves the theme stylesheet out entirely,
 for a site that brings its own (see :ref:`static-export`).
 
+.. _root-style:
+
+The page itself
+---------------
+
+``<html>`` and ``<body>`` belong to the document, so no component can carry their style. A few properties only
+work there: ``overflow_y`` of the window, or the room that a sticky header needs above a ``#section`` link.
+``App(root_style=...)`` is the ``Style`` of ``<html>``, on every page::
+
+   app = App(root_style=Style(overflow_y="scroll", raw={"scroll-padding-top": "4rem"}))
+
+``overflow_y="scroll"`` keeps the scrollbar on short pages too, so a centred column does not jump sideways between
+a long page and a short one, or while a search box filters a list. ``raw={"scroll-behavior": "smooth"}`` and
+``raw={"overscroll-behavior": "none"}`` belong here as well.
+
+It takes everything a ``Style`` does (tokens, ``viewport=``), comes after the theme's own rules, and works with
+``theme=None`` and in a static export. One page can differ: ``root_style`` on a ``Page`` is merged over the
+app's, property by property. Set it on the class or in ``mount()``; it is read when the page is first drawn. ::
+
+   class Board(Page):
+       root_style = Style(overflow_y="hidden")
+
 Bootstrap, Tailwind and other stylesheets
 -----------------------------------------
 
