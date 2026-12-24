@@ -145,7 +145,8 @@ Security and sessions
 ``secret_key`` (default ``None``)
    The secret that signs cookies, form checks and links. ``None`` reads ``RATIONAL_SECRET_KEY``. In ``--dev`` a
    temporary key is made up if there is none; in production the app refuses to sign without one. A key under 32
-   bytes is a ``ValueError`` when the app is created. Every worker needs the same key. See :doc:`batteries/secrets-and-cookies`.
+   bytes is a ``ValueError`` when the app is created. Every worker needs the same key. See
+   :doc:`batteries/secrets-and-cookies`.
 
 ``old_secret_keys`` (default ``()``)
    Earlier keys that still verify, newest first, so a key change signs nobody out. An empty value reads the

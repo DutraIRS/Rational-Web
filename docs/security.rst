@@ -81,7 +81,8 @@ Redirects
 
 Remote API
    Nothing is exposed unless decorated with ``@remote``. Inputs are validated by Pydantic, and so are
-   outputs when the method's return type is annotated: without an annotation the whole object is sent. Calls other than ``GET`` must carry the session's CSRF token, and when the
+   outputs when the method's return type is annotated: without an annotation the whole object is sent.
+   Calls other than ``GET`` must carry the session's CSRF token, and when the
    app signs people in with its own cookie instead of the session, they must still carry the
    ``X-RW-CSRF`` header (``rational.call`` always does), which another site cannot add. Their
    bodies must be JSON. ``auth="required"`` enforces authentication; authorization

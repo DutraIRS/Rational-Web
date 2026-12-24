@@ -22,8 +22,8 @@ validation and patches included — without a browser. Install the ``testing`` e
 ``PageView`` helpers: ``click(text)``, ``input(label, value, event="input")``,
 ``submit(data)``, ``fire(handler_id, payload)``, ``field(label)``, ``text``, ``html`` and
 ``dom`` (a small queryable tree). ``submit`` sends ``data`` together with the form's hidden fields and its
-checkboxes as the page shows them; ``submit({"news": False})`` unticks one. Use ``with TestClient(app) as client:`` when the app
-has startup hooks (for example creating database tables).
+checkboxes as the page shows them; ``submit({"news": False})`` unticks one. Use
+``with TestClient(app) as client:`` when the app has startup hooks (for example creating database tables).
 
 ``TestClient(app, raise_server_exceptions=False)`` answers a failing page with its 500 response
 instead of raising, so a test can check what a visitor gets: the status, the headers, the text —

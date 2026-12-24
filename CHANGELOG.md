@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.7.0a1] - 2026-12-23
+## [0.7.0a1] - 2026-12-24
 
 A security release: the framework was attacked as someone would attack a site built with it. Every finding below
 was reproduced first, and has a test that fails on the code before. See "Version 0.7.0a1" in the upgrade guide for
