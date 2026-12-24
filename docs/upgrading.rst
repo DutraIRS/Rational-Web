@@ -2,7 +2,7 @@ Upgrading
 =========
 
 Rational Web is in alpha. Before 1.0, a minor version (0.5 to 0.6) may break the API, and a release can change
-a default. The rules below keep an upgrade small.
+a default. The rules below keep an upgrade small. :doc:`stability` says what will not change after 1.0.
 
 How to upgrade
 --------------

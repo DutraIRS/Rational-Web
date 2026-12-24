@@ -239,24 +239,24 @@ class Page(Component):
 
     # The HTML document around the page: set these on the class, or in ``mount()`` from the
     # page's data (one class serving many pages, like ``/{lang}/docs/{slug}.html``).
-    title: str | None = None
-    description: str | None = None
-    lang: str | None = None  # <html lang>; default: the request's locale
-    dir: Literal["ltr", "rtl", "auto"] | None = None  # <html dir>: "rtl" for Arabic, Hebrew, Persian, Urdu
-    favicon: str | Literal[False] | None = None  # None: App(favicon=...); False: no icon link at all
-    head_start: str = ""  # trusted markup right after <meta charset>: a CSP <meta>, early metas
-    head_end: str = ""  # trusted markup closing <head>, after Rational's and the app's stylesheets
-    root_style: Style | None = None  # the style of <html> on this page, merged over App(root_style=...)
+    title: str | None = None  #: the page's <title>; default: App(title=...)
+    description: str | None = None  #: <meta name="description">
+    lang: str | None = None  #: <html lang>; default: the request's locale
+    dir: Literal["ltr", "rtl", "auto"] | None = None  #: <html dir>: "rtl" for Arabic, Hebrew, Persian, Urdu
+    favicon: str | Literal[False] | None = None  #: None: App(favicon=...); False: no icon link at all
+    head_start: str = ""  #: trusted markup right after <meta charset>: a CSP <meta>, early metas
+    head_end: str = ""  #: trusted markup closing <head>, after Rational's and the app's stylesheets
+    root_style: Style | None = None  #: the style of <html> on this page, merged over App(root_style=...)
     # Search engines and link previews, written when the app has rational.seo.Seo:
-    image: str | None = None  # the preview image (Open Graph); default: Seo(image=...)
-    canonical: str | None = None  # the page's one true URL, if others show the same content
-    noindex: bool = False  # ask search engines to leave this page out (and keep it out of the sitemap)
-    alternates: dict[str, str] | None = None  # translations: {"es": "/es/docs/faq.html", ...}
-    structured_data: Any = None  # schema.org data, written as JSON-LD (see rational.seo.structured)
+    image: str | None = None  #: the preview image (Open Graph); default: Seo(image=...)
+    canonical: str | None = None  #: the page's one true URL, if others show the same content
+    noindex: bool = False  #: ask search engines to leave this page out (and keep it out of the sitemap)
+    alternates: dict[str, str] | None = None  #: translations: {"es": "/es/docs/faq.html", ...}
+    structured_data: Any = None  #: schema.org data, written as JSON-LD (see rational.seo.structured)
     # The HTTP response around the page: set these on the class, or in ``mount()``.
-    status: int | None = None  # the status code to serve (default 200; 404/410 for gone content)
-    cache_control: str | None = None  # e.g. "public, max-age=3600" (default: no-store/no-cache)
-    etag: str | None = None  # serve 304 when the browser sends a matching If-None-Match
+    status: int | None = None  #: the status code to serve (default 200; 404/410 for gone content)
+    cache_control: str | None = None  #: e.g. "public, max-age=3600" (default: no-store/no-cache)
+    etag: str | None = None  #: serve 304 when the browser sends a matching If-None-Match
 
     @property
     def request(self) -> Any:

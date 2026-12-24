@@ -5,7 +5,10 @@ Application
 -----------
 
 .. autoclass:: rational.App
-   :members: page, socket, service, include, url_for, on_startup, on_shutdown, on_error, authenticate, roles, signer, box, static, run
+   :members: page, socket, service, include, endpoint, url_for, on_startup, on_shutdown, on_error, authenticate, roles, signer, box, secret_key, static, context_for, client_module, run
+
+   An app also has these attributes: ``db``, ``bus``, ``storage``, ``limiter``, ``limits``, ``health``, ``metrics``,
+   ``logging``, ``fastapi``, ``scripts``, ``csp_sources`` and ``min_form_seconds``.
 
 .. autoclass:: rational.Limits
 
@@ -13,7 +16,7 @@ Application
    :no-members:
 
 .. autoclass:: rational.Router
-   :members: page, service, on_startup, include
+   :members: page, socket, service, on_startup, on_shutdown, include
 
 .. autoclass:: rational.Context
    :members:
@@ -25,11 +28,15 @@ Components
 ----------
 
 .. autoclass:: rational.Component
-   :members: render, mount, unmount, context, use, touch, navigate, run_js, run_task
+   :members: render, mount, unmount, context, app, use, bind, provide, inject, t, touch, refresh, navigate, run_js, run_task
 
 .. autoclass:: rational.Page
+   :members: title, description, lang, dir, favicon, head_start, head_end, root_style, image, canonical, noindex, alternates, structured_data, status, cache_control, etag, request
 
 .. autoclass:: rational.State
+
+.. autoclass:: rational.Binding
+   :members: value, set
 
 .. autoclass:: rational.computed
 
@@ -48,13 +55,13 @@ Primitives
    :members: Text, Heading, Button, ButtonLink, Link, Image, Badge, Avatar, button_style
 
 .. automodule:: rational.components.layout
-   :members: Stack, Row, Column, Grid, Card, Container, Spacer, Divider
+   :members: Stack, Row, Column, Grid, Card, Container, Spacer, Divider, Header, Nav, Main, Section, Article, Aside, Footer, Disclosure
 
 .. automodule:: rational.components.forms
    :members: Form, Input, Textarea, Select, Checkbox, FileInput
 
 .. automodule:: rational.components.pickers
-   :members: RadioGroup, DatePicker, Combobox
+   :members: RadioGroup, CheckboxGroup, DatePicker, Combobox
 
 .. automodule:: rational.components.datagrid
    :members: DataGrid, GridColumn, GridView, grid_view
@@ -97,6 +104,9 @@ Styling
 
 .. autoclass:: rational.styling.StyleCompiler
    :members: compile
+
+.. automodule:: rational.assets
+   :members: Asset, Adapter, tailwind, bootstrap, cx
 
 Client components
 -----------------
@@ -218,6 +228,9 @@ Jobs and email
 
 .. automodule:: rational.health
    :members: Health, ping
+
+.. autoclass:: rational.Logging
+   :members: configure, record
 
 .. automodule:: rational.metrics
    :members: Metrics, Counter, Gauge, Histogram

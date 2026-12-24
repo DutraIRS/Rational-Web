@@ -29,6 +29,9 @@ Five changes can stop an app or a test that worked before. See "Next version" in
 - `App(root_style=Style(...))` and `Page.root_style` style the page itself: its background, or a font size that
   everything follows (#54).
 
+- "What is stable" in the docs: which names and behaviour 1.0 will keep, and how something is deprecated. CI now
+  notices when a public name or argument changes (#45).
+
 ### Changed
 - `rational[testing]` installs `httpx2` only. Add `httpx` yourself if your tests import it.
 

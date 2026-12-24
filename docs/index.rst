@@ -127,4 +127,5 @@ Side doors, for when the path does not fit you:
    app
    cli
    api
+   stability
    upgrading
