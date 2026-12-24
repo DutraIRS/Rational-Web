@@ -18,7 +18,7 @@ STORES = ["memory", "redis", "sql"] + (["real-redis"] if os.environ.get("RATIONA
 
 
 @pytest.fixture(params=STORES)
-def store(request):
+async def store(request):
     if request.param == "memory":
         store: MemoryJobStore | RedisJobStore | SQLJobStore = MemoryJobStore()
     elif request.param == "real-redis":  # a fresh prefix, so tests sharing the server never meet
@@ -29,7 +29,7 @@ def store(request):
     else:
         store = RedisJobStore(fakeredis.FakeAsyncRedis())
     yield store
-    asyncio.run(store.close())  # the SQL store holds the database file: let it go before the cleanup
+    await store.close()  # in the test's own loop, as an app does; the SQL store holds a file the cleanup deletes
 
 
 class Order(BaseModel):
