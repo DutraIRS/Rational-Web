@@ -102,7 +102,7 @@ def test_a_handler_that_fails_says_so_until_something_works(page):
 
 def test_a_rate_limit_says_when_to_try_again(page):
     press(page, "Once")
-    page.wait_for_function("document.querySelector('#n').textContent === 'n=1'")
+    page.locator("#n").filter(has_text="n=1").wait_for()
     press(page, "Once")
     page.locator(NOTICE).filter(has_text="Too many requests; try again in").wait_for()
 
@@ -125,13 +125,13 @@ def test_what_the_page_already_shows_is_not_said_twice(page):
 @pytest.mark.parametrize("event", ["rw:error", "rw:offline"])
 def test_a_page_can_show_it_in_its_own_way(page, event):
     page.evaluate(
-        "(type) => document.addEventListener(type, (e) => { e.preventDefault(); window.told = e.detail.message; })",
+        "(type) => document.addEventListener(type, (e) => { e.preventDefault(); document.body.dataset.told = 1; })",
         event,
     )
     if event == "rw:offline":
         page.route("**/_rational/event", lambda route: route.abort())
     press(page, "Fail")
-    page.wait_for_function("window.told")
+    page.locator("body[data-told]").wait_for()
     page.wait_for_timeout(500)
     assert page.locator(NOTICE).count() == 0
 
