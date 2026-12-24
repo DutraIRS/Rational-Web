@@ -28,12 +28,22 @@ Five changes can stop an app or a test that worked before. See "Next version" in
 ### Added
 - `App(root_style=Style(...))` and `Page.root_style` style the page itself: its background, or a font size that
   everything follows (#54).
-
+- An `eink` theme preset (`App(theme="eink")`, `rational.styling.theme.EINK`): black and white only, with lines, inverted
+  choices and heavy frames in place of colors, shadows and motion. Light, and dark as its negative.
+- `Theme(rules=...)`: a theme's own CSS, after the base styles. Buttons, badges, links and selected grid rows have a
+  `data-rw-*` attribute that it can use.
 - "What is stable" in the docs: which names and behaviour 1.0 will keep, and how something is deprecated. CI now
   notices when a public name or argument changes (#45).
 
 ### Changed
+- A link inside a paragraph is underlined, so it does not depend on its color alone. Error text, muted text and badges
+  are a little darker in `modern`, `retro` and `soft`, and a selected grid row is a little paler, so that everything is
+  readable (4.5:1) wherever it stands (#46).
 - `rational[testing]` installs `httpx2` only. Add `httpx` yourself if your tests import it.
+
+### Fixed
+- With the system's high-contrast colors (Windows contrast themes), the chosen tab, the chosen option of a `Combobox` and
+  the loading bar can be seen (#46).
 
 ## [0.7.0a1] - 2026-12-24
 

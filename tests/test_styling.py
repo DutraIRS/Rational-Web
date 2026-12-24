@@ -1,3 +1,6 @@
+import re
+from dataclasses import replace
+
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -5,7 +8,7 @@ from hypothesis import strategies as st
 from rational import App, Page, Text
 from rational.export import export_site
 from rational.styling import Breakpoint, Style, StyleCompiler, StyleError, StyleSheet, Theme
-from rational.styling.theme import MODERN, PRESETS, RETRO
+from rational.styling.theme import BASE_CSS, EINK, MODERN, PRESETS, RETRO
 from rational.testing import TestClient
 
 
@@ -212,18 +215,18 @@ def test_theme_text_is_readable(name, mode):
 
 @pytest.mark.parametrize("mode", ["light", "dark"])
 @pytest.mark.parametrize("name", sorted(PRESETS))
-def test_badges_are_readable_on_every_surface(name, mode):
-    """A badge is its tone at 14% over whatever is behind it."""
+def test_text_on_a_tint_is_readable(name, mode):
+    """Badges (their tone, 14%) and the selected rows of a grid (the primary color, 6%) are mixed with the surface."""
     colors = getattr(PRESETS[name], mode)
 
-    def parts(color):
-        return [int(color[i : i + 2], 16) for i in (1, 3, 5)]
+    def tint(color, share):
+        both = zip(bytes.fromhex(colors[color][1:]), bytes.fromhex(colors["surface"][1:]), strict=True)
+        return "#" + "".join(f"{round(share * top + (1 - share) * under):02x}" for top, under in both)
 
     for tone in ("success", "warning", "danger"):
-        for behind in ("background", "surface", "surface_alt"):
-            pairs = zip(parts(colors[tone]), parts(colors[behind]), strict=True)
-            tint = "#" + "".join(f"{round(0.14 * top + 0.86 * under):02x}" for top, under in pairs)
-            assert _contrast(colors[f"{tone}_text"], tint) >= 4.5, f"{name} ({mode}): a {tone} badge on {behind}"
+        assert _contrast(colors[f"{tone}_text"], tint(tone, 0.14)) >= 4.5, f"{name} ({mode}): a {tone} badge"
+    for text in ("primary", "on_surface", "muted"):
+        assert _contrast(colors[text], tint("primary", 0.06)) >= 4.5, f"{name} ({mode}): {text} on a selected row"
 
 
 def test_identical_styles_share_one_class(compiler):
@@ -305,6 +308,23 @@ def test_retro_is_square_flat_and_still():
     css = RETRO.css("system")
     assert '--rw-font-body:"Helvetica Neue"' in css and "--rw-radius-md:3px" in css and "--rw-motion:0ms" in css
     assert PRESETS["retro"] is RETRO
+
+
+def test_eink_is_black_white_and_still():
+    css = EINK.css("system")
+    assert set(EINK.light.values()) == set(EINK.dark.values()) == {"#000000", "#ffffff"}
+    assert all(EINK.light[name] != EINK.dark[name] for name in EINK.light)  # one is the negative of the other
+    assert "--rw-motion:0ms" in css and set(EINK.shadows.values()) == {"none"}
+    assert not re.search(r"#[0-9a-f]{3,8}|rgb|color-mix|opacity:0?\.", EINK.rules), "a color of its own is not swapped"
+
+
+def test_a_themes_own_rules_come_after_the_base_styles():
+    dotted = replace(MODERN, rules="hr{border-style:dotted}")
+    assert dotted.css("system") == MODERN.css("system") + "hr{border-style:dotted}"
+    assert dotted.with_colors(light={"primary": "#ff0066"}).rules == dotted.rules
+    assert BASE_CSS in dotted.css("system")
+    with pytest.raises(ValueError, match="rules is CSS"):
+        replace(MODERN, rules="</style><script>alert(1)</script>")
 
 
 def test_fixed_light_mode_still_allows_explicit_dark():

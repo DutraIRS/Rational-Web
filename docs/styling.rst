@@ -75,15 +75,28 @@ Themes
 ------
 
 ``App(theme=...)`` takes a preset — ``modern``, ``minimal``, ``soft``,
-``professional``, ``retro`` — or a :class:`~rational.Theme`. ``retro`` is the solid portal look of the
+``professional``, ``retro``, ``eink`` — or a :class:`~rational.Theme`. ``retro`` is the solid portal look of the
 mid-2010s: a strong blue, white panels with 1px borders on light grey, Helvetica, square corners, flat
-shadows and no animation, with a navy dark mode. ``theme_mode`` is ``"system"``
+shadows and no animation, with a navy dark mode. ``eink`` is made for electronic paper, or to look like it: black, white
+and nothing between, with lines instead of colours. What is chosen is inverted, popups have a heavy frame, what is
+switched off is dashed, and nothing moves; its dark mode is the same in negative. ``theme_mode`` is ``"system"``
 (follows the OS), ``"light"`` or ``"dark"``. Customize a preset::
 
-   from rational.styling.theme import MODERN   # also MINIMAL, SOFT, PROFESSIONAL, RETRO
+   from rational.styling.theme import MODERN   # also MINIMAL, SOFT, PROFESSIONAL, RETRO, EINK
 
    brand = MODERN.with_colors(light={"primary": "#ff0066"}, dark={"primary": "#ff5c9a"})
    app = App(theme=brand)
+
+For what a colour or a size cannot say, a theme takes CSS of its own. It comes after the base styles, and is written as
+it is, so never put anything in it that a visitor typed::
+
+   from dataclasses import replace
+
+   dotted = replace(MODERN, name="dotted", rules="hr { border-style: dotted }")
+
+A component's own classes come later still, so a rule about a component needs ``!important``. These attributes are
+there for themes: ``data-rw-button`` and ``data-rw-badge`` (their value is the variant or the tone), ``data-rw-link``, and
+``data-rw-selected`` on the selected rows of a ``DataGrid``.
 
 Every theme includes a reset, a visible ``:focus-visible`` ring and
 ``prefers-reduced-motion`` support. ``App(theme=None)`` leaves the theme stylesheet out entirely,

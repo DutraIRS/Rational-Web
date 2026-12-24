@@ -68,6 +68,9 @@ _TOKEN = re.compile(r"[\w-]+", re.ASCII)
 class Theme:
     """A named set of colors (``light`` and ``dark``) and scales for space, radius, font size, fonts and shadows.
 
+    ``rules`` is CSS of your own that comes after the base styles, for what a color or a size cannot say. It is written
+    as it is, so never put anything in it that a visitor typed.
+
     Raises:
         ValueError: a color is missing, or a token's name or value could not be written into the style sheet
             safely (a tenant's own colors may come from a form).
@@ -83,8 +86,11 @@ class Theme:
     shadows: Mapping[str, str] = field(default_factory=lambda: dict(SHADOWS))
     motion: str = "160ms"
     density: float = 1.0
+    rules: str = ""
 
     def __post_init__(self) -> None:
+        if "</" in self.rules:
+            raise ValueError(f"theme {self.name!r}: rules is CSS, so it cannot hold '</'")
         for mode in ("light", "dark"):
             missing = set(COLOR_TOKENS) - set(getattr(self, mode))
             if missing:
@@ -130,7 +136,7 @@ class Theme:
             )
         parts.append(f":root[data-theme=dark]{{{dark}color-scheme:dark;}}")
         parts.append(f":root[data-theme=light]{{{light}color-scheme:light;}}")
-        return "".join(parts) + BASE_CSS + _OPEN_FROM_CSS
+        return "".join(parts) + BASE_CSS + _OPEN_FROM_CSS + self.rules
 
 
 def _dash(name: str) -> str:
@@ -501,7 +507,78 @@ RETRO = Theme(
     density=0.9,
 )
 
-PRESETS: dict[str, Theme] = {t.name: t for t in (MODERN, MINIMAL, SOFT, PROFESSIONAL, RETRO)}
+# Black, white and nothing between: no gray, no shadow and no fade, which an electronic paper screen shows badly. What a
+# color says elsewhere, a line says here: chosen things are inverted, popups have a heavy frame, what is off is dashed.
+# Inverting swaps the tokens themselves, so whatever is inside (a link, a button, a badge) is still readable.
+_PAPER_TOKENS = frozenset(
+    ("on_primary", "on_danger", "background", "surface", "surface_alt", "secondary", "secondary_hover")
+)
+_INK, _PAPER = "var(--rw-color-on-surface)", "var(--rw-color-surface)"
+_INVERT = f"background:{_INK}!important;color:{_PAPER}!important"
+_SWAP = "".join(
+    f"--rw-color-{name.replace('_', '-')}:var(--rw-color-{'ink' if name in _PAPER_TOKENS else 'paper'});"
+    for name in COLOR_TOKENS
+)
+_EINK_RULES = (
+    # What is chosen is inverted, what is under the pointer has a line around it.
+    f"::selection,mark{{background:{_INK};color:{_PAPER}}}mark{{padding:0 .15em}}"
+    f"[role=menuitem]:hover,[role=option]:hover{{background:none!important;box-shadow:inset 0 0 0 1px {_INK}}}"
+    "[data-rw-badge]{background:none!important;color:inherit!important;box-shadow:inset 0 0 0 1.5px currentColor}"
+    "[data-rw-badge=warning]{box-shadow:none;outline:1.5px dashed currentColor;outline-offset:-1.5px}"
+    "[data-rw-selected],[role=menuitem]:focus,[role=listbox] [aria-selected=true],[data-toast][role=alert],"
+    f"[data-rw-badge=danger]{{{_SWAP}background:{_PAPER}!important;color:{_INK}!important}}"
+    # Buttons: solid, thin line, heavy line (danger), and dashed when off.
+    f"[data-rw-button=secondary]{{border-color:{_INK}!important}}"
+    f"[data-rw-button=danger]{{background:{_PAPER}!important;color:{_INK}!important;border-color:{_INK}!important;"
+    f"box-shadow:inset 0 0 0 1.5px {_INK}}}"
+    f"@media (hover:hover){{[data-rw-button]:hover{{{_INVERT}}}"
+    f"[data-rw-button=primary]:hover{{background:{_PAPER}!important;color:{_INK}!important;border-color:{_INK}!important}}}}"
+    f"[data-rw-button]:is(:disabled,[aria-disabled=true]){{background:{_PAPER}!important;color:{_INK}!important;"
+    f"border:1px dashed {_INK}!important;box-shadow:none;opacity:1!important}}"
+    ":is(input,select,textarea):disabled{opacity:1!important;border-style:dashed!important}"
+    "::placeholder{font-style:italic}"
+    # The browser draws an empty box in gray.
+    "input[type=checkbox]:not(:checked,:indeterminate),input[type=radio]:not(:checked){appearance:none;"
+    "border:1.5px solid currentColor;border-radius:3px}input[type=radio]:not(:checked){border-radius:50%}"
+    f"[aria-invalid=true]{{box-shadow:inset 0 0 0 1px {_INK}}}[data-rw-error-for]{{font-weight:700}}"
+    # Tabs are folder tabs: the chosen one is open to what is under it.
+    f"[role=tablist]{{gap:0!important;border-bottom:0!important;box-shadow:inset 0 -1px {_INK}}}"
+    "[role=tab]{border:1px solid transparent!important;border-radius:var(--rw-radius-md) var(--rw-radius-md) 0 0;"
+    "font-weight:450!important}"
+    f"[role=tab][aria-selected=true]{{border-color:{_INK} {_INK} {_PAPER}!important;font-weight:650!important}}"
+    # Popups lie on the page: a heavy frame, and behind a dialog every other dot of the page is left out.
+    f"dialog,[role=menu],[role=listbox],[data-toast]{{border:3px solid {_INK}!important;box-shadow:none!important}}"
+    "[data-toast][role=alert]{border-color:var(--rw-color-ink)!important}"
+    f"dialog::backdrop{{background:repeating-conic-gradient({_PAPER} 0 25%,transparent 0 50%) 0 0/2px 2px}}"
+    # Tables have every line.
+    f"table :is(th,td):not(:last-child){{border-right:1px solid {_INK}}}"
+    "table tbody:last-child tr:last-child>td{border-bottom:0!important}"
+    # Links outside of menus are always underlined; one that leaves the site is dashed.
+    ":where([data-rw-link]:not(nav *)){text-decoration:underline}"
+    "[data-rw-link][target=_blank]{text-decoration-style:dashed}code,kbd{font-weight:700}"
+    f"progress{{appearance:none;height:8px;border:1px solid {_INK};border-radius:99px;overflow:hidden}}"
+    f"progress::-webkit-progress-bar{{background:{_PAPER}}}progress::-webkit-progress-value{{background:{_INK}}}"
+    f"progress::-moz-progress-bar{{background:{_INK}}}"
+    f".rw-skeleton{{background:none;border:1px dashed {_INK};animation:none}}"
+    "html[data-rw-busy]::before{animation-timing-function:steps(4)}"
+)
+
+
+def _two_colors(ink: str, paper: str) -> dict[str, str]:
+    return {name: paper if name in _PAPER_TOKENS else ink for name in COLOR_TOKENS} | {"ink": ink, "paper": paper}
+
+
+EINK = Theme(
+    name="eink",
+    light=_two_colors("#000000", "#ffffff"),
+    dark=_two_colors("#ffffff", "#000000"),
+    radius={**RADIUS, "sm": "4px", "md": "8px", "lg": "10px"},
+    shadows=dict.fromkeys(SHADOWS, "none"),
+    motion="0ms",
+    rules=_EINK_RULES,
+)
+
+PRESETS: dict[str, Theme] = {t.name: t for t in (MODERN, MINIMAL, SOFT, PROFESSIONAL, RETRO, EINK)}
 
 
 def get_theme(theme: str | Theme) -> Theme:
