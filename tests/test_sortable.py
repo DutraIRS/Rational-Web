@@ -84,11 +84,26 @@ def test_the_move_buttons_move_a_row_one_place():
         "Move item 3 up",
         "Move item 3 down",
     ]
-    assert buttons[0].get("disabled") is not None and buttons[-1].get("disabled") is not None
+    # Unavailable, but they keep the focus: with "disabled", who moved a row to the top would lose their place.
+    assert buttons[0].get("aria-disabled") == "true" and buttons[-1].get("aria-disabled") == "true"
+    press(view, "Move item 1 up")
+    press(view, "Move item 3 down")
+    assert heard == []
     press(view, "Move item 1 down")
     assert heard == [["b", "a", "c"]]
     press(view, "Move item 3 up")
     assert heard[-1] == ["b", "c", "a"]
+
+
+def test_without_item_label_a_row_is_named_by_what_it_shows():
+    view, _ = open_page()
+    named = [(li.get("aria-label"), li.get("aria-labelledby")) for li in view.dom.find_all("li")]
+    contents = [li.find_all("div")[0] for li in view.dom.find_all("li")]
+    assert named == [(None, div.get("id")) for div in contents]
+    assert [div.text for div in contents] == ["Apple", "Banana", "Cherry"]
+    # "Move item 2 up" alone does not say what moves.
+    described = [button.get("aria-describedby") for button in view.dom.find_all("button")]
+    assert described == [div.get("id") for div in contents for _ in range(2)]
 
 
 def test_item_label_names_the_rows_for_screen_readers():

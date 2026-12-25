@@ -510,12 +510,12 @@ def test_the_keyboard_can_pick_up_move_and_drop(page):
     page.locator("#item-a").focus()
     page.keyboard.press("Space")
     wait_until(page, lambda: of("drag"))
-    assert "Picked up Alpha" in page.locator("#rw-announcer").text_content()
+    playwright.expect(page.locator("#rw-announcer")).to_contain_text("Picked up Alpha")
     assert page.locator("#item-a").get_attribute("data-rw-dragging") == ""
     page.keyboard.press("ArrowDown")
     page.keyboard.press("ArrowDown")
     playwright.expect(page.locator("#zone-2")).to_have_attribute("data-rw-drop-over", "")
-    assert "Zone two" in page.locator("#rw-announcer").text_content()
+    playwright.expect(page.locator("#rw-announcer")).to_contain_text("Zone two")
     # The theme shows where it would land and what is being moved, for those who see the page.
     assert page.locator("#zone-2").evaluate("(el) => getComputedStyle(el).outlineStyle") == "dashed"
     assert page.locator("#item-a").evaluate("(el) => getComputedStyle(el).opacity") == "0.6"
@@ -524,7 +524,7 @@ def test_the_keyboard_can_pick_up_move_and_drop(page):
     drop = of("drop")[0]
     assert drop.item == "a" and drop.keyboard is True
     assert of("drag")[1].dropped is True and of("drag")[1].keyboard is True
-    assert "Dropped Alpha on Zone two" in page.locator("#rw-announcer").text_content()
+    playwright.expect(page.locator("#rw-announcer")).to_contain_text("Dropped Alpha on Zone two")
     assert page.locator("[data-rw-drop-over], [data-rw-dragging]").count() == 0
     assert problems(page) == []
 
@@ -536,14 +536,14 @@ def test_escape_puts_it_back_and_nothing_is_dropped(page):
     page.keyboard.press("Escape")
     wait_until(page, lambda: len(of("drag")) == 2)
     assert of("drop") == [] and of("drag")[1].dropped is False
-    assert page.locator("#rw-announcer").text_content() == "Cancelled"
+    playwright.expect(page.locator("#rw-announcer")).to_have_text("Cancelled")
 
 
 def test_letting_go_before_choosing_a_place_asks_for_one(page):
     page.locator("#item-a").focus()
     page.keyboard.press("Space")
     page.keyboard.press("Space")
-    assert "Choose a place" in page.locator("#rw-announcer").text_content()
+    playwright.expect(page.locator("#rw-announcer")).to_contain_text("Choose a place")
     assert of("drop") == []
     page.keyboard.press("Tab")  # moving on cancels
     wait_until(page, lambda: len(of("drag")) == 2)

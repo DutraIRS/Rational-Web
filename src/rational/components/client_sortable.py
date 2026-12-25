@@ -11,8 +11,7 @@ from typing import Any
 
 from ..client.component import ClientComponent
 from ..rendering import h
-from .basic import Button
-from .sortable import GROW, ROW, ROWS
+from .sortable import ROWS, sortable_row
 
 
 class ClientSortableList(ClientComponent):
@@ -44,6 +43,24 @@ class ClientSortableList(ClientComponent):
         if drag["item"] is not None:
             self.move(str(drag["item"]), to)
 
+    def row(self, item: Any, key: str, index: int, total: int) -> Any:
+        """The row of ``item``. Whether it is ``named`` decides its attributes, so it cannot wait for the browser."""
+        first = "true" if index == 0 else None
+        last = "true" if index == total - 1 else None
+        up = lambda: self.move(key, index - 1)  # noqa: E731
+        down = lambda: self.move(key, index + 1)  # noqa: E731
+        drop = lambda drag: self.dropped(drag, index)  # noqa: E731
+        content = self.render_item(item)
+        if self.item_label is None:
+            name = self.t("rw.sortable.item", position=index + 1)
+            up_label, down_label = self.t("rw.sortable.move_up", item=name), self.t("rw.sortable.move_down", item=name)
+            return sortable_row(
+                content, key, None, first, last, up_label, down_label, on_up=up, on_down=down, on_drop=drop
+            )
+        name = self.item_label(item)
+        up_label, down_label = self.t("rw.sortable.move_up", item=name), self.t("rw.sortable.move_down", item=name)
+        return sortable_row(content, key, name, first, last, up_label, down_label, on_up=up, on_down=down, on_drop=drop)
+
     def render(self) -> Any:
         """The list: one row per item, in the order given."""
         keys = self.keys()
@@ -53,38 +70,5 @@ class ClientSortableList(ClientComponent):
                 raise ValueError("SortableList needs a different item_key for every item")
             seen[each] = True
         total = len(self.items)
-        rows = []
-        for index, item in enumerate(self.items):
-            key = keys[index]
-            if self.item_label is not None:
-                name = self.item_label(item)
-            else:
-                name = self.t("rw.sortable.item", position=index + 1)
-            rows.append(
-                h(
-                    "li",
-                    h("div", self.render_item(item), style=GROW),
-                    Button(
-                        "↑",
-                        on_click=lambda key=key, index=index: self.move(key, index - 1),
-                        variant="ghost",
-                        size="sm",
-                        disabled=index == 0,
-                        aria_label=self.t("rw.sortable.move_up", item=name),
-                    ),
-                    Button(
-                        "↓",
-                        on_click=lambda key=key, index=index: self.move(key, index + 1),
-                        variant="ghost",
-                        size="sm",
-                        disabled=index == total - 1,
-                        aria_label=self.t("rw.sortable.move_down", item=name),
-                    ),
-                    key=key,
-                    drag=key,
-                    on_drop=lambda drag, index=index: self.dropped(drag, index),
-                    aria_label=name,
-                    style=ROW,
-                )
-            )
+        rows = [self.row(item, keys[index], index, total) for index, item in enumerate(self.items)]
         return h("ul", *rows, role="list", aria_label=self.label, style=ROWS)
