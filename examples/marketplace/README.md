@@ -70,6 +70,8 @@ $ export STRIPE_SECRET_KEY=sk_test_... STRIPE_WEBHOOK_SECRET=whsec_...
 $ python app.py --dev
 ```
 
+An older copy of the shop left a `market.db` without the new column: delete the file, and it is made again.
+
 Pay with the card `4242 4242 4242 4242`, any later date and any code. On a real site, also set `SITE_URL` to its
 https address, and add `https://your-site/stripe/webhook` as a webhook endpoint at Stripe, with the four
 `checkout.session.*` events that `services/payments.py` handles.

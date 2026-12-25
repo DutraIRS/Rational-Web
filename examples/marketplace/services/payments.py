@@ -3,17 +3,18 @@
 ``ShopService.checkout`` places the order and sets its stock aside; the customer then pays at Stripe. Only
 Stripe's webhook makes the order "confirmed": the customer coming back proves nothing, since anybody can type the
 address they come back to. An order nobody pays in time is cancelled by the webhook too, and its stock returns to
-the shop.
+the shop. A job does the same for an order that never got its payment page, which Stripe cannot know about.
 
 Without ``STRIPE_SECRET_KEY`` there is no payment, and orders are confirmed as they are placed.
 """
 
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 
+from rational.jobs import Jobs
 from rational.stripe import Stripe
 
 import settings
-from .orders import cancel_order, confirm_order
+from .orders import cancel_order, cancel_orders_without_page, confirm_order, page_made
 from models import OrderOut
 
 PAY_WITHIN = timedelta(hours=1)  # how long the stock waits; Stripe allows 30 minutes to 24 hours
@@ -25,9 +26,11 @@ class Payments:
     stripe: Stripe | None = None
 
     def connect(self, app) -> None:
-        """Adds the ``/stripe/webhook`` route to the app."""
+        """Adds the ``/stripe/webhook`` route and the clean-up job to the app."""
         if not settings.STRIPE_SECRET_KEY:
             return
+        self.database = app.db
+        self.jobs = Jobs(app)
         self.stripe = Stripe(
             app,
             secret_key=settings.STRIPE_SECRET_KEY,
@@ -52,6 +55,10 @@ class Payments:
                 case "checkout.session.expired" | "checkout.session.async_payment_failed":
                     await cancel_order(app.db, int(order_id))
 
+        @self.jobs.every(minutes=10)
+        async def cancel_lost_orders() -> None:
+            await cancel_orders_without_page(app.db, placed_before=datetime.now(UTC) - PAY_WITHIN)
+
     async def page(self, order: OrderOut) -> str:
         """The address of the Stripe page where ``order`` is paid. Asked again, it is the same page: with the
         idempotency key an order has one, so it cannot be paid twice. Raises ``StripeError``."""
@@ -75,6 +82,7 @@ class Payments:
             cancel_url="/orders",
             idempotency_key=f"order-{order.id}-{pay_by}",
         )
+        await page_made(self.database, order.id)  # before the customer has the address, and can pay
         return session["url"]
 
 
