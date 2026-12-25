@@ -158,6 +158,30 @@ def make_app():
     return app, spawned
 
 
+async def test_a_background_task_can_send_the_browser_elsewhere_without_changing_state():
+    app = App()
+
+    @app.page("/")
+    class Home(Page):
+        async def mount(self):
+            self.run_task(self.go)
+
+        async def go(self):
+            await asyncio.sleep(0.05)
+            self.navigate("/there")
+
+        def render(self):
+            return Text("home")
+
+    raw = Raw(app)
+    manifest, _html = await raw.open_page()
+    stream = raw.stream(manifest)
+    assert await stream.next() == {"hello": 0}
+    batch = await stream.next()
+    assert {"op": "navigate", "url": "/there"} in batch["actions"]
+    await stream.close()
+
+
 async def test_background_task_pushes_patches_over_the_stream():
     app, _ = make_app()
     raw = Raw(app)

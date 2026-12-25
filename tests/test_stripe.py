@@ -322,8 +322,11 @@ def test_links_are_checked_before_calling_stripe(monkeypatch):
         stripe.checkout_url(mode="payment", success_url="/done")  # the Host header would decide
 
     link = stripe.checkout_url(mode="payment", success_url="https://shop.example/done")
-    for headers in ({"sec-purpose": "prefetch"}, {"purpose": "prefetch"}, {"sec-fetch-dest": "image"}):
+    for headers in ({"sec-purpose": "prefetch"}, {"purpose": "prefetch"}):
         assert client.http.get(link, headers=headers, follow_redirects=False).status_code == 503
+    for dest in ("image", "empty"):  # an <img>, and the runtime's client-side navigation: no error in the log
+        answer = client.http.get(link, headers={"sec-fetch-dest": dest}, follow_redirects=False)
+        assert answer.status_code == 204 and "text/html" not in answer.headers.get("content-type", "")
     assert fake.checkouts == []
     page = {"sec-fetch-dest": "document", "sec-fetch-user": "?1"}
     assert client.http.get(link, headers=page, follow_redirects=False).status_code == 303
@@ -396,3 +399,26 @@ async def test_a_request_stripe_refuses_raises_a_stripe_error(monkeypatch):
     stripe = Stripe(App(), secret_key="sk_test_x")
     with pytest.raises(StripeError, match="card was declined"):
         await stripe.request("POST", "/v1/charges", amount=10)
+
+
+async def test_the_api_version_and_the_idempotency_key_travel_as_headers(monkeypatch):
+    sent = []
+
+    async def fake(method, url, *, headers=None, form=None, **kwargs):
+        sent.append((headers, form))
+        return {"id": "cs_1"}
+
+    monkeypatch.setattr(_http, "request", fake)
+    plain = Stripe(App(), secret_key="sk_test_x")
+    await plain.customer("cus_1")
+    pinned = Stripe(App(), secret_key="sk_test_x", api_version="2026-12-16.endive")
+    await pinned.request("POST", "/v1/refunds", payment_intent="pi_1", idempotency_key="refund-7")
+    await pinned.checkout(mode="payment", idempotency_key="order-7")
+    await pinned.customer("cus_1")
+    version = {"Stripe-Version": "2026-12-16.endive"}
+    assert sent == [
+        ({}, None),  # the account's default version decides
+        ({**version, "Idempotency-Key": "refund-7"}, {"payment_intent": "pi_1"}),  # a header, not a parameter
+        ({**version, "Idempotency-Key": "order-7"}, {"mode": "payment"}),
+        (version, None),
+    ]

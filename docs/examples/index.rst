@@ -36,8 +36,8 @@ repository's ``examples/`` folder, laid out like a real project, and covered by 
      - Accounts, roles and an admin area
      - Password hashing, authenticators, ``FieldError``, access control
    * - :doc:`marketplace`
-     - A shop with a cart and checkout
-     - Session state, transactions, money, overselling
+     - A shop with a cart, checkout and payments
+     - Session state, transactions, Stripe, overselling
    * - :doc:`social-network`
      - Posts, likes, follows and timelines
      - Relational queries without N+1, local updates

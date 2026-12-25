@@ -15,7 +15,7 @@ the page's own errors are a small HTML page with the status and a message::
 
 Open the browser's developer tools, find the request to ``/_rational/event`` and read its response:
 ``error.code`` is the stable part, ``error.message`` is for people. The browser runtime handles the four
-statuses below for you. For 409 and 429 it also fires an ``rw:error`` event on the element (or on
+statuses below for you. For 409, 429 and a handler that failed it also fires an ``rw:error`` event on the element (or on
 ``document``), with the error as ``event.detail``, so your own script can react; 410 and 403 reload the
 page at once.
 
@@ -37,7 +37,7 @@ page at once.
      - The request does not belong to this browser's session: the browser retries once or reloads.
    * - 429
      - ``rate_limited``, ``too_many_streams``
-     - A rate limit was hit: nothing happens until the rate allows it again.
+     - A rate limit was hit: the event did not run, and a notice says so.
 
 HTTP 410: "This page expired"
 -----------------------------
@@ -141,7 +141,8 @@ HTTP 429: "Too many requests"
 A rate limit answered. There are four, and the message tells them apart:
 
 "Too many events" (code ``rate_limited``, on ``POST /_rational/event``)
-   **What you see.** The click or keystroke does nothing. No patches come back, and optimistic changes
+   **What you see.** The click or keystroke does nothing but show a notice (a stream of small events, such
+   as pointer moves, shows none). No patches come back, and optimistic changes
    are put back. In ``--dev`` the browser console logs a warning. **Why.** One browser session may send
    ``Limits.event_burst`` (40) events at once and then ``Limits.event_rate`` (20) per second, however
    many page views it has open. Normal use does not come close; a script, a handler wired to a very
@@ -160,8 +161,8 @@ A rate limit answered. There are four, and the message tells them apart:
 "Too many requests; try again in N s" on an event or ``@remote`` call
    **Why.** The handler or method has ``@limit(...)`` and this client (by IP, user or session, as you
    chose with ``per=``) used its budget. The JSON error has ``details.retry_after`` in seconds;
-   ``@remote`` answers also carry a ``Retry-After`` header. **What to do.** Show the message, or raise
-   the rate if it is too tight. The counts live in memory unless you gave the limiter a shared store
+   ``@remote`` answers also carry a ``Retry-After`` header. **What to do.** An event's message is shown to
+   the visitor; show a ``@remote`` call's yourself. Raise the rate if it is too tight. The counts live in memory unless you gave the limiter a shared store
    (see :doc:`howto/workers`).
 
 "Too many open streams for this page"
@@ -221,6 +222,19 @@ time a URL is spelled differently from its file.
 **Live updates stop behind my proxy, or arrive in bursts.** The proxy is buffering the stream or
 closing it when it is idle (:doc:`howto/proxy`).
 
-**An exception in a handler shows "Something went wrong".** In production the browser gets that and the
-log gets the traceback; ``--dev`` shows the real message. Send tracebacks to your error tracker with
-``app.on_error`` (see :doc:`batteries/observability`).
+**An exception in a handler shows "Something went wrong".** In production the visitor sees that, in a notice at
+the bottom of the window, and the log gets the traceback; ``--dev`` shows the real message. Send tracebacks to your
+error tracker with ``app.on_error`` (see :doc:`batteries/observability`). When you know what may fail, such as a
+payment provider that is down, catch it in the handler and say something more useful.
+
+The same notice tells the visitor about a rate limit and a lost connection. To show these in your own way,
+listen for the events that announce them, and call ``preventDefault()`` to leave the notice out::
+
+    for (const type of ["rw:error", "rw:offline"]) {
+      document.addEventListener(type, (event) => {
+        event.preventDefault();
+        myBanner.textContent = event.detail.message;  // in the visitor's language, if you translated it
+      });
+    }
+
+To change only its look, style ``[data-rw-notice]`` in your own stylesheet, with ``!important``.

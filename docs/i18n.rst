@@ -444,8 +444,9 @@ What is translated, and where
   which is where components are normally built. One built outside a render (in a module-level constant, say)
   is English. ``RadioGroup`` and ``Combobox`` refuse an option that is not in their list, and ``Combobox`` a
   search that is too long, with a translated message under the field.
-* **The browser runtime.** The runtime writes text into the page in two places: the lines under a
-  ``FileInput``, and what a screen reader announces during a drag made with the keyboard. When it refuses a
+* **The browser runtime.** The runtime writes text into the page in three places: the lines under a
+  ``FileInput``, what a screen reader announces during a drag made with the keyboard, and the notice that says
+  why an event failed. When it refuses a
   file before sending it, it uses ``rw.upload.too_large`` and ``rw.upload.type_not_accepted``, which the
   server renders into the input in the visitor's language. Its other sentences are the ``rw.browser.*``
   keys, and the ones your catalog translates travel to the browser in ``rw-manifest`` as ``msg``:
@@ -456,8 +457,8 @@ What is translated, and where
     which drop target of how many.
   * ``rw.browser.bad_response`` is the ``message`` of the ``rw:error`` event for a reply that was not JSON,
     and ``rw.browser.offline`` the ``message`` of the ``rw:offline`` event, which fires when a request could
-    not reach the server (an upload's line shows it too). Show those two from your own listeners if you want
-    visitors to see them.
+    not reach the server (an upload's line shows it too). Visitors see both in the notice, unless a listener
+    of yours calls ``preventDefault()``.
 
 What stays English
 ~~~~~~~~~~~~~~~~~~

@@ -1,5 +1,7 @@
 """Signing in and order history."""
 
+import asyncio
+
 from rational import (
     Badge,
     Button,
@@ -9,6 +11,7 @@ from rational import (
     Heading,
     Input,
     Page,
+    RemoteError,
     Router,
     Row,
     Spacer,
@@ -17,14 +20,21 @@ from rational import (
     Text,
     h,
     local_path,
+    redirect,
 )
 
-from models import SignInForm, price
+from models import OrderOut, SignInForm, price
 from services import ShopService
 from views.components import Shell
 from views.styles import FLAT_CARD, NARROW_CARD, SUCCESS_CARD
 
 router = Router()
+
+STATUS_BADGES = {
+    "pending": Badge("waiting for payment", tone="warning"),
+    "confirmed": Badge("confirmed", tone="success"),
+    "cancelled": Badge("cancelled", tone="neutral"),
+}
 
 
 @router.page("/login")
@@ -60,18 +70,51 @@ class Orders(Page):
     title = "Your orders · Rational Market"
     orders = State(factory=list)
     placed = State(0)
+    problem = State("")
 
     async def mount(self):
         placed = self.request.query_params.get("placed", "")
         self.placed = int(placed) if placed.isdigit() else 0
         self.orders = await self.use(ShopService).my_orders()
+        if self.placed_status() == "pending":
+            self.run_task(self.wait_for_payment)
+
+    def placed_status(self) -> str:
+        return next((order.status for order in self.orders if order.id == self.placed), "")
+
+    async def wait_for_payment(self):
+        """The customer is often back before Stripe's webhook has arrived: look again, for a minute."""
+        for _ in range(30):
+            await asyncio.sleep(2)
+            self.orders = await self.use(ShopService).my_orders()  # a State: the open page updates itself
+            if self.placed_status() != "pending":
+                return
+
+    def pay(self, order: OrderOut):
+        async def go():
+            try:
+                url = await self.use(ShopService).payment_page(order.id)
+            except RemoteError as error:
+                self.problem = error.message
+                return
+            raise redirect(url)
+
+        return go
+
+    def banner(self):
+        status = self.placed_status()
+        if status == "confirmed":
+            return Card(Text("Thank you! Your order is confirmed.", weight=600), role="status", style=SUCCESS_CARD)
+        if status == "pending":
+            return Card(Text("Thank you! We are waiting for your payment to be confirmed.", weight=600), role="status")
+        return None
 
     def render(self):
         cards = [
             Card(
                 Row(
                     Heading(f"Order #{order.id}", level=3),
-                    Badge("just placed", tone="success") if order.id == self.placed else None,
+                    STATUS_BADGES[order.status],
                     Spacer(),
                     Text(f"{order.created_at:%b %d, %Y}", muted=True, size="sm"),
                 ),
@@ -87,19 +130,16 @@ class Orders(Page):
                     Text(f"Ships to: {order.address}", muted=True, size="sm"),
                     Spacer(),
                     Text(price(order.total_cents), weight=800),
+                    Button("Pay now", size="sm", on_click=self.pay(order)) if order.status == "pending" else None,
                 ),
                 key=order.id,
                 style=FLAT_CARD | Style(gap="sm"),
             )
             for order in self.orders
         ]
-        banner = (
-            Card(Text("Thank you! Your order is confirmed.", weight=600), role="status", style=SUCCESS_CARD)
-            if self.placed
-            else None
-        )
         return Shell(
             Heading("Your orders", level=1),
-            banner,
+            self.banner(),
+            Text(self.problem, role="alert", color="danger") if self.problem else None,
             Column(*cards, gap="md") if cards else Text("No orders yet.", muted=True),
         )
