@@ -1,0 +1,38 @@
+name: Stripe
+
+# The real Stripe, in its test mode. Started by hand: Actions, Stripe, Run workflow. The key is the secret
+# STRIPE_TEST_KEY of the environment "stripe", so no pull request can reach it.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version of Stripe's API
+        default: 2026-12-16.endive
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: stripe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -e ".[dev]"
+      - name: Install Stripe's command-line tool
+        env:
+          VERSION: 1.57.0
+          SHA256: 6928521fa1cdffa49948c4aafc56283642b0d8b822ce75db1023686dc6a22458
+        run: |
+          curl -fsSLo stripe.tar.gz "https://github.com/stripe/stripe-cli/releases/download/v$VERSION/stripe_${VERSION}_linux_x86_64.tar.gz"
+          echo "$SHA256  stripe.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/stripe" && tar -xzf stripe.tar.gz -C "$RUNNER_TEMP/stripe" stripe
+          echo "$RUNNER_TEMP/stripe" >> "$GITHUB_PATH"
+      - run: python -m pytest tests/stripe_api/test_live.py -v
+        env:
+          RATIONAL_STRIPE_KEY: ${{ secrets.STRIPE_TEST_KEY }}
+          RATIONAL_STRIPE_VERSION: ${{ inputs.version }}
