@@ -313,7 +313,7 @@ def test_run_task_rejects_sync_functions():
 class Socket:
     """A raw ASGI WebSocket client."""
 
-    def __init__(self, raw, manifest, *, origin="http://testserver", page=None):
+    def __init__(self, raw, manifest, *, origin="http://testserver", page=None, left=False):
         self.inbox: asyncio.Queue = asyncio.Queue()
         self.accepted = False
         self.close_code = None
@@ -331,6 +331,8 @@ class Socket:
             return {"type": "websocket.disconnect", "code": 1000}
 
         async def send(message):
+            if left:
+                raise OSError("the browser has gone")
             if message["type"] == "websocket.accept":
                 self.accepted = True
             elif message["type"] == "websocket.send":
@@ -369,6 +371,17 @@ async def test_websocket_carries_pushed_patches():
         if "Count: 3" in json.dumps(frame["patches"]):
             break
     await sock.close()
+    assert not app.pages.get(manifest["page"]).push.subscribers
+
+
+@pytest.mark.parametrize("known", [True, False])
+async def test_a_browser_that_leaves_while_its_websocket_is_let_in(known):
+    """The server cannot answer it any more: no error in the log, and no subscription that stays behind."""
+    app, _ = make_ws_app()
+    raw = Raw(app)
+    manifest, _html = await raw.open_page()
+    sock = Socket(raw, manifest, page=None if known else "gone", left=True)
+    await asyncio.wait_for(sock.task, 5)
     assert not app.pages.get(manifest["page"]).push.subscribers
 
 
