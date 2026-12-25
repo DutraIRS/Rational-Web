@@ -6,6 +6,8 @@ Run them yourself::
    python benchmarks/run.py            # ~30 s, prints a Markdown report
    python benchmarks/run.py --quick
 
+   python benchmarks/load.py           # many visitors at once, over real HTTP: see below
+
 Method
 ------
 
@@ -81,6 +83,25 @@ Python 3.14.7, Windows 11, Intel Core (Tiger Lake), single process.
    * - Dashboard example page
      - 12.4 KiB
      - 2.9 KiB
+
+Many visitors at once
+---------------------
+
+The numbers above are the framework's cost per request. ``benchmarks/load.py`` answers another question: how long people
+wait when many of them use an app at the same time. Each simulated visitor has a session of their own, opens a page over
+real HTTP, clicks about once a second and waits for the answer::
+
+   python benchmarks/load.py                                   # its own server: 50, 100, 200 and 400 visitors
+   python benchmarks/load.py --live --visitors 1000            # who only watch a page that updates every second
+   python benchmarks/load.py --url https://staging.example.com/ --click "Like"      # an app of yours
+
+It prints the 50th, 95th and 99th percentile of the waiting time for pages and for clicks, the errors, and the memory of the
+server while the visitors are there and after they left. No results are printed here yet: they depend on the
+computer, and on nothing else running on it. Measure on the kind of server that you will use.
+
+To read the report: if the waiting time jumps from one row to the next while the *Measuring* column is well under 100%, the
+server's processor is full, and the row before is what one process can hold. More workers hold more
+(:doc:`howto/workers`).
 
 Reading the numbers
 -------------------

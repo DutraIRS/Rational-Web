@@ -37,6 +37,8 @@ Five changes can stop an app or a test that worked before. See "Next version" in
 - "Accessibility" in the docs: what the components do, what was tested and what was not. CI now runs axe-core over every
   component in every theme, the admin panel, sign-in and the examples, and tests forced colors, 400% zoom, reduced motion
   and the keyboard (#46).
+- `benchmarks/load.py`: how long visitors wait when many of them use an app at once, over real HTTP, and how much
+  memory their pages take. For an app of its own or for yours (#47).
 - "What is stable" in the docs: which names and behaviour 1.0 will keep, and how something is deprecated. CI now
   notices when a public name or argument changes (#45).
 
