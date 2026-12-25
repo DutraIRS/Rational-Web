@@ -50,7 +50,7 @@ rational = "rational.cli:main"
 db = ["sqlalchemy[asyncio]>=2.0", "aiosqlite>=0.19"]
 redis = ["redis>=5"]
 postgres = ["asyncpg>=0.29"]
-crypto = ["cryptography>=49"]  # the oldest without a known vulnerability, as for the ones above
+crypto = ["cryptography>=50"]  # the oldest without a known vulnerability, as for the ones above
 migrations = ["rational[db]", "alembic>=1.13"]
 websockets = ["websockets>=12"]
 s3 = ["httpx>=0.27,<0.30"]  # S3Storage: S3, MinIO, R2, Backblaze

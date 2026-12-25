@@ -26,7 +26,7 @@ app or a test that worked before. See "Version 0.7.0b1" in the upgrade guide.
   "Delete" could delete two of them. An event now runs the function it was sent for, on the row that its handler
   captured, or nothing. In `--dev`, a list whose rows cannot be told apart is named when it changes (#41).
 - **The lowest versions the package accepts have no known vulnerabilities**: FastAPI 0.133, Starlette 1.3.1,
-  pydantic 2.7, cryptography 49 and httpx2 2.12. CI installs exactly those, runs every test and audits them (#44).
+  pydantic 2.7, cryptography 50 and httpx2 2.12. CI installs exactly those, runs every test and audits them (#44).
 
 ### Added
 - `App(root_style=Style(...))` and `Page.root_style` style the page itself: its background, or a font size that

@@ -39,7 +39,7 @@ What can stop an app that worked:
 * **A quick second click can be refused.** An event runs the function and the row it was sent for, or nothing
   (:ref:`handler-identity`). A double click on "Follow" follows; it used to follow and unfollow. In ``--dev``, a warning
   names the lists that still need ``key=``.
-* **New minimums**: FastAPI 0.133, Starlette 1.3.1, pydantic 2.7, cryptography 49 (``rational[crypto]``) and httpx2 2.12
+* **New minimums**: FastAPI 0.133, Starlette 1.3.1, pydantic 2.7, cryptography 50 (``rational[crypto]``) and httpx2 2.12
   (``rational[testing]``). ``rational[testing]`` no longer installs ``httpx``: add it if your tests import it.
 
 What your visitors see:
