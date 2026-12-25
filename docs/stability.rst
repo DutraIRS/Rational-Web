@@ -1,9 +1,12 @@
 What is stable
 ==============
 
-This page says which parts of Rational Web you can build on, and what happens when one of them has to change. It
-applies in full from version 1.0. Until then a minor version (0.7 to 0.8) may still break the API, and
-:doc:`upgrading` says what to change.
+This page says which parts of Rational Web you can build on, and what happens when one of them has to change.
+
+**The API has been frozen since version 0.7.0b2**, and 1.0 will have the same one. Until 1.0, new versions fix bugs
+and may add things, and a name that must go is deprecated first, as below. The difference with 1.0: if the beta shows
+that something cannot stay, its old form goes in 1.0 and does not wait for six months. :doc:`upgrading` will list
+each one.
 
 What is covered
 ---------------
@@ -25,7 +28,7 @@ These can change in any release. Do not build on them:
 * **What is kept in a store**: sessions, page snapshots, jobs and bus messages. Upgrade all workers together. Tables
   that you migrate yourself are different: a change to one is listed in :doc:`upgrading`.
 * **Names that are not in the reference**, those that start with an underscore, and modules you have to look for in the
-  source.
+  source. Some classes in the reference have methods that it leaves out, because the framework calls them itself.
 * **The wording** of error messages, log lines and the built-in texts. The ``code`` of an error and the keys of the
   texts in :doc:`i18n` are covered.
 * **Type annotations** may become more exact. Your code runs as before; a type checker may find more.

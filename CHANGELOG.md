@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **The public API is frozen** (issue #45): 1.0 will have the one of this version. "What is stable" in the docs says
+  what that covers. The API reference no longer shows some 170 methods that only the framework calls, such as
+  `Context.release_request()` or `Pwa.worker_config()`. They work as before, but are not part of the promise.
+
 ### Fixed
 - Pages, `@remote(method="GET")` methods, `/sitemap.xml`, `/robots.txt` and the framework's scripts answer `HEAD`
   (issue #63) with the status and headers of `GET`. They answered 405, so an uptime monitor or a link checker took a

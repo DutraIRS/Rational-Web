@@ -47,8 +47,8 @@ $ python app.py --export site/   # static pages as plain HTML, for any static ho
 ```
 
 > **Status: beta.** The architecture is implemented and tested end to end, including in real browsers. The public
-> API is recorded, and CI notices when it changes. It may still change before 1.0; the
-> [upgrade guide](https://rational-web.readthedocs.io/en/latest/upgrading.html) then says what to do.
+> API is frozen: [what is stable](https://rational-web.readthedocs.io/en/latest/stability.html) says what that covers,
+> and CI notices when it changes.
 
 ## Why
 
@@ -315,7 +315,7 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 
 **1.0: stability**
 - [x] A record of the public API that CI compares, and a deprecation policy
-- [ ] A beta in which the API no longer changes ([#45](https://github.com/DutraIRS/Rational-Web/issues/45))
+- [x] A beta in which the API no longer changes ([#45](https://github.com/DutraIRS/Rational-Web/issues/45))
 - [x] Accessibility checked by axe-core in every theme, with forced colors, zoom, reduced motion and the keyboard
 - [ ] Accessibility tried by people with screen readers ([#46](https://github.com/DutraIRS/Rational-Web/issues/46))
 - [x] Browser matrix in CI (Chromium, Firefox, WebKit)

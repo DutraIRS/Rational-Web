@@ -24,6 +24,7 @@ REFERENCE = ROOT / "docs" / "api.rst"
 RECORD = ROOT / "tests" / "public_api.txt"
 _DIRECTIVE = re.compile(r"^\.\. auto(\w+):: (\S+)\n((?:[ ]{3}.*\n?)*)", re.MULTILINE)
 _MEMBERS = re.compile(r":members:((?:.*)(?:\n {6,}.*)*)")
+_EXCLUDED = re.compile(r":exclude-members:((?:.*)(?:\n {6,}.*)*)")
 _ADDRESS = re.compile(r"<[^<>]* at 0x[0-9A-Fa-f]+>")
 
 
@@ -86,32 +87,40 @@ def _lines(name: str, target: Any, members: set[str] | None) -> Iterator[str]:
         yield f"{name}.{member}" + (arguments(inner, bound=bound) if inspect.isfunction(inner) else "")
 
 
+def _names(option: re.Match[str] | None) -> set[str]:
+    """The names that an option of a directive lists."""
+    return {name.strip() for name in option[1].split(",")} - {""} if option else set()
+
+
 def _reference() -> set[str]:
     """One line for each name in the API reference, and for its public members."""
     exported = {id(getattr(rational, name)): f"rational.{name}" for name in rational.__all__}
     lines: set[str] = set()
 
-    def add(module: Any, name: str, members: set[str] | None) -> None:
+    def add(module: Any, name: str, members: set[str] | None, hidden: set[str]) -> None:
         target = getattr(module, name)
+        if inspect.isclass(target):
+            members = (_members(target) if members is None else members) - hidden
         lines.update(_lines(exported.get(id(target), f"{module.__name__}.{name}"), target, members))
 
     for kind, path, body in _DIRECTIVE.findall(REFERENCE.read_text(encoding="utf-8")):
-        found = _MEMBERS.search(body)
-        listed = {name.strip() for name in found[1].split(",")} - {""} if found else set()
+        found, excluded = _MEMBERS.search(body), _EXCLUDED.search(body)
+        listed = _names(found)
+        hidden = _names(excluded)
         if kind == "module":
             module = importlib.import_module(path)
             if found and not listed:
                 own = {n for n, t in vars(module).items() if getattr(t, "__module__", None) == path and t.__doc__}
                 listed = {name for name in own if not name.startswith("_")}
             for name in listed:
-                add(module, name, None)
+                add(module, name, None, hidden)
             continue
         owner, _, name = path.rpartition(".")
         if kind == "method":
             owner, _, cls = owner.rpartition(".")
-            add(importlib.import_module(owner), cls, {name})
+            add(importlib.import_module(owner), cls, {name}, hidden)
         else:
-            add(importlib.import_module(owner), name, None if found and not listed else listed)
+            add(importlib.import_module(owner), name, None if found and not listed else listed, hidden)
     return lines
 
 

@@ -1,8 +1,8 @@
 Upgrading
 =========
 
-Rational Web is in beta. Before 1.0, a minor version (0.5 to 0.6) may break the API, and a release can change
-a default. The rules below keep an upgrade small. :doc:`stability` says what will not change after 1.0.
+Rational Web is in beta, and its API has been frozen since 0.7.0b2: :doc:`stability` says what that covers. Before that, a
+minor version (0.5 to 0.6) could break the API or change a default. The rules below keep an upgrade small.
 
 How to upgrade
 --------------

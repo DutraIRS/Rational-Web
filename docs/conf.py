@@ -30,7 +30,8 @@ extensions = [
 
 autodoc_member_order = "bysource"
 autodoc_typehints = "description"
-autodoc_default_options = {"members": True, "show-inheritance": True}
+# No "members" here: api.rst lists what is public, and Sphinx would add every other method to that.
+autodoc_default_options = {"show-inheritance": True, "exclude-members": "model_config"}
 intersphinx_mapping = {"python": ("https://docs.python.org/3", None)}
 
 exclude_patterns = ["_build"]

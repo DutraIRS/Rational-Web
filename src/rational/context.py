@@ -171,7 +171,7 @@ class Context:
         return session.user
 
     def set_user(self, user: Any) -> None:
-        """Used by custom authenticators (``App.authenticator``)."""
+        """Make ``user`` the one this context answers for: what ``App.authenticate`` returned."""
         self._user = user
         self._roles = None  # looked up again for whoever this is
 
