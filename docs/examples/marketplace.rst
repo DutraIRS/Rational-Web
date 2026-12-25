@@ -85,7 +85,9 @@ things keep the money and the orders in step:
 * **An order has one payment page.** The idempotency key makes Stripe answer "Pay now" with the page it already
   opened for the order, so it cannot be paid twice.
 * **An order nobody pays gives its stock back.** The page closes after an hour, and Stripe says so with
-  ``checkout.session.expired``.
+  ``checkout.session.expired``. If the server stops between placing an order and making its page, Stripe has nothing to
+  report. A job cancels those orders after the same hour. It leaves an order with a page alone, since it may be paid
+  and the webhook late.
 
 Stripe may send an event twice, or late. Each change looks at the order's status in its ``WHERE``, so it happens once,
 and a paid order is never cancelled:

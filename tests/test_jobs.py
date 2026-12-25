@@ -3,6 +3,7 @@
 import asyncio
 import inspect
 import os
+import threading
 import time
 import types
 import uuid
@@ -13,6 +14,7 @@ from pydantic import BaseModel
 
 from rational import App
 from rational.jobs import Jobs, MemoryJobStore, RedisJobStore, SQLJobStore
+from rational.testing import TestClient
 
 STORES = ["memory", "redis", "sql"] + (["real-redis"] if os.environ.get("RATIONAL_TEST_REDIS") else [])
 
@@ -344,3 +346,19 @@ async def test_a_store_that_cannot_renew_leases_still_works_and_one_that_fails_t
         await work.enqueue()
         assert await jobs.run_pending() == 1 and done == [1]
     assert "could not renew the lease" in caplog.text
+
+
+def test_a_second_test_client_leaves_the_workers_to_the_first():
+    app, done = App(), threading.Event()
+    jobs = Jobs(app)
+
+    @jobs.job()
+    async def work() -> None:
+        done.set()
+
+    with TestClient(app) as first:
+        with TestClient(app):  # its own event loop: stopping the first one's workers from there never ended
+            pass
+        first.http.portal.call(work.enqueue)
+        assert done.wait(5)
+    assert jobs._workers == []

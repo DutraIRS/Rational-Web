@@ -242,6 +242,7 @@ class Jobs:
         self._ticks: list[asyncio.Task[None]] = []
         self._store_down = False
         self._wake: asyncio.Event | None = None  # made in start(), on the loop that runs the workers
+        self._loop: asyncio.AbstractEventLoop | None = None  # that loop
         self._stopping = False
         self.app = app
         if app is not None:
@@ -296,6 +297,7 @@ class Jobs:
         if self._workers:
             return
         self._stopping = False
+        self._loop = asyncio.get_running_loop()
         self._wake = asyncio.Event()
         self._workers = [asyncio.create_task(self._work()) for _ in range(self.concurrency)]
         self._ticks = [asyncio.create_task(self._tick(job, every)) for job, every in self._schedules]
@@ -313,6 +315,8 @@ class Jobs:
             await cancel_and_wait(pending)
 
     async def _shut_down(self) -> None:
+        if self._loop not in (None, asyncio.get_running_loop()):
+            return  # a second test client of the app: the workers run for the first one, which stops them
         await self.stop()
         await self.store.close()
 

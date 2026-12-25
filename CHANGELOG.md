@@ -13,7 +13,8 @@ All notable changes to this project are documented here. The format follows
 - `Stripe.request(..., idempotency_key="refund-order-7")`, also on `checkout()` and `portal()` (issue #56): a call
   that is sent again after a lost answer is done once.
 - The marketplace example takes payments with Stripe Checkout: an order waits with its stock set aside, the webhook
-  confirms it, and an order that is not paid in time gives its stock back. Without Stripe's keys it works as before.
+  confirms it, and an order that is not paid in time gives its stock back, also when the server stopped before its
+  payment page was made. Without Stripe's keys it works as before.
 
 ### Changed
 - **An event that fails tells the visitor** (issue #57). When a handler raised, a rate limit refused it or the server
@@ -26,6 +27,7 @@ All notable changes to this project are documented here. The format follows
 - With `App(client_nav=True)`, a click on a Stripe checkout link no longer leaves a 503 in the log (issue #58).
 - `navigate()` and `run_js()` called from a background task reach the browser at once (issue #60). They waited for
   the next `State` change, which may never come.
+- Two `TestClient`s open at once on an app with `Jobs` no longer hang when the second one closes.
 - The marketplace example locks the products of an order while it checks their stock. On PostgreSQL two customers
   could both buy the last one.
 

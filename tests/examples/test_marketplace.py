@@ -4,9 +4,10 @@ import json
 import time
 
 import pytest
+from sqlalchemy import text
 
 from rational import _http
-from rational.testing import TestClient
+from rational.testing import EventFailedError, TestClient
 
 
 @pytest.fixture
@@ -204,6 +205,45 @@ def test_when_stripe_is_down_nothing_is_ordered_and_the_cart_stays(paid_market):
         assert not buy_tents(client).get("actions")
         assert "Two-person tent" in client.open("/cart").text
         assert order(client)["status"] == "cancelled" and stock(client) == 2
+
+
+def an_hour_later(client, market):
+    """The order is over an hour old, and the shop's clean-up job runs."""
+    ((job, _),) = market.payments.jobs._schedules
+
+    async def run():
+        async with market.app.db.transaction() as db:
+            await db.execute(text("UPDATE orders SET created_at = '2026-01-01 00:00:00.000000'"))
+        await job.fn()
+
+    client.http.portal.call(run)
+
+
+def test_an_order_cut_off_before_its_payment_page_gives_its_stock_back(paid_market, monkeypatch):
+    async def stop(order):
+        raise SystemError("the server stops here")
+
+    with TestClient(paid_market.app) as client:
+        client.http.portal.call(paid_market.payments.jobs._schedules[0][0].fn)  # no orders: nothing to do
+        with monkeypatch.context() as patch:
+            patch.setattr(paid_market.payments, "page", stop)
+            with pytest.raises(EventFailedError):
+                buy_tents(client)
+        client.http.portal.call(paid_market.payments.jobs._schedules[0][0].fn)
+        assert order(client)["status"] == "pending" and stock(client) == 0  # a new order may still get its page
+        for _ in range(2):
+            an_hour_later(client, paid_market)
+            assert order(client)["status"] == "cancelled" and stock(client) == 2
+
+
+def test_an_order_with_a_payment_page_waits_for_the_webhook_however_late_it_is(paid_market):
+    with TestClient(paid_market.app) as client:
+        buy_tents(client)
+        an_hour_later(client, paid_market)
+        assert order(client)["status"] == "pending" and stock(client) == 0  # it may be paid
+        stripe_says(client, "checkout.session.completed", order="1")
+        an_hour_later(client, paid_market)
+        assert order(client)["status"] == "confirmed" and stock(client) == 0
 
 
 def test_only_the_customer_can_pay_an_order_and_other_payments_are_ignored(paid_market):
