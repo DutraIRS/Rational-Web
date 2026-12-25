@@ -1,7 +1,7 @@
 name: Stripe
 
 # The real Stripe, in its test mode. Started by hand: Actions, Stripe, Run workflow. The key is the secret
-# STRIPE_TEST_KEY of the environment "stripe", so no pull request can reach it.
+# STRIPE_SECRET_KEY of the environment "stripe test", which a pull request from a fork cannot reach.
 on:
   workflow_dispatch:
     inputs:
@@ -16,7 +16,7 @@ jobs:
   live:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    environment: stripe
+    environment: stripe test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
@@ -34,5 +34,5 @@ jobs:
           echo "$RUNNER_TEMP/stripe" >> "$GITHUB_PATH"
       - run: python -m pytest tests/stripe_api/test_live.py -v
         env:
-          RATIONAL_STRIPE_KEY: ${{ secrets.STRIPE_TEST_KEY }}
+          RATIONAL_STRIPE_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
           RATIONAL_STRIPE_VERSION: ${{ inputs.version }}

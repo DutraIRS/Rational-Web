@@ -1,6 +1,6 @@
 """What only a person can check at Stripe: its payment page and its customer portal. About ten minutes.
 
-    stripe listen --forward-to localhost:8000/stripe/webhook        # prints the whsec_... for the next line
+    stripe listen --all-snapshot --forward-to localhost:8000/stripe/webhook  # prints the whsec_... for the next line
     STRIPE_SECRET_KEY=sk_test_... STRIPE_WEBHOOK_SECRET=whsec_... python tests/stripe_api/by_hand.py
 
 Open http://localhost:8000 and go through the list. Use any later date, and any code, with the card numbers.

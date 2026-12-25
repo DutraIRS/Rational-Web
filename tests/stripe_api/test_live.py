@@ -13,18 +13,19 @@ import asyncio
 import contextlib
 import os
 import re
+import socket
 import subprocess
 import threading
 import time
 
 import httpx
 import pytest
+import uvicorn
 
 from rational import App, ButtonLink, Main, Page
 from rational.stripe import Stripe, StripeError
-from tests.browser._support import serve
 
-KEY = os.environ.get("RATIONAL_STRIPE_KEY", "")
+KEY = os.environ.get("RATIONAL_STRIPE_KEY", "").strip()
 VERSION = os.environ.get("RATIONAL_STRIPE_VERSION", "2026-12-16.endive")
 pytestmark = [
     pytest.mark.skipif(not KEY, reason="RATIONAL_STRIPE_KEY is not set"),
@@ -61,6 +62,22 @@ class Shop:
         raise AssertionError(f"no {kind} in {seconds} s; there were {[event['type'] for event in self.events[after:]]}")
 
 
+@contextlib.contextmanager
+def serving(app):
+    """The app on a real port, for as long as the block runs: its address."""
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+    thread = threading.Thread(target=server.run, args=([listener],), daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{listener.getsockname()[1]}"  # a connection waits until the server has started
+    finally:
+        server.should_exit = True
+        thread.join(5)
+
+
 def start_cli(*command):
     """The ``stripe`` command. The key travels in the environment, where other programs do not see it."""
     env = {**os.environ, "STRIPE_API_KEY": KEY}
@@ -76,25 +93,30 @@ async def resend(event):
 @pytest.fixture(scope="module")
 def shop():
     shop = Shop()
-    server, thread, shop.url = serve(shop.app)
-    listener = start_cli("listen", "--forward-to", f"{shop.url}/stripe/webhook")
-    ready = threading.Event()
+    with serving(shop.app) as shop.url:
+        yield from listening(shop)
+
+
+def listening(shop):
+    """``shop``, while Stripe's tool passes the account's webhooks on to it."""
+    listener = start_cli("listen", "--all-snapshot", "--forward-to", f"{shop.url}/stripe/webhook")
+    ready, said = threading.Event(), []
 
     def read():
         for line in listener.stdout:
             if secret := re.search(r"whsec_\w+", line):  # never printed: it signs events for this account
                 shop.stripe.webhook_secret = secret[0]
                 ready.set()
+            elif not ready.is_set():
+                said.append(re.sub(r"'?[sr]k_\w+\S*|acct_\w+|\.{3}\w{4}\b", "(hidden)", line))
 
     threading.Thread(target=read, daemon=True).start()
     try:
-        assert ready.wait(30), "`stripe listen` did not start: may this key use it?"
+        assert ready.wait(30), f"`stripe listen` did not start. May this key use it? It said: {said[-5:]}"
         yield shop
     finally:
         listener.terminate()
         listener.wait(10)
-        server.should_exit = True
-        thread.join(5)
 
 
 @pytest.fixture

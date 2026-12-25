@@ -45,6 +45,13 @@ against the raw request body, and calls signed more than five minutes earlier ar
 replayed within those five minutes is not. Without ``webhook_secret`` every webhook call is refused. Point Stripe at ``https://shop.example/stripe/webhook``. Stripe may send
 an event more than once: make handlers idempotent (record ``event["id"]``).
 
+Events can also arrive in another order than things happened, or late: one that says "the plan is Basic" can come after the
+one that says "Pro". Do not store what a subscription's event says. Take its id, and ask for how things are now::
+
+    if event["type"].startswith("customer.subscription."):
+        current = await stripe.subscription(event["data"]["object"]["id"])
+        ...                                              # save current["status"], and the price of its items
+
 The marketplace example is a complete shop that does this, stock included (:doc:`../examples/marketplace`).
 
 The version of Stripe's API
@@ -76,10 +83,23 @@ Trying it on your machine
 Use the keys of Stripe's test mode (``sk_test_...``), and the card number ``4242 4242 4242 4242`` with any later date
 and any code. Stripe cannot reach your machine, so let its command-line tool pass the webhooks on::
 
-    $ stripe listen --forward-to localhost:8000/stripe/webhook
+    $ stripe listen --all-snapshot --forward-to localhost:8000/stripe/webhook
 
 It prints the ``whsec_...`` secret to use as ``webhook_secret`` meanwhile. ``stripe listen`` needs a key that may
 use it: a restricted key without that permission is refused.
 
+``tests/stripe_api/by_hand.py`` in the repository is a small app with a list of what to try: a payment, a refused card, one that
+asks for a confirmation, a subscription and the portal. It shows each event as it arrives.
+
 The customer often returns before the webhook arrives. Do not take ``success_url`` as proof of payment, since anybody
 can open it: say that the payment is being confirmed, and look again.
+
+How this module is tested
+-------------------------
+
+* On every change, each kind of call goes to ``stripe-mock``, Stripe's own server that knows the parameters of the newest
+  version of its API.
+* The workflow *Stripe* uses the real Stripe in its test mode, and is started by hand. It creates checkouts, has a card
+  refused and one ask for 3-D Secure, starts, changes, cancels and resumes a subscription, opens the portal, and lets
+  Stripe sign the webhooks, repeat them and send them late.
+* Stripe allows no program to fill in its payment page or to use its portal. ``by_hand.py`` is the list for that.
