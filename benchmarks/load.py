@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import json
 import os
 import platform
@@ -31,8 +32,8 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 from urllib.parse import urljoin
 
 import httpx
@@ -97,7 +98,7 @@ def make_app() -> App:
     return app
 
 
-@contextmanager
+@contextlib.contextmanager
 def own_server() -> Iterator[str]:
     """``make_app()`` in a process of its own, as ``--prod`` would run it."""
     port = 8300 + os.getpid() % 1000
@@ -141,10 +142,21 @@ class Visits:
         self.updates = 0
         self.errors: Counter[str] = Counter()
 
+    def add(self, other: Visits) -> None:
+        """What the visitors of another process saw."""
+        self.pages += other.pages
+        self.events += other.events
+        self.updates += other.updates
+        self.errors += other.errors
 
-async def visit(url: str, click: str | None, think: float, until: float, seen: Visits) -> None:
-    """One visitor, from their arrival to ``until``. An error is counted, and they open the page again."""
-    async with httpx.AsyncClient(verify=TLS, trust_env=False, timeout=30, follow_redirects=True) as client:
+
+async def visit(
+    url: str, click: str | None, think: float, until: float, seen: Visits, address: str | None = None
+) -> None:
+    """One visitor, from their arrival to ``until``. An error is counted, and they open the page again.
+    ``address``: the one of this computer's addresses that they come from."""
+    way = httpx.AsyncHTTPTransport(verify=TLS, local_address=address)
+    async with httpx.AsyncClient(transport=way, timeout=30, follow_redirects=True) as client:
         while (left := until - time.perf_counter()) > 0:
             try:
                 async with asyncio.timeout(left + 30):
@@ -167,10 +179,29 @@ async def use_page(
     dom = parse(response.text)
     manifest = json.loads(next(iter(dom.find_all("script", id="rw-manifest"))).text)
     if click is None:
-        return await watch(client, urljoin(url, manifest["stream"]), manifest["page"], until, seen)
+        return await watch(client, url, manifest, until, seen)
     handler = next((b.get("data-rw-on-click") for b in dom.find_all("button") if b.text.strip() == click), None)
     if handler is None:
         raise SystemExit(f"the page has no button {click!r} that sends an event")
+    following = asyncio.create_task(follow(client, url, manifest, until, seen)) if manifest["stream"] else None
+    try:
+        await clicks(client, url, manifest, handler, think, until, seen)
+    finally:
+        if following:
+            following.cancel()
+            await asyncio.wait([following])
+
+
+async def clicks(
+    client: httpx.AsyncClient,
+    url: str,
+    manifest: dict[str, Any],
+    handler: str,
+    think: float,
+    until: float,
+    seen: Visits,
+) -> None:
+    """Click until the time is over or an event was refused."""
     while time.perf_counter() < until:
         await asyncio.sleep(random.uniform(0.5, 1.5) * think)
         event = {key: manifest[key] for key in ("v", "page", "rev")} | {"handler": handler, "payload": {}}
@@ -180,21 +211,60 @@ async def use_page(
         )
         if answer.status_code != 200:
             seen.errors[f"event {answer.status_code}"] += 1
-            return None
+            return
         seen.events.append(time.perf_counter() - started)
         manifest |= {key: value for key, value in answer.json().items() if key in ("rev", "csrf")}
-    return None
 
 
-async def watch(client: httpx.AsyncClient, stream: str, page: str, until: float, seen: Visits) -> None:
-    async with client.stream("GET", stream, params={"page": page}) as response:
+async def follow(client: httpx.AsyncClient, url: str, manifest: dict[str, Any], until: float, seen: Visits) -> None:
+    """Keep the page's live connection open while its visitor clicks. As in the browser, a lost one is opened again,
+    later each time."""
+    wait = 0.5
+    while time.perf_counter() < until:
+        opened = time.perf_counter()
+        with contextlib.suppress(httpx.HTTPError):  # the visitor sees nothing of it: only what they click counts
+            await watch(client, url, manifest, until, Visits())
+        wait = 1.0 if time.perf_counter() - opened > 5 else min(2 * wait, 30)
+        await asyncio.sleep(wait * random.uniform(0.5, 1))
+
+
+async def watch(client: httpx.AsyncClient, url: str, manifest: dict[str, Any], until: float, seen: Visits) -> None:
+    """Count the updates that the server pushes to the page, over what the browser would use."""
+    if manifest["ws"]:
+        return await watch_socket(client, url, manifest, until, seen)
+    stream = urljoin(url, manifest["stream"])
+    async with client.stream("GET", stream, params={"page": manifest["page"]}, timeout=60) as response:
         if response.status_code != 200:
             seen.errors[f"stream {response.status_code}"] += 1
-            return
+            return None
         async for line in response.aiter_lines():
             seen.updates += line.startswith("data:")
             if time.perf_counter() >= until:
-                return
+                return None
+    return None
+
+
+async def watch_socket(
+    client: httpx.AsyncClient, url: str, manifest: dict[str, Any], until: float, seen: Visits
+) -> None:
+    from websockets.asyncio.client import connect  # comes with uvicorn[standard]
+    from websockets.exceptions import WebSocketException
+    from websockets.typing import Origin
+
+    address = urljoin(url, manifest["ws"]).replace("http", "ws", 1) + f"?page={manifest['page']}"
+    cookies = "; ".join(f"{cookie.name}={cookie.value}" for cookie in client.cookies.jar)
+    origin = Origin(urljoin(url, "/").rstrip("/"))
+    try:
+        async with (
+            asyncio.timeout(until - time.perf_counter() + 5),
+            connect(address, additional_headers={"Cookie": cookies}, origin=origin, proxy=None) as socket,
+        ):
+            async for _ in socket:
+                seen.updates += 1
+                if time.perf_counter() >= until:
+                    return
+    except (WebSocketException, OSError) as error:
+        seen.errors[type(error).__name__] += 1
 
 
 def waits(seconds: list[float]) -> str:
