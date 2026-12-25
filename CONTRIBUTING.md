@@ -33,8 +33,11 @@ $ python -m sphinx -W -b html docs docs/_build/html
 
 ## Releasing (maintainers)
 
-1. Move *Unreleased* entries in `CHANGELOG.md` under the new version and commit.
-2. Tag `vX.Y.Z` and push the commit and tag together: `git push --atomic origin main vX.Y.Z`.
+1. Start these workflows by hand (*Actions*, *Run workflow*) and read what they say. They are not part of CI, because they
+   take long or need a key: *Screen readers* if a component changed, *Load test* if the server did, and *Stripe* if
+   `rational.stripe` did, together with the list in `tests/stripe_api/by_hand.py`.
+2. Move *Unreleased* entries in `CHANGELOG.md` under the new version and commit.
+3. Tag `vX.Y.Z` and push the commit and tag together: `git push --atomic origin main vX.Y.Z`.
    The version comes from the tag (there is no version number to edit). The *Release* workflow
    builds, checks, and, once a maintainer approves the `pypi` environment, publishes to PyPI
    through trusted publishing. When it succeeds, the *Docs* workflow publishes the docs of that release.

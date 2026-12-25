@@ -372,6 +372,7 @@ def test_changes_are_announced(open_page):
         page.get_by_role("link", name="Terms").click()
         expect(page).to_have_title(re.compile("^Terms"))
         expect(page.get_by_role("main")).to_be_focused()
+        expect(page.locator("#rw-announcer")).to_have_text(page.title())
     finally:
         server.should_exit = True
         thread.join(timeout=5)

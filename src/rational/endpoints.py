@@ -16,7 +16,7 @@ from .apidocs import swagger_html
 from .context import Context
 from .dev import BOOT_PATH, DEV_SCRIPT_PATH, INSPECT_PATH
 from .devtools import snapshot
-from .http import base_path
+from .http import READS, base_path
 from .messages import Message
 from .pages import error_page
 from .protocol import handle_event, handle_stream, handle_websocket
@@ -37,26 +37,27 @@ Endpoint = Callable[..., Awaitable[Response]]
 
 def install(app: App) -> None:
     """Add the framework's routes and error handlers to ``app.fastapi``."""
-    page_routes: list[tuple[str, Endpoint, str]] = [
-        ("/_rational/runtime.js", asset(app.runtime_js, "text/javascript"), "GET"),
-        ("/_rational/islands.js", asset(app.islands_js, "text/javascript"), "GET"),
-        ("/_rational/c/{name}", _client_script(app), "GET"),
-        ("/_rational/theme.css", asset(app.theme_css, "text/css"), "GET"),
-        (CSRF_PATH, _csrf(app), "GET"),
-        (EVENT_PATH, _event(app), "POST"),
-        (STREAM_PATH, _stream(app), "GET"),
-        *([(UPLOAD_PATH, _upload(app), "POST")] if app.storage is not None else []),
+    get, post, stream = list(READS), ["POST"], ["GET"]  # a HEAD would open a stream that nobody reads
+    page_routes: list[tuple[str, Endpoint, list[str]]] = [
+        ("/_rational/runtime.js", asset(app.runtime_js, "text/javascript"), get),
+        ("/_rational/islands.js", asset(app.islands_js, "text/javascript"), get),
+        ("/_rational/c/{name}", _client_script(app), get),
+        ("/_rational/theme.css", asset(app.theme_css, "text/css"), get),
+        (CSRF_PATH, _csrf(app), get),
+        (EVENT_PATH, _event(app), post),
+        (STREAM_PATH, _stream(app), stream),
+        *([(UPLOAD_PATH, _upload(app), post)] if app.storage is not None else []),
     ]
-    routes: list[tuple[str, Endpoint, str]] = [
-        *([(f"{app.api_prefix}/docs", _api_docs(app), "GET")] if app.api_docs else []),
-        *([(f"{FILES_PATH}/{{token}}", _download(app), "GET")] if isinstance(app.storage, LocalStorage) else []),
+    routes: list[tuple[str, Endpoint, list[str]]] = [
+        *([(f"{app.api_prefix}/docs", _api_docs(app), get)] if app.api_docs else []),
+        *([(f"{FILES_PATH}/{{token}}", _download(app), get)] if isinstance(app.storage, LocalStorage) else []),
         *([] if app.api_only else page_routes),
-        (DEV_SCRIPT_PATH, _dev_script(app), "GET"),
-        (BOOT_PATH, _dev_boot(app), "GET"),
-        (INSPECT_PATH, _dev_inspect(app), "GET"),
+        (DEV_SCRIPT_PATH, _dev_script(app), get),
+        (BOOT_PATH, _dev_boot(app), get),
+        (INSPECT_PATH, _dev_inspect(app), get),
     ]
-    for path, endpoint, method in routes:
-        app.fastapi.add_api_route(path, endpoint, methods=[method], include_in_schema=False)
+    for path, endpoint, methods in routes:
+        app.fastapi.add_api_route(path, endpoint, methods=methods, include_in_schema=False)
     app.health.install()
     if app.websocket:
         app.fastapi.add_api_websocket_route(WS_PATH, websocket_endpoint(app))
@@ -178,7 +179,7 @@ def _dev_inspect(app: App) -> Endpoint:
 def _http_error(app: App) -> Callable[[Request, StarletteHTTPException], Awaitable[Response]]:
     async def http_error(request: Request, exc: StarletteHTTPException) -> Response:
         wants_html = "text/html" in request.headers.get("accept", "")
-        if wants_html and request.method == "GET" and not request.url.path.startswith("/_rational/"):
+        if wants_html and request.method in READS and not request.url.path.startswith("/_rational/"):
             message = Message("rw.page.not_found") if exc.status_code == 404 else str(exc.detail)
             return await error_page(app, request, exc.status_code, message)
         return await http_exception_handler(request, exc)

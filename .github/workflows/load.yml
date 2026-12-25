@@ -1,0 +1,41 @@
+name: Load test
+
+# Started by hand: Actions, Load test, Run workflow. The tables are in the summary of the run.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [visitors, streams, buses, restart, limits]  # each on a machine of its own
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -e ".[db,redis,testing]" asyncpg httpx "uvicorn[standard]"
+      - run: nginx -v || (sudo apt-get update && sudo apt-get install -y nginx)
+      - name: Load
+        run: |
+          set -o pipefail
+          python benchmarks/production.py --only ${{ matrix.part }} | tee -a "$GITHUB_STEP_SUMMARY"

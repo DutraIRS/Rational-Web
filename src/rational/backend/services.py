@@ -22,7 +22,7 @@ from pydantic import BaseModel, TypeAdapter, create_model, model_validator
 
 from .. import access, markers
 from ..errors import RationalError
-from ..http import cache_control, cross_site_refusal, from_a_visitor, json_error, whole_characters
+from ..http import READS, cache_control, cross_site_refusal, from_a_visitor, json_error, whole_characters
 from ..messages import Message
 from ..typehints import annotations_of
 
@@ -207,7 +207,7 @@ def _refusal(request: Request, ctx: Context) -> Response | None:
     No plain form or ``no-cors`` request can send JSON: a second lock on the same door.
     """
     forged = cross_site_refusal(request, ctx.peek_session(), ctx)
-    if forged is not None or request.method == "GET":
+    if forged is not None or request.method in READS:
         return forged
     has_body = request.headers.get("content-length", "0") != "0" or "transfer-encoding" in request.headers
     media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -302,3 +302,7 @@ def _add_route(app: App, cls: type[Service], name: str, fn: Callable[..., Any], 
         tags=[service_slug(cls)],
         summary=(fn.__doc__ or "").strip() or None,
     )
+    if spec.method == "GET":  # a route of its own, which the API's schema does not list
+        app.fastapi.add_api_route(
+            route, endpoint, methods=["HEAD"], response_model=response_model, include_in_schema=False
+        )

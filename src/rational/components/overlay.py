@@ -215,7 +215,8 @@ def Toast(
     """A transient message. Put toasts inside ``Toasts``; the close button removes it in the browser."""
     if tone not in TOAST_TONES:
         raise ValueError(f"unknown toast tone {tone!r}; use one of {sorted(TOAST_TONES)}")
-    role = "alert" if tone == "danger" else "status"
+    # Only what interrupts has a role: VoiceOver does not read a "status" that appears inside the region ``Toasts``.
+    role = "alert" if tone == "danger" else None
     return h(
         "div",
         h("div", *children, style=Style(grow=1)),

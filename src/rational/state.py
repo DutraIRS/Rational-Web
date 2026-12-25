@@ -124,7 +124,8 @@ class State(Generic[T]):
         """The value in the page's query string, if the page request has one that fits."""
         runtime = instance._rw_runtime
         request = runtime.context.request if runtime is not None else None
-        if request is None or request.method != "GET" or self.query is None:  # only a page load has the URL
+        page_load = request is not None and request.method in ("GET", "HEAD")  # an event has another URL
+        if request is None or not page_load or self.query is None:
             return self._initial()
         raw = request.query_params.get(self.query)
         if raw is None:

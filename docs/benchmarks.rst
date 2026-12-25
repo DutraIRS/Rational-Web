@@ -7,6 +7,7 @@ Run them yourself::
    python benchmarks/run.py --quick
 
    python benchmarks/load.py           # many visitors at once, over real HTTP: see below
+   python benchmarks/production.py     # the whole setup under load, on Linux: see below
 
 Method
 ------
@@ -101,7 +102,162 @@ computer, and on nothing else running on it. Measure on the kind of server that 
 
 To read the report: if the waiting time jumps from one row to the next while the *Measuring* column is well under 100%, the
 server's processor is full, and the row before is what one process can hold. More workers hold more
-(:doc:`howto/workers`).
+(:doc:`howto/workers`), and :doc:`running` says how many to start.
+
+The whole setup under load
+--------------------------
+
+``benchmarks/production.py`` starts what the docs tell you to run: nginx with :doc:`the file from the docs <howto/proxy>`,
+two workers in ``--prod``, sessions, page snapshots and rate limits in Redis, and PostgreSQL (:doc:`howto/workers`). Its app is a
+shop. A click on "Buy" saves a row in PostgreSQL, writes the session and the page's snapshot to Redis, and draws the 40
+products again. Each visitor has a session and an address of their own, clicks once a second, and keeps the page's live
+connection open, as a browser does.
+
+The workflow *Load test* runs it on machines of GitHub: 4 virtual CPUs and 16 GB of memory, Python 3.13. **Everything shares
+those 4 CPUs**, the databases and the simulated visitors too, so two workers on a computer of their own do better than this.
+The numbers are from Rational Web 0.7.0b2.
+
+More and more visitors
+~~~~~~~~~~~~~~~~~~~~~~
+
+.. list-table:: Each visitor keeps to one worker (``ip_hash``). Intel Xeon 6975P-C
+   :header-rows: 1
+
+   * - Visitors
+     - Clicks/s
+     - Click: p50 / p95 / p99
+     - Page: p50 / p95 / p99
+     - Errors
+     - Memory, both workers
+     - Processor, each worker
+   * - 50
+     - 46
+     - 9 / 18 / 32 ms
+     - 10 / 12 / 15 ms
+     - none
+     - 162 MB
+     - 16%
+   * - 100
+     - 91
+     - 9 / 23 / 33 ms
+     - 9 / 16 / 20 ms
+     - none
+     - 183 MB
+     - 31%
+   * - 200
+     - 178
+     - 15 / 61 / 165 ms
+     - 9 / 23 / 74 ms
+     - none
+     - 220 MB
+     - 64%
+   * - 300
+     - 219
+     - 225 / 654 / 955 ms
+     - 12 / 294 / 382 ms
+     - none
+     - 277 MB
+     - 89%
+   * - 400
+     - 206
+     - 755 / 1537 / 1998 ms
+     - 81 / 601 / 1088 ms
+     - none
+     - 326 MB
+     - 88%
+
+Two workers are full at about 200 clicks a second. Past that people wait longer, but nobody gets an error. When any worker
+answers any click, they are full at about 150, and hold 507 MB instead of 326 with 400 visitors: a worker that has an old copy of the
+page draws it from the snapshot first.
+
+Half of a worker's time went into drawing the products again. A page that puts them in components of their own would draw
+one of them, not 40.
+
+Open pages that the server updates
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. list-table:: Each page gets a change from the server every second, and nobody clicks. AMD EPYC 7763
+   :header-rows: 1
+
+   * - Connection
+     - Open pages
+     - Updates/s received
+     - Of those due
+     - Memory, both workers
+   * - Server-sent events
+     - 500
+     - 472
+     - 100%
+     - 180 MB
+   * - Server-sent events
+     - 1000
+     - 943
+     - 100%
+     - 223 MB
+   * - Server-sent events
+     - 2000
+     - 1750
+     - 97%
+     - 284 MB
+   * - WebSockets
+     - 500
+     - 474
+     - 100%
+     - 202 MB
+   * - WebSockets
+     - 1000
+     - 948
+     - 100%
+     - 283 MB
+   * - WebSockets
+     - 2000
+     - 1761
+     - 98%
+     - 382 MB
+
+There were no errors. An open page costs 30 to 60 KB with server-sent events and 50 to 110 KB with a WebSocket, so memory
+is not what ends first: at 2500 pages the processors are full, and a page gets about two updates in three seconds instead
+of three, still without an error. When everybody has left, the workers keep the memory for the next visitors: a second round with 2000 pages needed 7 to 11 MB more, not twice as much.
+
+Tabs on different workers
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+50 visitors have two tabs open, on two workers, and click in one of them: 45 clicks a second in all. The other tab shows
+it 33 ms later (p99: 35 ms), with the Redis bus and with the PostgreSQL bus. 30 of those are the pause in which the
+framework collects changes, so that several become one update. All 1,500 clicks arrived. (Intel Xeon 6973P-C)
+
+A restart
+~~~~~~~~~
+
+.. list-table:: While 100 visitors click once a second. AMD EPYC 9V74
+   :header-rows: 1
+
+   * - How
+     - Longest time without an answer
+     - Pages refused
+     - Clicks refused
+   * - All workers at once (``--workers 2``)
+     - 1.6 s
+     - 157
+     - 100
+   * - One after the other, with nginx's defaults
+     - 10.2 s
+     - 996
+     - 100
+   * - One after the other, with ``max_fails=0``
+     - 0.3 s
+     - none
+     - none
+
+:ref:`restart-without-a-gap` says how to do the last one.
+
+At the limits
+~~~~~~~~~~~~~
+
+* 600 visitors open a page on two workers with ``Limits(max_pages=200)``. All get it, and the page views used least go. The first
+  visitor, whose page view is long gone, clicks: the page comes back from its snapshot, and the click counts.
+* 100 new visitors come from one address in a moment. 60 get the page, 40 a 429 (``new_visitor_pages="60/minute"``).
+* One visitor clicks 150 times without a pause. 47 clicks count, 103 get a 429 (``event_burst=40``, ``event_rate=20``).
 
 Reading the numbers
 -------------------

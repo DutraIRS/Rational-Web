@@ -58,7 +58,7 @@ def _path_types(page: type[Page], params: list[str]) -> dict[str, Any]:
 
 @dataclass
 class PageRoute:
-    """The GET endpoint for one ``Page`` class."""
+    """The GET (and HEAD) endpoint for one ``Page`` class."""
 
     app: App
     path: str
@@ -263,7 +263,8 @@ class PageRoute:
     async def _respond(self, runtime: PageRuntime, root: Any, request: Request, ctx: Context) -> Response:
         app, page, base = self.app, runtime.page, base_path(request)
         manifest = self._manifest(runtime, ctx, base)
-        if runtime.interactive:
+        head = request.method == "HEAD"  # wants the status and headers only: nothing will use this page view
+        if runtime.interactive and not head:
             runtime.sync_session_revision()
             new = runtime.session is not None and runtime.session.fresh  # a first-time visitor
             if new and (spec := app.limits.new_visitor_limit) is not None:
@@ -297,6 +298,11 @@ class PageRoute:
             if _etag_matches(request.headers.get("if-none-match", ""), etag):
                 return await send(Response(status_code=304, headers=headers))
         nonce = secrets.token_urlsafe(16) if app.csp else None
+        if head:
+            response = HTMLResponse(status_code=status, headers=headers)
+            del response.headers["Content-Length"]  # it would say 0, and the page has not been written out
+            app.apply_csp(response, nonce)
+            return await send(response)
         title = page.title or self.title or app.title
         lang = page.lang or ctx.locale
         seo = app.seo.head(page, self.url(**request.path_params), title, lang) if app.seo else ""

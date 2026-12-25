@@ -1,8 +1,8 @@
 Upgrading
 =========
 
-Rational Web is in beta. Before 1.0, a minor version (0.5 to 0.6) may break the API, and a release can change
-a default. The rules below keep an upgrade small. :doc:`stability` says what will not change after 1.0.
+Rational Web is in beta, and its API has been frozen since 0.7.0b2: :doc:`stability` says what that covers. Before that, a
+minor version (0.5 to 0.6) could break the API or change a default. The rules below keep an upgrade small.
 
 How to upgrade
 --------------
@@ -19,6 +19,18 @@ How to upgrade
 
 The versions below are in the order you meet them. If you skip a release, do the steps of every release you
 skipped.
+
+Version 0.7.0b2
+---------------
+
+From 0.7.0b1. An app needs no change. Two things can stop a test:
+
+* **A toast has no role** ``status`` **any more**, because VoiceOver did not read it. Look for its text. A ``danger`` toast is still
+  an ``alert``.
+* **The admin panel's region for messages** (``role="status"``) is always on the page, and empty until there is something to say.
+
+If you make the Redis client yourself and have many visitors, give it a ``BlockingConnectionPool``: redis-py's usual pool fails
+when all its connections are in use. A store made with ``url=`` does this for you.
 
 Version 0.7.0b1
 ---------------

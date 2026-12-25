@@ -8,20 +8,26 @@ INSTALL = 'pip install "rational[redis]"'
 
 
 def redis_from_url(url: str) -> Any:
-    """A ``redis.asyncio`` client whose pool checks each connection before lending it out.
+    """A ``redis.asyncio`` client whose pool checks each connection before lending it out, and waits for a free one.
 
-    A connection the server closed (it restarted) is then replaced before use instead of failing the
-    next command. redis-py 7+ skips that check while its "maintenance notifications" (a Redis Enterprise
-    feature) are on, as they are by default ("auto"), so they are turned off here. Raises ImportError
-    without the ``redis`` package.
+    redis-py's usual pool raises an error when all its connections are in use, so a moment with many visitors would fail
+    requests and lose page snapshots. This one opens at most 50 (or the URL's ``?max_connections=``), and the next
+    command waits its turn.
+
+    A connection the server closed (it restarted) is replaced before use instead of failing the next command. redis-py
+    7+ skips that check while its "maintenance notifications" (a Redis Enterprise feature) are on, as they are by
+    default ("auto"), so they are turned off here. Raises ImportError without the ``redis`` package.
     """
-    from redis.asyncio import Redis
+    from redis.asyncio import BlockingConnectionPool, Redis
 
+    options: dict[str, Any] = {}
     try:
         from redis.maint_notifications import MaintNotificationsConfig
     except ImportError:  # redis-py before 7 always checks
-        return Redis.from_url(url)
-    return Redis.from_url(url, maint_notifications_config=MaintNotificationsConfig(enabled=False))
+        pass
+    else:
+        options["maint_notifications_config"] = MaintNotificationsConfig(enabled=False)
+    return Redis.from_pool(BlockingConnectionPool.from_url(url, **options))
 
 
 class RedisBacked:

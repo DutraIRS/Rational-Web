@@ -105,6 +105,10 @@ need it for correctness: any worker can serve any event. It is still worth havin
   and a different worker handles the page's events, that worker's updates do not reach the stream. Pages
   with background tasks need sticky routing. (Changes to *session* data do cross workers, through the bus.)
 
+In the :doc:`load test </benchmarks>`, sticky routing let two workers answer about half as many clicks again, with a
+third less memory: a page view is not held by both. With ``App(websocket=True)`` there is a third reason: a WebSocket
+that reaches the other worker is refused, and the browser takes server-sent events instead.
+
 With nginx, ``ip_hash;`` in the ``upstream`` block gives you sticky routing by visitor address. Do not
 route by the ``rw_sid`` cookie: signing in or out gives the session a new id, which would move the
 visitor to another worker. If two workers handle events for one page view at the same moment, one wins and
@@ -129,6 +133,38 @@ The app must be importable by name, so that each worker can load it:
 or ``gunicorn workers:app -k uvicorn_worker.UvicornWorker -w 4`` (``pip install uvicorn-worker``). In
 containers, run one process per container and start several containers. ``--workers N`` prints a reminder
 if the app has no page snapshots.
+
+.. _restart-without-a-gap:
+
+Restarting without a gap
+------------------------
+
+A deploy stops the old process and starts the new one. ``--workers N`` restarts all of them at once, so for a second or
+two nobody answers: nginx says 502 to who opens a page, and a click shows a notice. To avoid that, give each worker a
+port of its own and restart one after the other, while the others answer:
+
+.. code-block:: nginx
+
+   upstream app {
+       ip_hash;
+       server 127.0.0.1:8001 max_fails=0;
+       server 127.0.0.1:8002 max_fails=0;
+   }
+
+#. Start each worker on its port: ``python -m rational workers:app --prod --port 8001``, and the same with ``8002``.
+#. To deploy, stop the first (it ends its live streams and finishes the open requests), start the new one, and wait until
+   ``http://127.0.0.1:8001/_rational/ready`` answers 200.
+#. Then do the same with the next.
+
+``max_fails=0`` matters. Without it, nginx leaves a worker that refused a connection out for ten seconds. The first one
+is then still left out when the second stops, and nobody answers for those seconds, although one worker is up. With it,
+nginx asks the next worker at once. If the workers are on other *computers*, add ``proxy_connect_timeout 2s;``: one that is
+gone does not refuse a connection, it lets it wait (for a minute, unless told otherwise).
+
+This needs lines 1 to 3 of the checklist: a visitor whose worker stops goes on with another, which has to know their
+session and their page. The old and the new version of the app run side by side for a moment, so the database has to
+suit both: add a column in one deploy, and use it in the next. The exception is an upgrade of Rational Web itself: then
+restart all of them together (:doc:`/upgrading`).
 
 Check that it works
 -------------------

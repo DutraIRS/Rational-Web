@@ -53,7 +53,7 @@ class Client:
 @pytest.mark.parametrize("store", [RedisSessionDriver, RedisJobStore])
 async def test_redis_stores_close_only_a_client_they_made(monkeypatch, store):
     client = Client()
-    monkeypatch.setattr("redis.asyncio.Redis.from_url", lambda url, **options: client)
+    monkeypatch.setattr("rational.redisclient.redis_from_url", lambda url: client)
     made = store(url="redis://x")
     await made.close()
     await made.close()  # twice is harmless

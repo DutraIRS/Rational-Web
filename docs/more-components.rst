@@ -137,8 +137,9 @@ There are three ways to move a row:
   on the button as its row moves, so pressing it again moves the row one more place.
 
 The buttons are named after their row, "Move Cherry up", with ``item_label(item)`` if you pass it, and
-otherwise with the row's position ("Move item 2 up"). The same name is what a screen reader hears while a
-row is dragged. The key the browser says was dropped is checked against the list's keys, so a forged drop,
+otherwise with the row's position ("Move item 2 up"), followed by what the row shows when a screen reader reads it.
+Some screen readers keep the arrow keys for themselves while they read a page (NVDA does), so for who uses one, the
+buttons are the way to move a row. The key the browser says was dropped is checked against the list's keys, so a forged drop,
 or a card from another list on the page, changes nothing. Two items with the same key are refused with a
 ``ValueError``.
 

@@ -87,7 +87,8 @@ persistent store and logins, CSRF tokens and API calls work on any worker and su
 
     app = App(session_store=PersistentSessionStore(RedisSessionDriver(url="redis://localhost:6379/0")))
 
-Install the client with ``pip install "rational[redis]"``. Already running Postgres and no Redis?
+Install the client with ``pip install "rational[redis]"``. It opens at most 50 connections to Redis from each worker, and
+a request waits for a free one; ``redis://localhost:6379/0?max_connections=100`` changes that. Already running Postgres and no Redis?
 Keep sessions in the database instead (``pip install "rational[db]" asyncpg``); the table is created
 on first use::
 
@@ -324,6 +325,28 @@ token. Use ``["*"]`` for a public API. OpenAPI is at ``/api/openapi.json`` for g
 Pair this with :ref:`static export <static-export>` for the pages: ``--export`` the site to any
 static host and run the API anywhere that serves ASGI. The pages call the API with ``fetch``
 (or ``rational.call`` on an interactive page).
+
+How many workers, how much memory
+---------------------------------
+
+These rules come from a load test of the whole setup (:doc:`benchmarks`). Run it on your own server to know better.
+
+* **One worker for each processor core that the app may use.** A worker uses one core. Leave one for the database, if it runs
+  on the same computer. More workers than cores do not answer more.
+* **A worker answers some 100 clicks a second** when a click draws a page of 160 elements again, reads and writes the session
+  and saves a row in the database. People click every few seconds at most, so that is several hundred visitors who are
+  busy at the same moment. What a click costs is mostly what it draws: put what changes in a component of its own, and
+  the rest of the page is left alone.
+* **Memory: 70 to 80 MB for a worker with nothing to do, plus its open pages.** Reckon with 50 KB for each open tab if the
+  page is small, and with half a megabyte if it has 40 rows of texts and buttons that people click. A closed tab counts
+  until ``Limits.page_ttl`` (30 minutes) is over.
+* **Choose** ``Limits(max_pages=...)`` **so that they fit.** The default, 5,000 for each worker, is right for small pages
+  and too many for large ones: 5,000 times half a megabyte is 2.5 GB. With page snapshots, a page view that has to go
+  is no loss: the next click brings it back.
+* **The memory does not shrink** when visitors leave. Python keeps it and uses it for the next ones, so look at whether it goes on
+  growing from one busy hour to the next, not at whether it falls.
+* **Several workers: sticky routing** (:doc:`howto/workers`), and restart them one after the other
+  (:ref:`restart-without-a-gap`).
 
 Other deployment strategies
 ---------------------------

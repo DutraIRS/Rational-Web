@@ -67,7 +67,7 @@ def test_the_keyboard_picks_a_row_up_and_drops_it_elsewhere(page):
     playwright.expect(page.locator("li[aria-label=Apple]")).to_have_attribute("data-rw-drop-over", "")
     page.keyboard.press("Space")
     expect_order(page, ["Cherry", "Apple", "Banana"])
-    assert "Dropped Cherry on Apple" in page.locator("#rw-announcer").text_content()
+    playwright.expect(page.locator("#rw-announcer")).to_contain_text("Dropped Cherry on Apple")
 
 
 def test_the_move_buttons_work_by_mouse(page):
@@ -81,4 +81,6 @@ def test_a_move_button_keeps_the_focus_as_its_row_moves(page):
     expect_order(page, ["Apple", "Cherry", "Banana"])
     page.keyboard.press("Enter")  # still on Cherry's button, which moved with its row
     expect_order(page, ["Cherry", "Apple", "Banana"])
-    playwright.expect(page.get_by_role("button", name="Move Cherry up")).to_be_disabled()
+    up = page.get_by_role("button", name="Move Cherry up")
+    playwright.expect(up).to_be_disabled()
+    playwright.expect(up).to_be_focused()  # not lost: the next Tab goes to the button beside it

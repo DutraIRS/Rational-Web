@@ -8,9 +8,11 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from pydantic import ValidationError
 
-from rational import App, Button, Column, Component, Heading, Link, Text, _http
+from rational import App, Button, ButtonLink, Column, Component, Heading, Link, Row, Style, Text, _http, h
+from rational._maillayout import for_mail
 from rational.jobs import Jobs
 from rational.mail import SMTP, Console, Email, Mailer, Memory, Postmark, Resend, html_to_text, render_email
+from rational.rendering.nodes import Node
 
 
 class Welcome(Component):
@@ -32,7 +34,7 @@ async def test_components_become_emails_with_inline_styles_and_a_text_version():
     email = outbox.outbox[0]
     assert email.to == ["ada@example.com"] and email.sender == "Shop <hi@shop.example>"
     assert "<title>Welcome</title>" in email.html and "Welcome, Ada" in email.html
-    assert 'style="display:flex;flex-direction:column;gap:16px;"' in email.html
+    assert "flex" not in email.html and "gap:" not in email.html
     assert "color:#" in email.html  # theme colors filled in: mail clients ignore CSS variables
     assert "var(" not in email.html and 'class="rw-' not in email.html and "data-rw" not in email.html
     assert "&quot;Segoe UI&quot;" in email.html  # quotes in token values stay inside the attribute
@@ -293,3 +295,46 @@ async def test_the_api_backends_carry_custom_headers(monkeypatch):
     await Postmark("t").send(email)
     assert calls[0]["headers"] == {"List-Unsubscribe": "<https://x>"}  # Resend: an object
     assert calls[1]["Headers"] == [{"Name": "List-Unsubscribe", "Value": "<https://x>"}]  # Postmark: a list
+
+
+async def html_of(body):
+    return (await render_email(App(), body, "s")).partition("<body")[2].partition(">")[2].removesuffix("</body></html>")
+
+
+async def test_a_column_is_stacked_without_flexbox():
+    """Gmail keeps display:flex and drops flex-direction: every message of Accounts came out as one row (#64)."""
+    html = await html_of(
+        Column(Text("One"), Link("Two", href="https://x.example"), "Three", gap="16px", align="center")
+    )
+    assert "flex" not in html and "gap" not in html
+    assert html.startswith('<div style="text-align:center;"><div><p style="margin:0;">One</p></div>')
+    assert html.count('<div style="margin-top:16px;">') == 2 and html.endswith(">Three</div></div>")
+
+
+async def test_a_row_is_a_table_with_one_line():
+    html = await html_of(Row("Total", Text("$5"), justify="between", gap="8px"))
+    assert "flex" not in html and html.count("<tr>") == 1 and html.count("<td") == 2 and 'role="presentation"' in html
+    assert 'style="width:100%;"' in html and "padding:0 0 0 8px;vertical-align:middle;text-align:right;" in html
+    assert html_to_text("<table><tr><td>Total</td><td>$5</td></tr></table>") == "Total $5\n"
+
+
+async def test_a_row_that_wraps_can_still_wrap():
+    html = await html_of(Row("a", "b", wrap=True, gap="8px"))
+    assert "<table" not in html and html.count("display:inline-block;vertical-align:middle;margin:0 8px 8px 0;") == 2
+
+
+async def test_a_button_keeps_its_padding_and_stays_as_wide_as_its_text():
+    html = await html_of(ButtonLink("Go", href="https://x.example"))
+    assert "display:inline-block;" in html and "padding-left:18px;padding-right:18px;padding-top:10px;" in html
+    assert "padding-inline" not in html and "padding-block" not in html
+
+
+async def test_a_list_stays_a_list_and_semicolons_in_a_url_do_not_end_a_declaration():
+    items = h("ul", h("li", "a"), h("li", "b", style=Style(color="red")), style=Style(layout="vertical", gap="4px"))
+    html = await html_of(items)
+    assert html == '<ul><li>a</li><li style="color:red;margin-top:4px;">b</li></ul>'
+    picture = 'background:url(data:image/png;base64,AA==);font-family:"a;b";padding-inline:1px 2px'
+    done = for_mail(Node("p", (("style", picture),), ()))
+    assert done.attr("style") == (
+        'background:url(data:image/png;base64,AA==);font-family:"a;b";padding-left:1px;padding-right:2px;'
+    )

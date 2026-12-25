@@ -53,6 +53,7 @@ from .components.modelform import ModelForm
 from .concurrency import maybe_await
 from .errors import NotFound
 from .events import js
+from .http import READS
 from .messages import render_text
 from .rendering.builder import h
 from .rendering.nodes import unsafe_html
@@ -441,7 +442,7 @@ class Admin:
         if diagrams:
             app.page(f"{self.path}/{_DIAGRAMS}", auth=auth)(_diagrams_page(self))
             app.fastapi.add_api_route(
-                f"{self.path}/{_DIAGRAMS}/{{name}}", _diagram_file(self), methods=["GET"], include_in_schema=False
+                f"{self.path}/{_DIAGRAMS}/{{name}}", _diagram_file(self), methods=[*READS], include_in_schema=False
             )
 
     def register(
@@ -758,18 +759,23 @@ def _search_box(spec: ModelAdmin, query: str, on_input: Any) -> list[Any]:
     ]  # fmt: skip
 
 
+def _status(*said: Any) -> Any:
+    """What went well. It is on the page before there is anything to say (and then takes no room), because screen
+    readers only read what appears in a region that they know."""
+    said = tuple(text for text in said if text)
+    return h("div", *map(Text, said), role="status", style=None if said else Style(position="absolute"))
+
+
 def _notices(saved: bool, failed: bool, ran: str = "") -> list[Any]:
     """What became of the last save and action, for screen readers too."""
-    out = [Text(render_text("rw.admin.saved"), role="status")] if saved else []
-    out += [Text(render_text("rw.admin.not_saved"), role="alert")] if failed else []
-    return out + ([Text(ran, role="status")] if ran else [])
+    alert = [Text(render_text("rw.admin.not_saved"), role="alert")] if failed else []
+    return [_status(render_text("rw.admin.saved") if saved else None, ran), *alert]
 
 
 def _status_notes(deleted: int, kept: int, ran: str) -> list[Any]:
     """What became of the last delete and action on the list, said once and for screen readers too."""
-    out = [Text(render_text("rw.admin.deleted", count=deleted), role="status")] if deleted else []
-    out += [Text(render_text("rw.admin.not_deleted", count=kept), role="alert")] if kept else []
-    return out + ([Text(ran, role="status")] if ran else [])
+    alert = [Text(render_text("rw.admin.not_deleted", count=kept), role="alert")] if kept else []
+    return [_status(render_text("rw.admin.deleted", count=deleted) if deleted else None, ran), *alert]
 
 
 def _action_buttons(spec: ModelAdmin, run: Callable[[str], Any]) -> list[Any]:

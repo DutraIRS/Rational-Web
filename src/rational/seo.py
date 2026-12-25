@@ -22,6 +22,7 @@ from xml.sax.saxutils import escape as xml_escape
 from fastapi.responses import PlainTextResponse, Response
 
 from .document import json_for_script
+from .http import READS
 from .rendering.html import escape_attr
 
 if TYPE_CHECKING:
@@ -60,8 +61,8 @@ class Seo:
         self._sitemap: tuple[float, bytes] | None = None  # when it was made, and its bytes
         self._making_sitemap = asyncio.Lock()
         app.seo = self
-        app.fastapi.add_api_route("/sitemap.xml", self.sitemap, methods=["GET"], include_in_schema=False)
-        app.fastapi.add_api_route("/robots.txt", self.robots, methods=["GET"], include_in_schema=False)
+        app.fastapi.add_api_route("/sitemap.xml", self.sitemap, methods=[*READS], include_in_schema=False)
+        app.fastapi.add_api_route("/robots.txt", self.robots, methods=[*READS], include_in_schema=False)
         app.exported_files += ["/sitemap.xml", "/robots.txt"]
 
     def absolute(self, url: str) -> str:

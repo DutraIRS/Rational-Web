@@ -109,6 +109,25 @@ jobs:
       - run: python -m pip install -e ".[dev]"
       - run: python -m pytest tests/multiworker -v
 
+  stripe:
+    # Our requests against stripe-mock, Stripe's own server that knows the parameters of every call. The real
+    # Stripe needs a key: the workflow "Stripe" is for that.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      stripe:
+        image: stripe/stripe-mock:v0.208.0
+        ports: ["12111:12111"]
+    env:
+      RATIONAL_STRIPE_MOCK: http://127.0.0.1:12111
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -e ".[dev]"
+      - run: python -m pytest tests/stripe_api/test_requests.py -v
+
   docker:
     # The recipe of docs/running.rst ("Containers") on a project written by `rational new`, built and started.
     # The one change: the wheel of this checkout is installed, not the release on PyPI.

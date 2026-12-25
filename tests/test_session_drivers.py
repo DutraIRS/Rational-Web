@@ -6,6 +6,7 @@ Redis runs on fakeredis (with its Lua engine) and SQL on SQLite. Set ``RATIONAL_
 
 import asyncio
 import os
+import threading
 import uuid
 
 import fakeredis
@@ -115,3 +116,19 @@ def test_redis_clients_from_a_url_check_connections_before_use():
     url = "redis://127.0.0.1:1/0"  # never connected to here
     for client in (RedisSessionDriver(url=url).client, RedisJobStore(url=url).client, RedisBus(url=url).client):
         assert not client.connection_pool.maint_notifications_enabled()
+
+
+async def test_a_redis_client_from_a_url_waits_for_a_free_connection():
+    """A moment with many visitors: redis-py's usual pool raised "Too many connections" at the 101st command."""
+    fakeredis = pytest.importorskip("fakeredis")
+    server = fakeredis.TcpFakeServer(("127.0.0.1", 0))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    driver = RedisSessionDriver(url=f"redis://127.0.0.1:{server.server_address[1]}/0?max_connections=5")
+    try:
+        await asyncio.gather(*(driver.set(f"k{n}", b"v", 60) for n in range(40)))
+        assert await asyncio.gather(*(driver.get(f"k{n}") for n in range(40))) == [b"v"] * 40
+    finally:
+        await driver.close()
+        await asyncio.to_thread(server.shutdown)
+        server.server_close()
+    assert RedisSessionDriver(url="redis://127.0.0.1:1/0").client.connection_pool.max_connections == 50

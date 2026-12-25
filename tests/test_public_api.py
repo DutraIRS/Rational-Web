@@ -39,6 +39,23 @@ def test_every_exported_name_is_in_the_api_reference(api):
     assert api.undocumented() == []
 
 
+def test_the_reference_shows_only_what_it_lists(api):
+    options = next(
+        line for line in (api.ROOT / "docs" / "conf.py").read_text("utf-8").splitlines() if "autodoc_default" in line
+    )
+    assert '"members"' not in options  # Sphinx would show every method of a class, also where api.rst names a few
+
+
+def test_methods_that_the_reference_leaves_out_are_no_promise(api, tmp_path, monkeypatch):
+    page = tmp_path / "api.rst"
+    page.write_text(
+        ".. automodule:: rational.pwa\n   :members: Icon\n   :exclude-members: other,\n      as_json\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(api, "REFERENCE", page)
+    assert [line.partition("(")[0] for line in api._reference()] == ["rational.pwa.Icon"]
+
+
 def test_the_record_shows_arguments_and_their_defaults(api):
     def example(self, a, /, b=1, *, c, d=object(), **rest): ...  # noqa: B008
 

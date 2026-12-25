@@ -38,6 +38,7 @@ _SECURITY_HEADERS = {
     b"x-frame-options": b"SAMEORIGIN",
 }
 _HSTS = re.compile(r"max-age=[0-9]+(\s*;\s*(includeSubDomains|preload))*", re.IGNORECASE)
+READS = ("GET", "HEAD")  # what a page answers: HEAD is a GET whose answer has no body (link checkers, uptime monitors)
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})  # they change nothing: another site may link to them
 _SURROGATE_ESCAPE = re.compile(r"\\u[dD][89a-fA-F]")  # how JSON text can spell half of a character
 _SURROGATE = re.compile("[\ud800-\udfff]")

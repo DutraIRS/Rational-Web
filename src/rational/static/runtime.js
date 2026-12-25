@@ -290,7 +290,10 @@
     if (zone && !(e.relatedTarget instanceof Element && zone.contains(e.relatedTarget))) zone.removeAttribute("data-rw-drop-over");
   });
 
-  function announce(text) {
+  // What a screen reader says next. A moment later, because one that is not there yet, or that says the same
+  // again, is not read out; of several in that moment, only the last still matters.
+  let announcing = 0;
+  function announce(text, wait = 100) {
     let region = document.getElementById("rw-announcer");
     if (!region) {
       region = document.createElement("div");
@@ -301,11 +304,13 @@
       document.body.appendChild(region);
     }
     region.textContent = "";
-    region.textContent = text;
+    clearTimeout(announcing);
+    announcing = setTimeout(() => { region.textContent = text; }, wait);
   }
 
   function labelOf(el, unnamed) {
-    return el.getAttribute("aria-label") || el.textContent.replace(/\s+/g, " ").trim().slice(0, 60) || el.getAttribute("data-rw-drag") || unnamed;
+    const named = document.getElementById(el.getAttribute("aria-labelledby")) || el;
+    return el.getAttribute("aria-label") || named.textContent.replace(/\s+/g, " ").trim().slice(0, 60) || el.getAttribute("data-rw-drag") || unnamed;
   }
   const itemName = (el) => labelOf(el, say("drag_item", "item"));
   const targetName = (el) => labelOf(el, say("drag_target", "drop target"));
@@ -1471,6 +1476,7 @@
     if (anchor) anchor.scrollIntoView(); else window.scrollTo(0, 0);
     const heading = document.querySelector("main, h1");
     if (heading) { if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1"); heading.focus({ preventScroll: true }); }
+    announce(document.title, 500);  // the focus says only "main"; VoiceOver in Safari drops what comes sooner after it
     emit(document, "rw:navigated", { url });
   }
 

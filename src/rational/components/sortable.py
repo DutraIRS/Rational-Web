@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from .._tracking import dom_id
 from ..component import Component
 from ..concurrency import maybe_await
 from ..eventdata import Drag
@@ -18,6 +19,56 @@ ROW = Style(
     display="flex", align="center", gap="sm", padding="sm", border=True, border_radius="md", background="surface"
 )
 GROW = Style(grow=1)
+
+
+def sortable_row(
+    content: Any,
+    key: str,
+    name: str | None,
+    first: str | None,
+    last: str | None,
+    up_label: str,
+    down_label: str,
+    *,
+    on_up: Callable[..., Any],
+    on_down: Callable[..., Any],
+    on_drop: Callable[..., Any],
+) -> Any:
+    """One row: the item, a place to drop another row on, and its Move buttons.
+
+    A screen reader reads ``name`` for the row (from ``item_label``), or without one what the row shows; its buttons,
+    which then say only the position, are described by it. ``first`` and ``last`` are ``"true"`` for a row that
+    cannot go up or down: that button stays focusable, so who pressed it does not lose their place.
+    """
+    content_id = dom_id("row") if name is None else None
+    return h(
+        "li",
+        h("div", content, id=content_id, style=GROW),
+        Button(
+            "↑",
+            on_click=on_up,
+            variant="ghost",
+            size="sm",
+            aria_disabled=first,
+            aria_label=up_label,
+            aria_describedby=content_id,
+        ),
+        Button(
+            "↓",
+            on_click=on_down,
+            variant="ghost",
+            size="sm",
+            aria_disabled=last,
+            aria_label=down_label,
+            aria_describedby=content_id,
+        ),
+        key=key,
+        drag=key,
+        on_drop=on_drop,
+        aria_label=name,  # what is heard during a drag, without the buttons' arrows
+        aria_labelledby=content_id,
+        style=ROW,
+    )
 
 
 class SortableList(Component):
@@ -36,8 +87,8 @@ class SortableList(Component):
     A row dropped on another takes its place. With the keyboard, a row is picked up with Space, moved through
     the rows with the arrow keys and dropped with Space (see the events guide), and every row also has a Move
     up and a Move down button, which is the way on a touch screen. The buttons' names say which row they
-    move: ``item_label(item)`` if given, else its position. What the browser says was dragged is checked
-    against the keys, so a forged drop changes nothing.
+    move: ``item_label(item)`` if given, else its position, and a screen reader then adds what the row shows.
+    What the browser says was dragged is checked against the keys, so a forged drop changes nothing.
 
     Raises:
         ValueError: two items have the same key.
@@ -87,7 +138,7 @@ class SortableList(Component):
             await maybe_await(self.on_reorder(order))
 
     def row(self, item: Any, index: int, total: int) -> Any:
-        """One row: the item, a place to drop another row on, and its Move buttons."""
+        """The row of ``item``, with what its buttons and a drop do."""
         key = str(self.item_key(item))
         name = self.item_label(item) if self.item_label else render_text("rw.sortable.item", position=index + 1)
 
@@ -101,30 +152,17 @@ class SortableList(Component):
         async def down() -> None:
             await self.move(key, index + 1)
 
-        return h(
-            "li",
-            h("div", self.render_item(item), style=GROW),
-            Button(
-                "↑",
-                on_click=up,
-                variant="ghost",
-                size="sm",
-                disabled=index == 0,
-                aria_label=render_text("rw.sortable.move_up", item=name),
-            ),
-            Button(
-                "↓",
-                on_click=down,
-                variant="ghost",
-                size="sm",
-                disabled=index == total - 1,
-                aria_label=render_text("rw.sortable.move_down", item=name),
-            ),
-            key=key,
-            drag=key,
+        return sortable_row(
+            self.render_item(item),
+            key,
+            name if self.item_label else None,
+            "true" if index == 0 else None,
+            "true" if index == total - 1 else None,
+            render_text("rw.sortable.move_up", item=name),
+            render_text("rw.sortable.move_down", item=name),
+            on_up=up,
+            on_down=down,
             on_drop=dropped,
-            aria_label=name,  # what a screen reader hears during a drag, without the buttons' arrows
-            style=ROW,
         )
 
     def render(self) -> Any:

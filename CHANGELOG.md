@@ -6,6 +6,50 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0b2] - 2026-12-25
+
+The API of 1.0, tried under load, with screen readers and against the real Stripe. An app needs no change; a test that finds a
+toast by its role may (see "Version 0.7.0b2" in the upgrade guide).
+
+### Changed
+- **The public API is frozen** (issue #45): 1.0 will have the one of this version. "What is stable" in the docs says
+  what that covers. The API reference no longer shows some 170 methods that only the framework calls, such as
+  `Context.release_request()` or `Pwa.worker_config()`. They work as before, but are not part of the promise.
+
+### Added
+- "How many workers, how much memory" in the docs, and how to restart them without a gap: one after the other, with
+  `max_fails=0` in nginx. They come from `benchmarks/production.py`, a load test of the whole setup (nginx, several workers,
+  Redis, PostgreSQL) that the workflow "Load test" runs (#47).
+- Tests with real screen readers, NVDA on Windows and VoiceOver on macOS: the workflow "Screen readers" (#46).
+- Our calls to Stripe are checked against Stripe's own description of its API on every change, and a workflow started by
+  hand tries them on the real one, in test mode (#51).
+
+### Fixed
+- Many visitors at one moment ran out of connections to Redis: a request failed with "Too many connections", or a page's
+  snapshot was lost. The Redis session store, bus and job store, when made from a URL, now open at most 50 connections
+  each (`?max_connections=` in the URL changes that) and wait for a free one. A client that you make yourself keeps its
+  own pool: give it redis-py's `BlockingConnectionPool`.
+- A browser that left while its WebSocket was being let in put an error in the log, and its page kept a subscription that
+  nobody read.
+- What a screen reader is told (#46), found by listening to NVDA and VoiceOver:
+  - A row of a `SortableList` without `item_label` was "item 1", whatever it showed. It is now read by its content, and
+    so are its Move buttons.
+  - A Move button that has nowhere to go stays focusable (`aria-disabled`, not `disabled`). Who moved a row to the top with
+    the keyboard lost their place on the page.
+  - After client-side navigation, the title of the new page is read, not only "main".
+  - The first message of a keyboard drag ("Picked up ...") was not read out.
+  - VoiceOver read no `Toast`. A toast had `role="status"` inside `Toasts`, which is a live region already; now only a
+    `danger` toast has a role (`alert`). A test that looks for a toast by the role `status` has to look for its text.
+  - The admin panel's "Saved." and "Rows deleted" came together with their live region, so not every reader said them.
+- Emails came out as one line in Gmail, which keeps `display:flex` and drops `flex-direction`, `gap` and
+  `padding-inline` (#64). A `Column` is now written as blocks below each other, a `Row` as a table with one line (or as
+  blocks beside each other, with `wrap=True`), and paddings in the form that every mail client reads. This affected all
+  messages of `Accounts`.
+- Pages, `@remote(method="GET")` methods, `/sitemap.xml`, `/robots.txt` and the framework's scripts answer `HEAD`
+  (issue #63) with the status and headers of `GET`. They answered 405, so an uptime monitor or a link checker took a
+  working site for a broken one. A `HEAD` request renders the page, but keeps no page view and starts no session.
+  Routes of your own (`@app.endpoint`) answer it only if `methods=` lists it.
+
 ## [0.7.0b1] - 2026-12-24
 
 The first beta. It also fixes a leak in 0.7.0a1 and older: see the first entry under Security. Five changes can stop an

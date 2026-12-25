@@ -68,7 +68,7 @@ customer pays on Stripe's page:
 .. code-block:: console
 
    $ export STRIPE_SECRET_KEY=sk_test_...
-   $ stripe listen --forward-to localhost:8000/stripe/webhook     # prints the webhook secret
+   $ stripe listen --all-snapshot --forward-to localhost:8000/stripe/webhook     # prints the webhook secret
    $ export STRIPE_WEBHOOK_SECRET=whsec_...
    $ python app.py --dev
 

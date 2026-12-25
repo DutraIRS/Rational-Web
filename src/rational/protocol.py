@@ -448,19 +448,27 @@ async def handle_websocket(app: App, websocket: WebSocket) -> None:
     else:
         runtime = Refusal(403, "origin", "Not this site's page")
     if isinstance(runtime, Refusal):
-        await websocket.close(code=runtime.close_code)
+        await _close(websocket, runtime.close_code)
         return
     queue = runtime.push.subscribe()
     if queue is None:
-        await websocket.close(code=TRY_AGAIN_LATER)
+        await _close(websocket, TRY_AGAIN_LATER)
         return
-    await websocket.accept()
     try:
+        try:
+            await websocket.accept()
+        except OSError:  # the browser left while it was being let in
+            return
         await _forward(app, websocket, runtime, queue)
     finally:
         runtime.push.unsubscribe(queue)
-        with contextlib.suppress(RuntimeError):
-            await websocket.close()
+        await _close(websocket)
+
+
+async def _close(websocket: WebSocket, code: int = 1000) -> None:
+    """Close the socket, unless the browser has already gone."""
+    with contextlib.suppress(WebSocketDisconnect, OSError, RuntimeError):
+        await websocket.close(code=code)
 
 
 async def _forward(app: App, websocket: WebSocket, runtime: PageRuntime, queue: Queue) -> None:

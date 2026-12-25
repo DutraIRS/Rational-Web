@@ -1,11 +1,13 @@
 API reference
 =============
 
+What this page lists stays: see :doc:`stability`. The framework has more methods than these, which it calls itself.
+
 Application
 -----------
 
 .. autoclass:: rational.App
-   :members: page, socket, service, include, endpoint, url_for, on_startup, on_shutdown, on_error, authenticate, roles, signer, box, secret_key, static, context_for, client_module, run
+   :members: page, socket, service, include, endpoint, url_for, on_startup, on_shutdown, on_error, authenticate, roles, signer, box, secret_key, static, run
 
    An app also has these attributes: ``db``, ``bus``, ``storage``, ``limiter``, ``limits``, ``health``, ``metrics``,
    ``logging``, ``fastapi``, ``scripts``, ``csp_sources`` and ``min_form_seconds``.
@@ -20,9 +22,10 @@ Application
 
 .. autoclass:: rational.Context
    :members:
+   :exclude-members: apply_cookies, discard_session, release_request, require_app, set_user
 
 .. automodule:: rational.access
-   :members: role, permission, requires, Need
+   :members: role, permission, requires
 
 Components
 ----------
@@ -47,6 +50,7 @@ Components
 
 .. automodule:: rational.components.boundary
    :members: ErrorBoundary
+   :exclude-members: caught
 
 Primitives
 ----------
@@ -68,6 +72,7 @@ Primitives
 
 .. automodule:: rational.components.lists
    :members: VirtualList
+   :exclude-members: scrolled
 
 .. automodule:: rational.components.sortable
    :members: SortableList
@@ -84,7 +89,7 @@ Events
 ------
 
 .. automodule:: rational.events
-   :members:
+   :members: Event, js, throttle, ClientOp
 
 .. automodule:: rational.eventdata
    :members: Pointer, KeyPress, Scroll, Touch, TouchPoint, Drag, Modifiers, EventData
@@ -93,7 +98,7 @@ Styling
 -------
 
 .. autoclass:: rational.Style
-   :members: items, key
+   :members: items
 
 .. autoclass:: rational.styling.style.StyleError
 
@@ -101,9 +106,6 @@ Styling
    :members: with_colors, css
 
 .. autoclass:: rational.Breakpoint
-
-.. autoclass:: rational.styling.StyleCompiler
-   :members: compile
 
 .. automodule:: rational.assets
    :members: Asset, Adapter, tailwind, bootstrap, cx
@@ -143,6 +145,7 @@ Services and data
 
 .. autoclass:: rational.backend.database.Database
    :members:
+   :exclude-members: migration_engine
 
 .. automodule:: rational.backend.migrations
    :members: init, revision, upgrade, downgrade, current, history, MigrationError
@@ -165,12 +168,13 @@ Files
 
 .. automodule:: rational.storage
    :members: Storage, LocalStorage, UploadedFile
+   :exclude-members: bind, headers, key_for, locate, model_config
 
 .. automodule:: rational.s3
    :members: S3Storage, StorageError
 
 .. automodule:: rational.filetypes
-   :members: TypeRules, UploadRule, check_type, extension_type, sniff, clean_name, UnsupportedTypeError
+   :members: TypeRules, check_type, extension_type, sniff, clean_name, UnsupportedTypeError
 
 Bus
 ---
@@ -197,7 +201,8 @@ Security, cookies and sockets
    :members:
 
 .. automodule:: rational.admin
-   :members: Admin, ModelAdmin
+   :members: Admin
+   :exclude-members: diagram, heading, title_of
 
 .. automodule:: rational.diagrams
    :members: erd, uml, write_diagrams, Diagram, Entity, Relation, KINDS
@@ -218,34 +223,40 @@ Jobs and email
    :members: Notifier, Notification, NotificationBell, NotificationStore, MemoryNotificationStore, SQLNotificationStore
 
 .. automodule:: rational.webpush
-   :members: WebPush, PushError, new_vapid_key, encrypt, vapid_authorization
+   :members: WebPush, PushError, new_vapid_key
+   :exclude-members: to_json
 
 .. automodule:: rational.passkeys
    :members: Passkeys, Passkey, PasskeyError
+   :exclude-members: to_json
 
 .. automodule:: rational.twofactor
    :members: TwoFactor, Verified, new_secret, totp, new_recovery_codes, hash_recovery_code
 
 .. automodule:: rational.health
    :members: Health, ping
+   :exclude-members: install, live, ready
 
 .. autoclass:: rational.Logging
    :members: configure, record
 
 .. automodule:: rational.metrics
    :members: Metrics, Counter, Gauge, Histogram
+   :exclude-members: job_finished, rate_limited
 
 .. automodule:: rational.cache
    :members: cached, invalidate, invalidate_all, LRUMemoryStore
 
 .. automodule:: rational.seo
    :members: Seo, structured
+   :exclude-members: head, robots, sitemap
 
 .. automodule:: rational.oauth
    :members: OAuth, OAuthUser, Provider, google, github, microsoft, oidc
 
 .. automodule:: rational.bots
    :members: limit, Limiter, human, HumanCheck, Captcha, TooManyRequests, NotHuman
+   :exclude-members: now, to_json
 
 .. automodule:: rational.stripe
    :members: Stripe, StripeError
@@ -255,6 +266,7 @@ Errors and redirects
 
 .. automodule:: rational.errors
    :members:
+   :exclude-members: to_json
 
 .. autofunction:: rational.local_path
 
@@ -262,22 +274,23 @@ Internationalization
 --------------------
 
 .. autoclass:: rational.I18n
-   :members: from_directory, locales, resolve, negotiate, translate, lookup
+   :members: from_directory, locales, translate
 
 .. automodule:: rational.messages
-   :members: Message, localize, pydantic_message
+   :members: Message, localize
 
 .. automodule:: rational.pwa
    :members: Pwa, Icon
+   :exclude-members: as_json, head, manifest, manifest_json, offline, registration, worker, worker_config
 
 .. automodule:: rational.content
    :members: Collection, Entry, Heading, ContentError, slugify
 
 .. automodule:: rational.formatting
-   :members: format_number, format_percent, format_date, format_time, format_datetime, locale_data
+   :members: format_number, format_percent, format_date, format_time, format_datetime
 
 .. automodule:: rational.plurals
-   :members: plural_category, ordinal_category, operands, Operands
+   :members: plural_category, ordinal_category
 
 .. automethod:: rational.context.Context.localize
 
@@ -302,9 +315,6 @@ Running
 
 .. automodule:: rational.cli
    :members: serve, main
-
-.. automodule:: rational.scaffold
-   :members: scaffold, ScaffoldError
 
 .. automodule:: rational.export
    :members: export_site, ExportReport
