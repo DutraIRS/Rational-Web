@@ -20,7 +20,8 @@ class ProfileSettings(Component):
                 Textarea("Bio", name="bio", value=user.bio, rows=3, help="Up to 280 characters."),
                 Row(
                     Button("Save profile", type="submit"),
-                    Text("Profile saved.", role="status", color="success", size="sm") if self.saved else None,
+                    # Always there, so that a screen reader notices when it says something.
+                    Text("Profile saved." if self.saved else "", role="status", color="success", size="sm"),
                 ),
                 on_submit=self.save,
             ),
@@ -50,11 +51,10 @@ class PasswordSettings(Component):
                     autocomplete="new-password",
                     help="At least 8 characters.",
                 ),
-                Row(
-                    Button("Change password", type="submit"),
-                    Text("Password changed.", role="status", color="success", size="sm") if self.changed else None,
-                ),
+                Button("Change password", type="submit"),
                 on_submit=self.change,
                 key=f"password-{self.changed}",
             ),
+            # Outside the form, which is a new one after each change.
+            Text("Password changed." if self.changed else "", role="status", color="success", size="sm"),
         )

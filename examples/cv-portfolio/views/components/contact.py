@@ -18,15 +18,15 @@ class Contact(Component):
         self.sent_to = form.name
 
     def render(self):
+        thanks = form = None
         if self.sent_to:
-            body = Card(
+            thanks = Card(
                 Heading(f"Thanks, {self.sent_to}!", level=3),
                 Text("Your message is on its way. I usually reply within two days."),
-                role="status",
                 style=Style(border_color="success"),
             )
         else:
-            body = Form(
+            form = Form(
                 Input("Name", name="name", required=True, autocomplete="name"),
                 Input("Email", name="email", type="email", required=True, autocomplete="email"),
                 Textarea("Message", name="message", required=True, rows=5),
@@ -49,5 +49,6 @@ class Contact(Component):
                 Link(PROFILE.email, href=f"mailto:{PROFILE.email}"),
                 ".",
             ),
-            body,
+            h("div", thanks, role="status"),  # always there, so that a screen reader notices when it says something
+            form,
         )

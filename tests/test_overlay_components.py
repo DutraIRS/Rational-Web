@@ -49,7 +49,8 @@ def test_tabs_use_a_roving_tabindex():
 
 def test_toast_roles_and_region():
     html = html_of(Toasts(Toast("saved", tone="success"), Toast("boom", tone="danger")))
-    assert 'role="status"' in html and 'role="alert"' in html and 'aria-live="polite"' in html
+    assert html.count('aria-live="polite"') == 1 and html.count('role="alert"') == 1
+    assert 'role="status"' not in html  # VoiceOver is silent about a live region that appears inside another
 
 
 @pytest.mark.parametrize(

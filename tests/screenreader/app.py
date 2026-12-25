@@ -57,9 +57,13 @@ class OrderPage(Page):
 
     title = "Order"
     saved = State(False)
+    failed = State(False)
 
     def order(self, form: Order) -> None:
         self.saved = True
+
+    def cancel(self) -> None:
+        self.failed = True
 
     def render(self):
         return Main(
@@ -71,7 +75,11 @@ class OrderPage(Page):
                 Button("Send", type="submit"),
                 on_submit=self.order,
             ),
-            Toasts(Toast("Thank you", tone="success") if self.saved else None),
+            Button("Cancel", on_click=self.cancel),
+            Toasts(
+                Toast("Thank you", tone="success") if self.saved else None,
+                Toast("Too late", tone="danger") if self.failed else None,
+            ),
             Link("Terms", href="/terms"),
         )
 

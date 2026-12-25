@@ -6,7 +6,7 @@ const ACCOUNTS = 8351; // examples/user-platform, for the sign-in pages
 export default withGuidepup({
   testDir: ".",
   timeout: 4 * 60 * 1000,
-  retries: 1,
+  retries: 2, // a runner sometimes cannot start its screen reader
   reporter: "list",
   use: { baseURL: `http://127.0.0.1:${PORT}`, locale: "en-US" },
   webServer: [

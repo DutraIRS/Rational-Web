@@ -12,13 +12,13 @@ const NAME = MAC ? "VoiceOver" : "NVDA";
 const NEXT = MAC ? "Control+Option+ArrowRight" : "ArrowDown"; // the reader's own key: on to the next thing
 
 // VoiceOver only tells what it said last, and guidepup stops asking soon after the key. So what is said a moment later (a
-// toast, after the hint about the button) got lost. This asks ten times a second, for as long as we listen.
+// toast, after the hint about the button) got lost. This asks many times a second, for as long as we listen.
 const LISTEN = `repeat
   try
     tell application "VoiceOver" to set phrase to content of last phrase
     log phrase
   end try
-  delay 0.1
+  delay 0.03
 end repeat`;
 
 async function voiceOverSays(press) {
@@ -93,6 +93,8 @@ test("a refused form and a toast", async ({ open, page }) => {
   await page.keyboard.type("2");
   await hear("Tab", /Send/);
   await hear("Enter", /Thank you/);
+  await hear("Tab", /Cancel/);
+  await hear("Enter", /Too late/);
 });
 
 test("a page change", async ({ open, page }) => {
@@ -127,7 +129,7 @@ test("tabs and a menu", async ({ open }) => {
   await hear("Escape", /Actions/);
 });
 
-test("a dialog and a disclosure", async ({ open, page }) => {
+test("a dialog and a disclosure", async ({ open, page, browserName }) => {
   const { hear, from } = await open("/widgets");
   await from(page.getByRole("button", { name: "Actions" }));
   await hear("Tab", /Open dialog/, /button/);
@@ -135,10 +137,10 @@ test("a dialog and a disclosure", async ({ open, page }) => {
   await hear("Tab", /Delete it/, /button/);
   await hear("Escape", /Open dialog/);
   await hear("Tab", /More/, /collapsed/);
-  await hear("Enter", ...(MAC ? [] : [/expanded/])); // VoiceOver says it when asked, not when it changes
+  await hear("Enter", ...(browserName === "webkit" ? [] : [/expanded/])); // in Safari only when asked
 });
 
-test("putting a list in order", async ({ open, page }) => {
+test("putting a list in order", async ({ open, page, browserName }) => {
   const { hear, from } = await open("/widgets");
   await from(page.locator("summary"));
   await hear("Tab", /Priorities/, /Alpha/);
@@ -149,8 +151,9 @@ test("putting a list in order", async ({ open, page }) => {
   } // NVDA keeps these keys for itself while it reads a page. There, and on a phone, the buttons do the same:
   await from(page.locator("li").nth(2));
   await hear("Tab", /Move item 3 up/, /Gamma/);
-  await hear("Enter", /Move item 2 up/);
-  await hear("Enter", /Move item 1 up/, /unavailable|dimmed/);
+  const silent = MAC && browserName === "chromium"; // VoiceOver in Chrome does not say that a button got another name
+  await hear("Enter", ...(silent ? [] : [/Move item 2 up/]));
+  await hear("Enter", ...(silent ? [] : [/Move item 1 up/, /unavailable|dimmed/]));
   await hear("Tab", /Move item 1 down/); // the focus was not lost
 });
 
@@ -171,10 +174,10 @@ test("signing up, from the example", async ({ open, page }) => {
   await field("Email").fill("ada@example.com");
   await field("Password").fill("correct horse");
   await field("Confirm password").fill("another one");
-  await page.getByRole("button", { name: "Create account" }).focus();
+  await hear("Tab", /Create account/);
   await hear("Enter", /Confirm password/, /do not match/);
   await field("Confirm password").fill("correct horse");
-  await page.getByRole("button", { name: "Create account" }).focus();
+  await hear("Tab", /Create account/);
   await hear("Enter", /Welcome, Ada|User platform/);
 });
 
@@ -185,5 +188,11 @@ test("the admin panel", async ({ open, page }) => {
   for (let i = 0; i < 8; i++) await hear("Tab");
   await page.getByRole("link", { name: /add|new/i }).first().focus();
   await hear("Enter", /book/i);
-  for (let i = 0; i < 4; i++) await hear("Tab");
+  await hear("Tab", /Title/);
+  await page.keyboard.type("Persuasion");
+  await hear("Tab", /Lent/);
+  await hear("Tab", /Save/);
+  await hear("Enter", /book 3/i); // the row that was added, on its own page
+  await from(page.getByRole("button", { name: "Save" }));
+  await hear("Enter", /Saved/);
 });

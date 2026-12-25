@@ -33,6 +33,9 @@ All notable changes to this project are documented here. The format follows
     the keyboard lost their place on the page.
   - After client-side navigation, the title of the new page is read, not only "main".
   - The first message of a keyboard drag ("Picked up ...") was not read out.
+  - VoiceOver read no `Toast`. A toast had `role="status"` inside `Toasts`, which is a live region already; now only a
+    `danger` toast has a role (`alert`). A test that looks for a toast by the role `status` has to look for its text.
+  - The admin panel's "Saved." and "Rows deleted" came together with their live region, so not every reader said them.
 - Pages, `@remote(method="GET")` methods, `/sitemap.xml`, `/robots.txt` and the framework's scripts answer `HEAD`
   (issue #63) with the status and headers of `GET`. They answered 405, so an uptime monitor or a link checker took a
   working site for a broken one. A `HEAD` request renders the page, but keeps no page view and starts no session.
