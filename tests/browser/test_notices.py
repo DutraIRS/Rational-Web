@@ -1,12 +1,14 @@
 """What a visitor sees when an event fails: a notice, unless the page already says it or has its own way."""
 
+import asyncio
+
 import pytest
 
 from rational import App, Button, FieldError, FileInput, Form, Input, Modal, Page, Stack, State, Text
 from rational.bots import limit
 from rational.storage import LocalStorage
 from rational.uploads import UploadedFile
-from tests.browser._support import serve
+from tests.browser._support import playwright, serve
 
 pytestmark = pytest.mark.browser
 
@@ -52,6 +54,23 @@ def make_app(**options):
                     title="Ask",
                 ),
             )
+
+    return app
+
+
+def make_list():
+    app = App()
+
+    @app.page("/")
+    class Rows(Page):
+        rows = State(factory=lambda: [1, 2, 3])
+
+        async def remove(self, row: int):
+            await asyncio.sleep(0.3)  # both clicks of a double click are sent before the answer
+            self.rows = [r for r in self.rows if r != row]
+
+        def render(self):
+            return Stack(*[Button(f"Delete {r}", on_click=lambda r=r: self.remove(r), key=r) for r in self.rows])
 
     return app
 
@@ -154,5 +173,28 @@ def test_in_dev_the_overlay_tells_it(browser, storage):
         page.locator("#rw-dev-overlay").filter(has_text="secret detail").wait_for()
         assert page.locator(NOTICE).count() == 0
     finally:
+        server.should_exit = True
+        thread.join(timeout=5)
+
+
+def test_a_double_click_on_delete_is_nothing_to_report(browser):
+    server, thread, url = serve(make_list())
+    page = browser.new_page()
+    try:
+        page.goto(url)
+        page.wait_for_function("window.rational !== undefined")
+        page.get_by_role("button", name="Delete 1").dblclick()
+        playwright.expect(page.get_by_role("button")).to_have_count(2)
+        page.wait_for_function("!document.documentElement.hasAttribute('data-rw-busy')")  # the second was answered too
+        assert page.get_by_role("button").all_inner_texts() == ["Delete 2", "Delete 3"]
+        assert page.locator(NOTICE).count() == 0
+        # A click for something that went away in the meantime does say so.
+        page.evaluate(
+            "const b = document.querySelector('button'); b.dataset.rwOnClick = b.dataset.rwOnClick.replace('-2', '-9')"
+        )
+        page.get_by_role("button", name="Delete 2").click()
+        playwright.expect(page.locator(NOTICE)).to_contain_text("changed")
+    finally:
+        page.close()
         server.should_exit = True
         thread.join(timeout=5)

@@ -131,7 +131,8 @@ is rebuilt on demand instead::
 After every event (and after every pushed batch) the JSON-compatible part of the page's state is
 saved. When an event or stream arrives for an unknown page id, the server finds the route, renders it
 again, runs ``mount()`` again and restores the saved state before each component's first render, so
-the handler ids in the browser still match. This means:
+the handler ids in the browser still match. They also match after a deploy: an id names the function, not its line.
+This means:
 
 * ``component`` and ``page`` scope values that survive a JSON round trip (numbers, strings, booleans,
   ``None``, lists and dicts of those) are restored; other values fall back to their defaults.

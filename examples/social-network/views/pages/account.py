@@ -48,10 +48,9 @@ class Login(Page):
         demo = Grid(
             *[
                 Button(
-                    Avatar(m.name, size=24),
+                    Avatar(m.name, size=24, aria_hidden="true"),  # the handle says who it is
                     f"@{m.handle}",
                     variant="outline",
-                    aria_label=f"Continue as @{m.handle}",
                     on_click=lambda handle=m.handle: self.sign_in_as(handle),
                 )
                 for m in self.members
@@ -61,7 +60,11 @@ class Login(Page):
         )
         return Shell(
             Column(
-                Card(Heading("Continue as a demo member", level=2), demo, style=Style(shadow="none")),
+                Card(
+                    Heading("Continue as a demo member", level=1, style=Style(font_size="2xl")),
+                    demo,
+                    style=Style(shadow="none"),
+                ),
                 Card(
                     Heading("Or join", level=2),
                     Form(

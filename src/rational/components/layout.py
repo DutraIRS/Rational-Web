@@ -10,7 +10,7 @@ from ..rendering.builder import h
 from ..rendering.nodes import Node
 from ..styling.responsive import DEFAULT_BREAKPOINTS
 from ..styling.style import Length, Style, merge
-from .basic import Heading
+from .basic import HEADING_STYLES, Heading
 
 CARD = Style(
     background="surface",
@@ -84,17 +84,22 @@ def Grid(
 def Card(
     *children: Any,
     title: str | None = None,
+    title_level: Literal[1, 2, 3, 4, 5, 6] = 3,
     style: Style | None = None,
     key: str | int | None = None,
     **attrs: Any,
 ) -> Node:
-    """A bordered box. With a ``title`` it is a section labelled by a heading."""
+    """A bordered box. With a ``title`` it is a section labelled by a heading, of ``title_level``.
+
+    Headings are the outline by which a screen reader's user moves through a page, so they skip no level: right
+    under the page's ``<h1>``, a card's title is ``title_level=2``. It is as large at every level.
+    """
     if title is None:
         return h("div", *children, key=key, style=merge(CARD, style), **attrs)
     heading_id = dom_id("card-title")
     return h(
         "section",
-        Heading(title, level=3, id=heading_id),
+        Heading(title, level=title_level, id=heading_id, style=HEADING_STYLES[3]),
         *children,
         key=key,
         style=merge(CARD, style),

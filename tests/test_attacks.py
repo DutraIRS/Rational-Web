@@ -8,9 +8,12 @@ import asyncio
 import json
 import re
 import time
+from dataclasses import dataclass
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
+from fastapi import Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field, ValidationError
 from starlette.testclient import TestClient as RawClient
@@ -19,6 +22,7 @@ from rational import App, Button, Column, FileInput, Form, Input, Limits, Page, 
 from rational.accounts import Accounts
 from rational.backend import Service, remote
 from rational.bots import HumanCheck, TooManyRequests, human, limit, parse_rate
+from rational.client import ClientComponent
 from rational.components.modelform import ModelForm
 from rational.context import Context
 from rational.jobs import MemoryJobStore
@@ -438,7 +442,7 @@ def test_a_disabled_control_runs_nothing():
     app.page("/")(type("Home", (Page,), {"render": render, "save": save}))
     TestClient(app).open("/")
     (runtime,) = app.pages.values()
-    assert [event for _, _, event in runtime.handlers.values()] == ["click"]
+    assert [handler.event for handler in runtime.handlers.values()] == ["click"]
 
 
 @pytest.mark.parametrize("payload", [{}, {"form": None}, {"form": [["name", "x"]]}, {"form": "x"}])
@@ -546,3 +550,88 @@ def test_redirects_in_an_endpoint_stay_under_the_sub_path():
     client = RawClient(app, root_path="/shop", follow_redirects=False)
     answer = client.get("/shop/go")
     assert (answer.status_code, answer.headers["location"]) == (303, "/shop/there")
+
+
+# -- what a @remote method sends -----------------------------------------------------------------------------
+
+
+@dataclass
+class Person:
+    name: str
+    password_hash: str
+
+
+class PublicPerson(BaseModel):
+    name: str
+
+
+class Directory(Service):
+    @remote(method="GET")
+    async def find(self, name: str) -> PublicPerson:
+        return Person(name, "scrypt$secret")
+
+    @remote(method="GET")
+    async def everyone(self) -> list[PublicPerson]:
+        return [Person("ada", "scrypt$secret")]
+
+    @remote(method="GET")
+    async def nothing(self) -> None:
+        return Person("ada", "scrypt$secret")
+
+    @remote(method="GET")
+    async def whole(self) -> Any:
+        return Person("ada", "scrypt$secret")
+
+    @remote(method="GET")
+    async def file(self) -> Response:
+        return PlainTextResponse("a,b")
+
+
+class PersonCard(ClientComponent):
+    found = State(factory=list)
+
+    async def mount(self):
+        self.found = [
+            await self.remote(Directory.find, name="ada"),
+            await self.remote(Directory.everyone),
+            await self.remote(Directory.nothing),
+        ]
+
+    def render(self):
+        return Text(self.found[0]["name"] if self.found else "")
+
+
+def test_a_remote_method_sends_only_what_its_return_type_names():
+    app = App()
+    app.service(Directory)
+    http = TestClient(app).http
+    assert http.get("/api/directory/find?name=ada").json() == {"name": "ada"}
+    assert http.get("/api/directory/everyone").json() == [{"name": "ada"}]
+    assert http.get("/api/directory/nothing").json() is None
+    assert http.get("/api/directory/whole").json() == {"name": "ada", "password_hash": "scrypt$secret"}  # as asked
+    assert http.get("/api/directory/file").text == "a,b"
+
+
+def test_the_first_render_of_a_client_component_holds_no_more_than_the_endpoint_sends():
+    app = App()
+    app.service(Directory)
+
+    @app.page("/")
+    class Home(Page):
+        def render(self):
+            return PersonCard()
+
+    view = TestClient(app).open("/")
+    (island,) = view.dom.find_all("rw-island")
+    assert json.loads(island.attrs["data-rw-state"]) == {"found": [{"name": "ada"}, [{"name": "ada"}], None]}
+    assert "scrypt" not in view.html
+
+
+def test_a_remote_method_must_say_what_it_sends():
+    class Users(Service):
+        @remote(method="GET")
+        def find(self, name: str):
+            return Person(name, "scrypt$secret")
+
+    with pytest.raises(TypeError, match=r"Users\.find .* without a return type"):
+        App().service(Users)

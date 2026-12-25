@@ -30,7 +30,7 @@ def make_app():
 
     class Greeter(Service):
         @remote
-        async def fail(self):
+        async def fail(self) -> None:
             raise ValueError("remote exploded")
 
     @app.page("/remote")

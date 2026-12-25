@@ -23,7 +23,7 @@ router = Router()
 def EmbedCard(title: str, hint: str, *content):
     """A titled card that explains one way to embed something, with the code under it."""
     return Card(
-        Heading(title, level=3),
+        Heading(title, level=2, style=Style(font_size="xl")),
         Text(hint, muted=True, size="sm"),
         Column(*content, gap="md", style=Style(grow=1, min_width=0)),
         style=Style(shadow="none", padding="md", gap="sm"),

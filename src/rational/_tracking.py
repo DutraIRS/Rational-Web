@@ -25,7 +25,7 @@ class Frame:
 
     runtime: PageRuntime
     component: Component
-    handlers: Counter[str] = field(default_factory=Counter)  # event handlers so far, by keyed scope
+    handlers: Counter[str] = field(default_factory=Counter)  # event handlers so far, by the start of their id
     lists: int = 0  # groups of keyed elements so far
     id_seq: int = 0
 

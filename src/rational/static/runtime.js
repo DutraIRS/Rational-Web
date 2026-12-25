@@ -386,7 +386,9 @@
       const pending = queue.find((q) => q.handler === handler && q.name === name);
       if (pending) { pending.payload = payload; return; }
     }
-    queue.push({ handler, name, el, payload, snapshot });
+    // The second click of a double click, perhaps: if the first one removes the row, this one has nothing to report.
+    const again = [inFlight, ...queue].some((q) => q && q.el === el && q.handler === handler);
+    queue.push({ handler, name, el, payload, snapshot, again });
     pump();
   }
 
@@ -443,7 +445,10 @@
       while (held.length && held[0].seq < seq) apply(held.shift());
       apply(data, { handler: item.handler, event: item.name, payload: item.payload, ms: performance.now() - started }, item);
       while (held.length) apply(held.shift());
-      if (data.error) { rollback(item, data); showError(data.error, el, quiet || Boolean(item.row)); }
+      if (data.error) {
+        rollback(item, data);
+        showError(data.error, el, quiet || Boolean(item.row) || Boolean(item.again && refused === "stale"));
+      }
       else if (el && item.name === "submit") clearErrors(el);
       else if (el) { const field = el.closest("[data-rw-field]"); if (field) clearErrors(field); }
       if (!data.error && !quiet) dropNotice();

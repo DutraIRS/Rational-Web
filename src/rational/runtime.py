@@ -24,6 +24,7 @@ from . import markers
 from ._tracking import Cell, Frame, current_frame
 from .binding import bind_payload, check_signature
 from .bots import check_submit
+from .choices import check_choices, find_form
 from .component import Component, Page
 from .componenttree import ComponentTree
 from .concurrency import invoke, maybe_await
@@ -31,6 +32,7 @@ from .diff import diff
 from .errors import PASS_THROUGH, RationalError
 from .events import ops_json, throttle_ms
 from .filetypes import UploadRule
+from .handlers import Handler, Handlers
 from .limits import client_network
 from .messages import Message
 from .pagescripts import PageScripts
@@ -54,6 +56,7 @@ MAX_FLUSH_PASSES = 8
 MAX_PAGE_STYLES = 2_000  # style classes a page view gathers before its style sheet starts again
 
 log = logging.getLogger("rational")
+_warned_rows: set[tuple[type, str]] = set()  # the lists that --dev has told about, once each
 
 
 class StaleHandlerError(RationalError):
@@ -85,8 +88,7 @@ class PageRuntime:
         self.children = self.tree.children
         self.rendered: dict[str, Node] = {}  # last resolved tree per component, for fine-grained diffs
         self.resync = False  # the browser is out of sync: the next flush sends full morphs
-        self.handlers: dict[str, tuple[Component, Callable[..., Any], str]] = {}
-        self.component_handlers: dict[str, list[str]] = {}
+        self.handlers = Handlers()
         self.upload_rules: dict[str, UploadRule] = {}  # by handler id: the file inputs this page rendered
         self.deps: dict[Cell, set[str]] = {}
         self.component_deps: dict[str, set[Cell]] = {}
@@ -140,9 +142,17 @@ class PageRuntime:
         """Render the whole page for the first time."""
         node = await self._render_component(self.page, "page", None)
         self._remember()
+        self._use_root_style()
         self.sync_session_revision()
         self.pending_watch.clear()  # initial values are not changes
         return node
+
+    def _use_root_style(self) -> None:
+        """Style ``<html>`` as the page asks (``root_style``), over what the app sets for every page."""
+        own = getattr(self.page, "root_style", None)
+        if own is not None:
+            app = self.context.app
+            self.sheet.use_root(own if app is None or app.root_style is None else app.root_style | own)
 
     def _shown(self, cid: str) -> Node | None:
         """What the browser shows of a component: the tree it last rendered, with the latest one of each nested one."""
@@ -196,6 +206,9 @@ class PageRuntime:
             if not getattr(comp, "_rw_catches", False):
                 raise
             resolved = await self._caught(comp, frame, path, exc)
+        unclear = self.handlers.rendered(cid, frame.handlers)
+        if unclear and self.context.app is not None and self.context.app.debug:
+            _warn_about_rows(comp, unclear)
         marked = self._visited[cid] = replace(resolved, attrs=(*resolved.attrs, ("data-rw-c", cid)))
         return marked
 
@@ -207,6 +220,7 @@ class PageRuntime:
             self._unmount(child)
             self._visited.pop(child, None)
         self._forget_render(cid)
+        frame.handlers.clear()
         boundary.caught(error)  # type: ignore[attr-defined]
         await self._report(boundary, error)
         return await self._output(boundary, frame, path)
@@ -400,23 +414,17 @@ class PageRuntime:
     # -- handlers & dependencies -----------------------------------------------------------
 
     def _register(self, frame: Frame, handler: Callable[..., Any], event: str, scope: str = "") -> str:
-        """Give ``handler`` its id on this page: its component, the keys of the elements around it, and a number.
+        """Give ``handler`` its id on this page (see :mod:`rational.handlers`).
 
-        The keys matter. An event can be on its way while the server draws the page again (a push, the event
-        before it), and by number alone "delete" on the second row would then be "delete" on whatever row is
-        second *now*. With ``key=`` on the rows, the id names the row: it still finds the row it was meant for,
-        or nothing if that row is gone.
+        ``scope``: the keys of the elements around it. With ``key=`` on the rows of a list, the id names the row,
+        whatever the handler captured.
         """
         check_signature(handler, event)
         if event != "submit" and getattr(handler, markers.HUMAN, False):
             raise TypeError(f"@human checks a form as it is submitted: it cannot protect an on_{event} handler")
-        frame.handlers[scope] += 1
-        cid = _mounted(frame.component)
-        hid = f"{cid}.{scope}{frame.handlers[scope]}"
-        self.handlers[hid] = (frame.component, handler, event)
-        self.component_handlers.setdefault(cid, []).append(hid)
         self.interactive = True
-        return hid
+        made = Handler(frame.component, handler, event)
+        return self.handlers.add(made, _mounted(frame.component), scope, frame.handlers)
 
     def _allow_uploads(self, hid: str, node: Node) -> None:
         """Remember what the file input that ``hid`` handles accepts: only these handlers take uploads."""
@@ -557,8 +565,7 @@ class PageRuntime:
                 self.dirty.update(readers)
 
     def _forget_render(self, cid: str) -> None:
-        for hid in self.component_handlers.pop(cid, ()):
-            self.handlers.pop(hid, None)
+        for hid in self.handlers.forget(cid):
             self.upload_rules.pop(hid, None)
         for cell in self.component_deps.pop(cid, ()):
             readers = self.deps.get(cell)
@@ -577,6 +584,7 @@ class PageRuntime:
         if cid not in self.components:
             return
         self._forget_render(cid)
+        self.handlers.unmounted(cid)
         comp = self.tree.remove(cid)
         assert comp is not None
         self.rendered.pop(cid, None)
@@ -596,14 +604,15 @@ class PageRuntime:
     # -- events ------------------------------------------------------------------------------
 
     async def dispatch(self, handler_id: str, payload: dict[str, Any], *, limited: bool = False) -> None:
-        """Run the handler registered as ``handler_id`` with the event's ``payload``, under the app's limits.
+        """Run the handler that had the id ``handler_id`` with the event's ``payload``, under the app's limits.
 
+        The page may have been drawn again since the event was sent: ``StaleHandlerError`` if that handler is gone.
         ``limited``: the handler's ``@limit`` was counted already (an upload is, before its body is read).
         """
-        entry = self.handlers.get(handler_id)
-        if entry is None:
+        found = self.handlers.find(handler_id)
+        if found is None or (entry := self.handlers.get(found)) is None:
             raise StaleHandlerError
-        _component, handler, event = entry
+        handler, event = entry.call, entry.event
         if event == "upload" and not isinstance(payload.get("value"), UploadedFile):
             raise StaleHandlerError  # a browser event describing a file nobody uploaded: perhaps somebody else's
         app = self.context.app
@@ -614,8 +623,17 @@ class PageRuntime:
                 form = payload.get("form")
                 payload = {**payload, "form": dict(form) if isinstance(form, dict) else {}}
                 await check_submit(handler, self.context, payload["form"], self.id)
+        if event == "submit":
+            self._check_choices(entry.component, found, payload.get("form"))
         args = tuple(bind_payload(handler, event, payload))
         await (invoke(handler, args) if app is None else app.invoke(handler, args))
+
+    def _check_choices(self, component: Component, handler_id: str, sent: Any) -> None:
+        """Raise ``FieldError`` if the form sent a choice that the page did not show."""
+        drawn = self.rendered.get(_mounted(component))
+        form = find_form(drawn, handler_id) if drawn is not None else None
+        if form is not None and isinstance(sent, dict):
+            check_choices(self._assemble(form), sent)
 
     async def flush(self) -> list[dict[str, Any]]:
         """Rerender dirty components (outermost first) into morph patches."""
@@ -738,7 +756,25 @@ class PageRuntime:
 
 def _id_part(key: str) -> str:
     """``key`` as one part of a handler id, whose parts end in dots."""
-    return key if key.isalnum() else quote(key, safe=" ").replace(".", "%2E")
+    return key if key.isalnum() else quote(key, safe=" ").replace(".", "%2E").replace("~", "%7E")
+
+
+def _warn_about_rows(comp: Component, lists: list[list[Handler]]) -> None:
+    """In ``--dev``, name the lists whose rows changed though nothing says which handler is whose."""
+    for handlers in lists:
+        fn = handlers[0].call
+        name = getattr(fn, "__qualname__", type(fn).__qualname__)
+        if (type(comp), name) in _warned_rows:
+            continue
+        _warned_rows.add((type(comp), name))
+        log.warning(
+            "%s: the on_%s handlers of a list (%s) are told apart only by their order, and the list changed. A click "
+            "on its way at that moment reaches another row. Give each row key=, or let the handler capture the "
+            "row's id.",
+            type(comp).__name__,
+            handlers[0].event,
+            name,
+        )
 
 
 def _mounted(comp: Component) -> str:

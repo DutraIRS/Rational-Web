@@ -106,8 +106,12 @@ Styling
 -------
 
 ``theme`` (default ``"modern"``)
-   A preset (``"modern"``, ``"minimal"``, ``"soft"``, ``"professional"``, ``"retro"``) or a ``Theme``. ``None`` leaves out the
-   theme and reset stylesheet, for a site with its own CSS. See :doc:`styling`.
+   A preset (``"modern"``, ``"minimal"``, ``"soft"``, ``"professional"``, ``"retro"``, ``"eink"``) or a ``Theme``. ``None``
+   leaves out the theme and reset stylesheet, for a site with its own CSS. See :doc:`styling`.
+
+``root_style`` (default ``None``)
+   A ``Style`` for ``<html>`` itself, on every page: the window's scrollbar, or the room a sticky header needs.
+   A page can add to it. See :ref:`root-style`.
 
 ``theme_mode`` (default ``"system"``)
    ``"system"`` follows the visitor's operating system; ``"light"`` and ``"dark"`` fix the mode. A visitor's own

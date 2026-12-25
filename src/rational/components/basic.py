@@ -55,7 +55,6 @@ LINK = Style(
     color="primary",
     raw={"text-underline-offset": "3px"},
     hover=Style(text_decoration="underline"),
-    text_decoration="none",
 )
 IMAGE = Style(max_width="100%", height="auto")
 
@@ -130,6 +129,7 @@ def Button(
         type=type,
         disabled=disabled,
         on_click=on_click,
+        data_rw_button=variant,
         **attrs,
     )
 
@@ -142,11 +142,15 @@ def Link(
     key: str | int | None = None,
     **attrs: Any,
 ) -> Node:
-    """A link to ``href``. ``external=True`` opens it in a new tab and sets ``rel="noopener noreferrer"``."""
+    """A link to ``href``. ``external=True`` opens it in a new tab and sets ``rel="noopener noreferrer"``.
+
+    It is underlined inside a paragraph, such as a ``Text``, where color alone does not show that it is a link.
+    ``Style(text_decoration=...)`` decides otherwise.
+    """
     if external:
         attrs.setdefault("target", "_blank")
         attrs.setdefault("rel", "noopener noreferrer")
-    return h("a", *content, href=href, key=key, style=merge(LINK, style), **attrs)
+    return h("a", *content, href=href, key=key, style=merge(LINK, style), data_rw_link=True, **attrs)
 
 
 def ButtonLink(
@@ -159,7 +163,8 @@ def ButtonLink(
     **attrs: Any,
 ) -> Node:
     """A link that looks like a button (navigation, not an action)."""
-    return h("a", *content, href=href, key=key, style=button_style(variant, size, style=style), **attrs)
+    style = button_style(variant, size, style=style)
+    return h("a", *content, href=href, key=key, style=style, data_rw_button=variant, **attrs)
 
 
 def Image(
@@ -206,7 +211,8 @@ BADGE_TONES: dict[str, Style] = {
     "primary": Style(background="secondary", color="on_secondary"),
     **{
         tone: Style(
-            background=f"color-mix(in srgb, var(--rw-color-{tone}) 14%, transparent)",
+            # Mixed with the surface, not see-through: on a selected row it would be harder to read.
+            background=f"color-mix(in srgb, var(--rw-color-{tone}) 14%, var(--rw-color-surface))",
             # A darker text token than the base colour: badge text is 12px, so WCAG AA
             # needs 4.5:1 against the light tint, which the base token does not reach.
             color=f"{tone}_text",
@@ -228,7 +234,7 @@ def Badge(
     """A small label for statuses, tags, categories or counts."""
     if tone not in BADGE_TONES:
         raise ValueError(f"unknown badge tone {tone!r}; use one of {sorted(BADGE_TONES)}")
-    return h("span", *content, key=key, style=merge(BADGE, BADGE_TONES[tone], style), **attrs)
+    return h("span", *content, key=key, style=merge(BADGE, BADGE_TONES[tone], style), data_rw_badge=tone, **attrs)
 
 
 def Avatar(

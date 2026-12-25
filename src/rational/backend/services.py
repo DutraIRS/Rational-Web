@@ -8,6 +8,7 @@ safe structured errors.
 
 from __future__ import annotations
 
+import functools
 import inspect
 import re
 from collections.abc import Callable
@@ -15,8 +16,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypeVar, get_args, get_origin
 
 from fastapi import Query, Request, Response
+from fastapi.encoders import jsonable_encoder
 from fastapi.params import Param
-from pydantic import BaseModel, create_model, model_validator
+from pydantic import BaseModel, TypeAdapter, create_model, model_validator
 
 from .. import access, markers
 from ..errors import RationalError
@@ -88,6 +90,10 @@ def remote(
 ) -> Any:
     """Expose a service method as an HTTP endpoint.
 
+    Its return annotation decides what leaves the server: ``-> PublicUser`` sends the fields of ``PublicUser``,
+    whatever else the returned object holds. It is required; ``-> Any`` sends all of the object, and ``-> None``
+    sends nothing.
+
     Use ``GET`` only for safe, idempotent reads. Answers are ``no-store`` unless a ``GET`` says otherwise with
     ``cache_control="public, max-age=60"``. A method with ``auth`` always answers ``private``, and so does a
     method that declares nothing when the caller sends a cookie or an ``Authorization`` header.
@@ -125,7 +131,7 @@ def service_slug(cls: type) -> str:
 def register_service(app: App, cls: type) -> None:
     """Add the routes of the ``@remote`` methods of a ``Service`` subclass to the app.
 
-    Raises ``TypeError`` if ``cls`` is not a ``Service`` subclass.
+    Raises ``TypeError`` if ``cls`` is not a ``Service`` subclass, or one of the methods has no return annotation.
     """
     if not (isinstance(cls, type) and issubclass(cls, Service)):
         raise TypeError("@app.service decorates Service subclasses")
@@ -151,6 +157,39 @@ async def call_remote(
     await access.enforce(ctx, spec.auth)  # before anything of the method runs, and before it counts as a call
     await app.limiter.check(fn, ctx)
     return await app.invoke(getattr(service(ctx), name), kwargs=kwargs)
+
+
+@functools.lru_cache(maxsize=1024)
+def _return_type(fn: Callable[..., Any]) -> Any:
+    """The return annotation of the ``@remote`` method ``fn``. Raises ``TypeError`` if it has none."""
+    returns = annotations_of(fn, ["return"], owner=fn.__qualname__, default=inspect.Signature.empty)["return"]
+    if returns is inspect.Signature.empty:
+        raise TypeError(
+            f"{fn.__qualname__} is a @remote method without a return type, which decides what leaves the server: "
+            "name a type with the fields to send (-> PublicUser), -> None to send nothing, "
+            "or -> Any to send everything in the object"
+        )
+    return returns
+
+
+@functools.lru_cache(maxsize=1024)
+def _sent(fn: Callable[..., Any]) -> TypeAdapter[Any]:
+    return TypeAdapter(_return_type(fn))
+
+
+def as_sent(fn: Callable[..., Any], result: Any) -> Any:
+    """What the ``@remote`` method ``fn`` returned, as the JSON data its endpoint sends: only what the return
+    annotation lets out. For a call that does not go through the endpoint.
+
+    Raises ``ValidationError`` if ``result`` does not fit the annotation.
+    """
+    returns = _return_type(fn)
+    if returns is Any:
+        return jsonable_encoder(result)
+    if returns is type(None):
+        return None
+    sent = _sent(fn)
+    return sent.dump_python(sent.validate_python(result, from_attributes=True), mode="json", by_alias=True)
 
 
 class _RemoteBody(BaseModel):
@@ -192,10 +231,10 @@ def _in_query(hint: Any) -> Any:
 
 def _add_route(app: App, cls: type[Service], name: str, fn: Callable[..., Any], spec: RemoteSpec) -> None:
     params = list(inspect.signature(fn).parameters.values())[1:]
-    names = [p.name for p in params]
-    hints = annotations_of(fn, [*names, "return"], owner=f"{cls.__name__}.{name}")  # Annotated constraints too
-    returns = hints.get("return", Any)
-    response_model = None if returns in (Any, None, type(None)) else returns
+    hints = annotations_of(fn, [p.name for p in params], owner=f"{cls.__name__}.{name}")  # Annotated constraints too
+    returns = _return_type(fn)
+    ready = isinstance(returns, type) and issubclass(returns, Response)  # a file, say: sent as it is
+    response_model = None if ready or returns in (Any, type(None)) else returns
 
     context_params = [
         inspect.Parameter("request", inspect.Parameter.KEYWORD_ONLY, annotation=Request),
@@ -249,7 +288,7 @@ def _add_route(app: App, cls: type[Service], name: str, fn: Callable[..., Any], 
             await app.finish(request, response, ctx)
             if "set-cookie" in response.headers:  # a new session's cookie is never for a shared cache
                 response.headers["Cache-Control"] = cache_control(spec.cache_control, "no-store", visitor=True)
-            return result
+            return None if returns is type(None) else result
 
     endpoint.__signature__ = inspect.Signature([*context_params, *arg_params])  # type: ignore[attr-defined]
     endpoint.__name__ = f"{cls.__name__}_{name}"

@@ -84,7 +84,7 @@ The event protocol (v1)
 
 Request (``POST /_rational/event``, header ``X-RW-CSRF``, session cookie)::
 
-   {"v": 1, "page": "<page view id>", "rev": 3, "handler": "c1.1", "payload": {"value": "Ada"}}
+   {"v": 1, "page": "<page view id>", "rev": 3, "handler": "c1.3f09b1e.1~", "payload": {"value": "Ada"}}
 
 Response::
 

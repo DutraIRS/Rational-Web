@@ -63,8 +63,9 @@ Signed and encrypted cookies
 Forms
    What the page shows is not what a request can hold. ``ModelForm(exclude=...)`` removes the fields on the
    server too, an element that is ``disabled`` has no handler to call, and a file handed to a handler is one
-   that this page view uploaded. The options of a ``Select``, ``RadioGroup`` or ``CheckboxGroup`` are
-   not checked when a form is sent: use a ``Literal`` or an ``Enum`` in the form's model.
+   that this page view uploaded. A value that a ``Select``, ``RadioGroup``, ``CheckboxGroup`` or ``Combobox``
+   did not offer is refused before the handler runs (:ref:`offered-choices`). What a visitor may do with a
+   choice is still yours to check: "the page offered it" does not mean "their plan allows it".
 
 Live connections
    A WebSocket handshake must come from this site or a listed origin. ``auth="required"`` is
@@ -81,7 +82,9 @@ Redirects
 
 Remote API
    Nothing is exposed unless decorated with ``@remote``. Inputs are validated by Pydantic, and so are
-   outputs when the method's return type is annotated: without an annotation the whole object is sent.
+   outputs: only what the method's return type names is sent, and a method without one is refused when the app
+   starts. ``-> Any`` sends the whole object. A client component's ``self.remote(...)`` gets the same data,
+   also while the page is first rendered on the server.
    Calls other than ``GET`` must carry the session's CSRF token, and when the
    app signs people in with its own cookie instead of the session, they must still carry the
    ``X-RW-CSRF`` header (``rational.call`` always does), which another site cannot add. Their

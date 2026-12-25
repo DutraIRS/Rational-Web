@@ -1,9 +1,15 @@
+import re
+from dataclasses import replace
+
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from rational import App, Page, Text
+from rational.export import export_site
 from rational.styling import Breakpoint, Style, StyleCompiler, StyleError, StyleSheet, Theme
-from rational.styling.theme import MODERN, PRESETS, RETRO
+from rational.styling.theme import BASE_CSS, EINK, MODERN, PRESETS, RETRO
+from rational.testing import TestClient
 
 
 @pytest.fixture
@@ -179,7 +185,12 @@ _TEXT_ON_COLOR = (
     ("on_surface", "surface_alt"),
     ("muted", "surface"),
     ("muted", "background"),
+    ("muted", "surface_alt"),
     ("primary", "surface"),  # links
+    ("primary", "background"),
+    ("danger", "surface"),  # the errors under a field
+    ("danger", "background"),
+    ("danger", "surface_alt"),
     ("on_primary", "primary"),  # button labels
     ("on_primary", "primary_hover"),
     ("on_secondary", "secondary"),
@@ -200,6 +211,22 @@ def test_theme_text_is_readable(name, mode):
             f"{name} ({mode}): {foreground} ({colors[foreground]}) on {background} ({colors[background]}) "
             f"is {_contrast(colors[foreground], colors[background]):.2f}:1"
         )
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+@pytest.mark.parametrize("name", sorted(PRESETS))
+def test_text_on_a_tint_is_readable(name, mode):
+    """Badges (their tone, 14%) and the selected rows of a grid (the primary color, 6%) are mixed with the surface."""
+    colors = getattr(PRESETS[name], mode)
+
+    def tint(color, share):
+        both = zip(bytes.fromhex(colors[color][1:]), bytes.fromhex(colors["surface"][1:]), strict=True)
+        return "#" + "".join(f"{round(share * top + (1 - share) * under):02x}" for top, under in both)
+
+    for tone in ("success", "warning", "danger"):
+        assert _contrast(colors[f"{tone}_text"], tint(tone, 0.14)) >= 4.5, f"{name} ({mode}): a {tone} badge"
+    for text in ("primary", "on_surface", "muted"):
+        assert _contrast(colors[text], tint("primary", 0.06)) >= 4.5, f"{name} ({mode}): {text} on a selected row"
 
 
 def test_identical_styles_share_one_class(compiler):
@@ -283,6 +310,23 @@ def test_retro_is_square_flat_and_still():
     assert PRESETS["retro"] is RETRO
 
 
+def test_eink_is_black_white_and_still():
+    css = EINK.css("system")
+    assert set(EINK.light.values()) == set(EINK.dark.values()) == {"#000000", "#ffffff"}
+    assert all(EINK.light[name] != EINK.dark[name] for name in EINK.light)  # one is the negative of the other
+    assert "--rw-motion:0ms" in css and set(EINK.shadows.values()) == {"none"}
+    assert not re.search(r"#[0-9a-f]{3,8}|rgb|color-mix|opacity:0?\.", EINK.rules), "a color of its own is not swapped"
+
+
+def test_a_themes_own_rules_come_after_the_base_styles():
+    dotted = replace(MODERN, rules="hr{border-style:dotted}")
+    assert dotted.css("system") == MODERN.css("system") + "hr{border-style:dotted}"
+    assert dotted.with_colors(light={"primary": "#ff0066"}).rules == dotted.rules
+    assert BASE_CSS in dotted.css("system")
+    with pytest.raises(ValueError, match="rules is CSS"):
+        replace(MODERN, rules="</style><script>alert(1)</script>")
+
+
 def test_fixed_light_mode_still_allows_explicit_dark():
     css = MODERN.css("light")
     assert "prefers-color-scheme" not in css
@@ -337,3 +381,79 @@ def test_a_value_with_closed_quotes_and_brackets_is_fine(value):
 def test_a_themes_token_names_are_checked_too():
     with pytest.raises(ValueError, match="cannot be the name"):
         MODERN.with_colors(light={"x:red}body{display": "none"})
+
+
+# -- the page itself (<html>) -------------------------------------------------------------------------------
+
+
+def root_app(root_style=None, page_style=None, **options):
+    app = App(root_style=root_style, **options)
+
+    @app.page("/")
+    class Home(Page):
+        root_style = page_style
+
+        def render(self):
+            return Text("hello")
+
+    return app
+
+
+def test_the_page_itself_takes_a_style_like_any_other():
+    style = Style(overflow_y="scroll", raw={"scroll-padding-top": "4rem"}, viewport={"mobile": Style(padding="md")})
+    css = root_app(style).theme_css
+    assert "html{overflow-y:scroll;scroll-padding-top:4rem;}" in css
+    assert css.endswith("{html{padding:var(--rw-space-md);}}")  # after the theme's own rules, so it wins
+    with pytest.raises(StyleError):
+        root_app(Style(overflow_y="}body{display:none"))
+
+
+def test_a_site_with_its_own_css_can_still_style_the_page():
+    app = root_app(Style(overflow_y="scroll"), theme=None)
+    page = TestClient(app).http.get("/").text
+    assert app.theme_css == "html{overflow-y:scroll;}" and app.theme_href in page
+    assert root_app(theme=None).theme_href is None  # nothing to send: no stylesheet, as before
+
+
+def test_a_page_adds_to_the_apps_style_and_wins():
+    app = root_app(Style(overflow_y="scroll", cursor="default"), Style(overflow_y="hidden"))
+    assert "html{overflow-y:hidden;cursor:default;}</style>" in TestClient(app).http.get("/").text
+    alone = root_app(None, Style(overflow_y="hidden"))
+    assert "html{overflow-y:hidden;}</style>" in TestClient(alone).http.get("/").text
+
+
+def test_a_page_may_choose_its_root_style_when_it_mounts():
+    app = App()
+
+    @app.page("/{kind}")
+    class Board(Page):
+        kind: str
+
+        def mount(self):
+            if self.kind == "board":
+                self.root_style = Style(overflow_y="hidden")
+
+        def render(self):
+            return Text(self.kind)
+
+    client = TestClient(app)
+    assert "html{overflow-y:hidden;}" in client.http.get("/board").text
+    assert "html{overflow-y:hidden;}" not in client.http.get("/list").text
+
+
+def test_the_root_style_outlives_a_new_style_sheet():
+    """The browser drops every rule when a page's style sheet starts again: the page's own one must come back."""
+    sheet = StyleSheet(StyleCompiler("modern"))
+    sheet.use_root(Style(overflow_y="hidden"))
+    first = sheet.use(Style(color="primary"))
+    assert "html{overflow-y:hidden;}" in sheet.drain()
+    sheet.restart()
+    rules = sheet.drain()
+    assert rules == ["html{overflow-y:hidden;}"] and first not in "".join(rules)
+
+
+async def test_the_root_style_is_in_a_static_export(tmp_path):
+    await export_site(root_app(Style(overflow_y="scroll"), Style(cursor="default")), tmp_path)
+    assert "html{overflow-y:scroll;}" in (tmp_path / "_rational" / "theme.css").read_text(encoding="utf-8")
+    page = (tmp_path / "index.html").read_text(encoding="utf-8")
+    assert "html{overflow-y:scroll;cursor:default;}" in page

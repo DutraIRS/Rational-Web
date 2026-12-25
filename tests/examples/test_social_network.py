@@ -11,7 +11,7 @@ def social(example):
 
 def sign_in(client, handle):
     page = client.open("/login")
-    data = page.click(f"Continue as @{handle}")
+    data = page.click(f"@{handle}")
     assert data["actions"] == [{"op": "navigate", "url": "/"}]
     return client.open("/")
 

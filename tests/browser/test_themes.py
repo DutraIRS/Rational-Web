@@ -10,16 +10,24 @@ import pytest
 
 from rational import (
     App,
+    Badge,
+    Button,
     Combobox,
     DataGrid,
     DatePicker,
     GridColumn,
+    Link,
     Main,
+    Menu,
+    MenuItem,
     Page,
     RadioGroup,
+    Row,
     SortableList,
     State,
     Text,
+    Toast,
+    Toasts,
     VirtualList,
 )
 from rational.assets import Adapter, Asset, bootstrap
@@ -29,11 +37,28 @@ from tests.browser.test_a11y import AUDIT
 
 pytestmark = pytest.mark.browser
 
-COLUMNS = [GridColumn("name", "Name", sortable=True), GridColumn("email", "Email")]
+
+def actions(person):
+    """What a row may hold: all of it has to be readable on a selected row too."""
+    return Row(
+        *[Button(v, variant=v, size="sm") for v in ("primary", "secondary", "outline", "ghost", "danger")],
+        *[Badge(tone, tone=tone) for tone in ("neutral", "primary", "success", "warning", "danger")],
+        Link("Open", href=f"/people/{person['id']}"),
+    )
+
+
+COLUMNS = [
+    GridColumn("name", "Name", sortable=True),
+    GridColumn("email", "Email"),
+    GridColumn("id", "", render=actions),
+]
 PEOPLE = [{"id": i, "name": f"Person {i}", "email": f"p{i}@example.com"} for i in range(3)]
 
 CONTRAST = """() => {
-  const parse = (c) => (c.match(/[\\d.]+/g) || []).map(Number);
+  const parse = (c) => {  // rgb(0 to 255), or color(srgb 0 to 1) for what color-mix() made
+    const n = (c.match(/[\\d.]+/g) || []).map(Number);
+    return c.startsWith("color(") ? n.map((v, i) => (i < 3 ? v * 255 : v)) : n;
+  };
   const lum = ([r, g, b]) => {
     const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
     return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
@@ -91,6 +116,8 @@ def make_app(theme, mode, **options):
 
         def render(self):
             return Main(
+                Menu("Actions", MenuItem("Rename"), MenuItem("Open", href="/x"), id="menu"),
+                Toasts(Toast("Saved", tone="success"), Toast("Failed", tone="danger")),
                 RadioGroup("Plan", [("free", "Free"), ("pro", "Pro")], value="pro", help="Billed monthly"),
                 DatePicker("Start", value=date(2026, 1, 5), help="The first day"),
                 Combobox("City", [("ber", "Berlin"), ("par", "Paris")], help="Type to filter"),
@@ -142,6 +169,9 @@ def test_the_newer_components_are_readable_in_every_theme(browser, urls, theme, 
     page.locator("[role=listbox] [role=option]").first.wait_for()
     assert page.evaluate(CONTRAST) == []
     assert page.evaluate(AUDIT) == []
+    page.locator("#menu-button").click()  # its first item has the focus
+    page.locator("[role=menuitem]").last.hover()
+    assert page.evaluate(CONTRAST) == []
     assert errors == []
     context.close()
 

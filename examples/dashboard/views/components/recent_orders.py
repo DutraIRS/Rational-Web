@@ -22,4 +22,4 @@ class RecentOrders(Component):
             for o in self.orders
         ]
         table = h("table", h("thead", head), h("tbody", *body), style=TABLE)
-        return Card(h("div", table, style=SCROLL_X), title="Recent orders")
+        return Card(h("div", table, style=SCROLL_X), title="Recent orders", title_level=2)

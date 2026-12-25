@@ -44,7 +44,8 @@ SORT_BUTTON = Style(
 # The header's own colour: muted is too faint on the header's surface_alt in some light themes.
 SORT_MARK = Style(font_size="xs", width="1em", text_align="center")
 ROW = Style(hover=Style(background="surface_alt"))
-ROW_SELECTED = Style(background="color-mix(in srgb, var(--rw-color-primary) 10%, transparent)")
+# As strong as the tint can be with a link in the row still at 4.5:1 in every theme.
+ROW_SELECTED = Style(background="color-mix(in srgb, var(--rw-color-primary) 6%, var(--rw-color-surface))")
 SELECT_CELL = Style(width=1, padding_right=0)
 CHECKBOX = Style(width=18, height=18, margin=0, raw={"accent-color": "var(--rw-color-primary)"})
 PAGER = Style(display="flex", justify="space-between", align="center", gap="md", wrap=True, padding_top="sm")
@@ -236,7 +237,8 @@ def _body_row(
         h("td", _content(row, column), style=merge(CELL, Style(text_align=column.align))) for column in columns
     )
     picked = selection is not None and key in selection[0]
-    return h("tr", *cells, key=f"row-{key}", style=merge(ROW, ROW_SELECTED if picked else None))
+    style = merge(ROW, ROW_SELECTED if picked else None)
+    return h("tr", *cells, key=f"row-{key}", data_rw_selected=True if picked else None, style=style)
 
 
 def _select_all(page_keys: set[Any], selection: tuple[set[Any], Callable[[set[Any]], Any]]) -> Node:
@@ -261,10 +263,11 @@ def _summary(view: GridView, count: int, total: int, pages: int, loading: bool) 
     return render_text("rw.grid.rows", first=first, last=last, count=total, page=view.page, pages=pages)
 
 
-def _pager_button(label: str, target: int | None, on_page: Callable[[int], Any] | None) -> Node:
+def _pager_button(key: Literal["previous", "next"], target: int | None, on_page: Callable[[int], Any] | None) -> Node:
+    label = render_text("rw.grid.previous" if key == "previous" else "rw.grid.next")
     if target is None or on_page is None:  # still focusable, so a keyboard user does not lose their place
-        return Button(label, variant="outline", size="sm", aria_disabled="true", style=UNAVAILABLE)
-    return Button(label, variant="outline", size="sm", on_click=forwarding(on_page, target))
+        return Button(label, variant="outline", size="sm", aria_disabled="true", style=UNAVAILABLE, key=key)
+    return Button(label, variant="outline", size="sm", on_click=forwarding(on_page, target), key=key)
 
 
 def _pager(
@@ -277,8 +280,8 @@ def _pager(
     buttons = (
         h(
             "div",
-            _pager_button(render_text("rw.grid.previous"), previous, on_page),
-            _pager_button(render_text("rw.grid.next"), following, on_page),
+            _pager_button("previous", previous, on_page),
+            _pager_button("next", following, on_page),
             style=PAGER_BUTTONS,
         )
         if pages > 1

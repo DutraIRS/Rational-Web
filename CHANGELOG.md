@@ -6,7 +6,44 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0b1] - 2026-12-24
+
+The first beta. It also fixes a leak in 0.7.0a1 and older: see the first entry under Security. Five changes can stop an
+app or a test that worked before. See "Version 0.7.0b1" in the upgrade guide.
+
+### Security
+- **A client component's `self.remote(...)` keeps to the return type of its method during the first render too.** The
+  endpoint left out what the annotation hides, but on the server's first render the whole object went into the
+  page's HTML: `-> PublicUser` on a method that returned a `User` put the password hash in the page source.
+  **Affects 0.7.0a1 and older**, for client components that call a remote method in `mount()` and keep the result in
+  a `State`.
+- **A `@remote` method without a return type is refused** when the service is registered. It sent every field of
+  what it returned (#43).
+- **A form cannot send a choice that the page did not offer.** The options of `Select`, `RadioGroup`,
+  `CheckboxGroup` and `Combobox` are checked before the submit handler runs, and those of `Select` also for
+  `on_change=` and `bind=`. `any_value=True` turns it off for a control whose options a script changes (#42).
+- **A click never runs for another row.** Rows without `key=` were known by their position, so a double click on
+  "Delete" could delete two of them. An event now runs the function it was sent for, on the row that its handler
+  captured, or nothing. In `--dev`, a list whose rows cannot be told apart is named when it changes (#41).
+- **The lowest versions the package accepts have no known vulnerabilities**: FastAPI 0.133, Starlette 1.3.1,
+  pydantic 2.7, cryptography 50 and httpx2 2.12. CI installs exactly those, runs every test and audits them (#44).
+
 ### Added
+- `App(root_style=Style(...))` and `Page.root_style` style the page itself: its background, or a font size that
+  everything follows (#54).
+- An `eink` theme preset (`App(theme="eink")`, `rational.styling.theme.EINK`): black and white only, with lines, inverted
+  choices and heavy frames in place of colors, shadows and motion. Light, and dark as its negative.
+- `Theme(rules=...)`: a theme's own CSS, after the base styles. Buttons, badges, links and selected grid rows have a
+  `data-rw-*` attribute that it can use.
+- `Card(title_level=2)`: which heading a card's title is. It was always an `<h3>`, which skips a level right under the
+  page's `<h1>` (#46).
+- "Accessibility" in the docs: what the components do, what was tested and what was not. CI now runs axe-core over every
+  component in every theme, the admin panel, sign-in and the examples, and tests forced colors, 400% zoom, reduced motion
+  and the keyboard (#46).
+- `benchmarks/load.py`: how long visitors wait when many of them use an app at once, over real HTTP, and how much
+  memory their pages take. For an app of its own or for yours (#47).
+- "What is stable" in the docs: which names and behaviour 1.0 will keep, and how something is deprecated. CI now
+  notices when a public name or argument changes (#45).
 - `Stripe(api_version="...")` (issue #55): the version of Stripe's API to ask for, sent with every call. Without it
   the account's default decides which parameters are accepted, so the same code works on one account and fails on
   another.
@@ -17,13 +54,23 @@ All notable changes to this project are documented here. The format follows
   payment page was made. Without Stripe's keys it works as before.
 
 ### Changed
+- A link inside a paragraph is underlined, so it does not depend on its color alone. Error text, muted text and badges
+  are a little darker in `modern`, `retro` and `soft`, and a selected grid row is a little paler, so that everything is
+  readable (4.5:1) wherever it stands (#46).
+- `rational[testing]` installs `httpx2` only. Add `httpx` yourself if your tests import it.
 - **An event that fails tells the visitor** (issue #57). When a handler raised, a rate limit refused it or the server
   could not be reached, the page did nothing at all: the message only went out as an `rw:error` or `rw:offline`
   event. The browser runtime now shows it in a notice at the bottom of the window, announced to screen readers,
   unless a form field or a file's line already says it. To show it in your own way, call `event.preventDefault()`
-  in your listener.
+  in your listener. The second click of a double click, on something that the first one removed, stays quiet.
 
 ### Fixed
+- With the system's high-contrast colors (Windows contrast themes), the chosen tab, the chosen option of a `Combobox` and
+  the loading bar can be seen (#46).
+- An error in a client component is reported as `rw:error` also when a script called the method or lambda: a listener
+  given to `addEventListener`, a "selected" callback of a map (#61). It was only an unhandled rejection in the console.
+- In a client component, `removeEventListener("scroll", self.scrolled)` removes the listener. `self.scrolled` was another
+  function each time, so it stayed.
 - With `App(client_nav=True)`, a click on a Stripe checkout link no longer leaves a 503 in the log (issue #58).
 - `navigate()` and `run_js()` called from a background task reach the browser at once (issue #60). They waited for
   the next `State` change, which may never come.

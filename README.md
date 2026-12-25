@@ -46,8 +46,9 @@ $ python app.py --prod    # production: pages at /, JSON API at /api, one origin
 $ python app.py --export site/   # static pages as plain HTML, for any static host
 ```
 
-> **Status: alpha.** The architecture is implemented and tested end to end, including in
-> a real browser, but the public API may still change before 1.0.
+> **Status: beta.** The architecture is implemented and tested end to end, including in real browsers. The public
+> API is recorded, and CI notices when it changes. It may still change before 1.0; the
+> [upgrade guide](https://rational-web.readthedocs.io/en/latest/upgrading.html) then says what to do.
 
 ## Why
 
@@ -257,7 +258,7 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [x] Socket rooms and live sessions across forked workers (`gunicorn --preload`)
 - [x] `--dev` warns about static URLs whose capitals differ from the file's (a 404 on Linux)
 
-**0.6: more batteries** *(this release)*
+**0.6: more batteries**
 - [x] File uploads and storage (local, S3-compatible), with size and type checks
 - [x] Admin panel generated from SQLAlchemy models
 - [x] Two-factor sign-in (TOTP)
@@ -299,19 +300,33 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [x] `SortableList` inside client components, reordered in the browser
 - [x] Pages whose buttons only run in the browser (`js.*`) keep no view on the server and export
 
-**0.7: platforms and real services** (these need a paid developer account or a cloud account)
-- [ ] Mobile shells for iOS and Android (Apple's developer account costs $99 a year, Google Play $25 once)
-- [ ] Sign in with Apple tested against Apple
-- [ ] OAuth sign-in tested end to end against Google, GitHub and Microsoft
-- [ ] Stripe tested end to end in test mode
-- [ ] File storage tested against AWS S3 (0.6 tests against MinIO)
+**0.7: attacked, then hardened** *(0.7.0b1, the first beta, is the current release)*
+- [x] A security review of the framework from the attacker's side: every finding fixed, each with a test
+- [x] Faster updates of large lists and of pages with many components
+- [x] HSTS (`App(hsts=...)`), and short secret keys refused in production
+- [x] Admin pages of your own (`@admin.page`), next to the generated ones
+- [x] `js.*` operations in client components with values known only in the browser
+- [x] A click never runs for another row ([#41](https://github.com/DutraIRS/Rational-Web/issues/41)), and a form cannot send a choice that the page did not offer ([#42](https://github.com/DutraIRS/Rational-Web/issues/42))
+- [x] `@remote` methods say what they return, and send nothing else ([#43](https://github.com/DutraIRS/Rational-Web/issues/43))
+- [x] Lowest accepted versions without known vulnerabilities, tested in CI ([#44](https://github.com/DutraIRS/Rational-Web/issues/44))
+- [x] An event that fails tells the visitor, in a notice that screen readers announce
+- [x] Payments with Stripe in the marketplace example, run against Stripe's test mode
+- [x] An `eink` theme, and themes with CSS rules of their own
 
 **1.0: stability**
-- [ ] Frozen public API with a deprecation policy
-- [ ] Accessibility audit (a structural a11y suite runs in CI)
+- [x] A record of the public API that CI compares, and a deprecation policy
+- [ ] A beta in which the API no longer changes ([#45](https://github.com/DutraIRS/Rational-Web/issues/45))
+- [x] Accessibility checked by axe-core in every theme, with forced colors, zoom, reduced motion and the keyboard
+- [ ] Accessibility tried by people with screen readers ([#46](https://github.com/DutraIRS/Rational-Web/issues/46))
 - [x] Browser matrix in CI (Chromium, Firefox, WebKit)
-- [ ] Load tests on a real app (AcademicRadar)
-- [ ] Independent security review of a real app
+- [x] A load script (`benchmarks/load.py`)
+- [ ] Load tests on a real app, AcademicRadar ([#47](https://github.com/DutraIRS/Rational-Web/issues/47))
+- [ ] Independent security review of a real app ([#48](https://github.com/DutraIRS/Rational-Web/issues/48))
+- [ ] Tested against the real services: Google, GitHub and Microsoft sign-in ([#49](https://github.com/DutraIRS/Rational-Web/issues/49)), Apple ([#50](https://github.com/DutraIRS/Rational-Web/issues/50)),
+      Stripe ([#51](https://github.com/DutraIRS/Rational-Web/issues/51)) and AWS S3 ([#52](https://github.com/DutraIRS/Rational-Web/issues/52)). They need accounts and keys
+
+**After 1.0**
+- [ ] Mobile shells for iOS and Android (Apple's developer account costs $99 a year, Google Play $25 once)
 
 Have an idea? Open an issue. The roadmap is a conversation.
 

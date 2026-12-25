@@ -21,4 +21,6 @@ class RegionChart(Component):
             )
             for region, value in sorted(self.data.items(), key=lambda kv: -kv[1])
         ]
-        return Card(h("ul", *rows, role="list", style=CHART_LIST), title="Revenue by region", style=CHART)
+        return Card(
+            h("ul", *rows, role="list", style=CHART_LIST), title="Revenue by region", title_level=2, style=CHART
+        )

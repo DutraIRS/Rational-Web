@@ -616,8 +616,8 @@ def test_a_pickers_handler_is_called_as_any_other(control):
 
     with TestClient(app) as client:
         view = client.open("/")
-        for _, _, event in app.pages.values()[0].handlers.values():
-            assert event in ("change", "input", "combobox")
+        for registered in app.pages.values()[0].handlers.values():
+            assert registered.event in ("change", "input", "combobox")
         for handler in list(app.pages.values()[0].handlers):
             view.fire(handler, {"value": "pro"})
     assert got == ["called", Plan.pro]

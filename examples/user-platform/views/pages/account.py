@@ -16,6 +16,7 @@ from rational import (
     Router,
     Row,
     State,
+    Style,
     Text,
     local_path,
 )
@@ -54,12 +55,12 @@ class Dashboard(Page):
             ),
             Grid(
                 Card(
-                    Heading("Profile", level=3),
+                    Heading("Profile", level=2, style=Style(font_size="lg")),
                     Text("Update your name, bio and password.", muted=True),
                     ButtonLink("Open settings", href="/settings", variant="secondary"),
                 ),
                 Card(
-                    Heading("API", level=3),
+                    Heading("API", level=2, style=Style(font_size="lg")),
                     Text("Every service is also a typed JSON API.", muted=True),
                     ButtonLink("Explore in Swagger UI", href="/api/docs", variant="secondary"),
                 ),

@@ -155,8 +155,7 @@ class Expressions(FunctionCore):
         if name in module.computed:
             return f"{module.getter(name)}($c)"
         if name in module.methods:
-            fn = module.method(name)
-            return f"((...a) => {fn}($c, ...a))"
+            return f"$rt.bound($c, {module.method(name)})"
         if name in module.refs:
             raise self.error(node, f"self.{name} is a Ref: its element is self.{name}.current")
         if name in SERVER_ONLY:

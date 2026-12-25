@@ -87,6 +87,7 @@ Side doors, for when the path does not fit you:
    more-components
    client-components
    styling
+   accessibility
    services
    batteries
    projects
@@ -127,4 +128,5 @@ Side doors, for when the path does not fit you:
    app
    cli
    api
+   stability
    upgrading

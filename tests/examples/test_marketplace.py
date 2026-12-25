@@ -31,7 +31,7 @@ def test_search_filter_and_sort(market):
         shop.input("Sort by", "price-desc", event="change")
         titles = [h.text for h in shop.dom.find_all("h3")]
         assert titles[0] == "Designing Data Systems"
-        shop.input("Category", "Not a category", event="change")  # ignored, back to everything
+        shop.input("Category", "", event="change")
         assert "12 products" in shop.text
 
 

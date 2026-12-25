@@ -34,7 +34,10 @@ class Statements(FunctionCore):
 
     def assignment(self, node: ast.Assign) -> None:
         """``a = b = value``: the value is computed once and assigned to every target."""
-        value = self.expr(node.value)
+        listener = isinstance(node.value, ast.Lambda) and any(  # element.onclick = lambda event: ...
+            isinstance(t, (ast.Attribute, ast.Subscript)) and self.is_foreign(t.value) for t in node.targets
+        )
+        value = self.given(node.value) if listener else self.expr(node.value)
         if len(node.targets) > 1:
             tmp = self.temp("v")
             self.emit(f"{tmp} = {value};")

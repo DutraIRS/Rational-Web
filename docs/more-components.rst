@@ -37,6 +37,8 @@ The browser's own date input, with typed ``min`` and ``max``. There is no custom
 ``on_change`` receives a ``datetime.date`` (or ``None``); a malformed date or one outside ``min``/``max`` is
 refused. It runs on the ``input`` event, debounced.
 
+A date sent with a form is the model's to check: give the field the type ``datetime.date`` and its limits.
+
 Combobox
 --------
 
@@ -48,6 +50,24 @@ To load options as the user types, pass ``on_search``. It receives the text (deb
 state and pass them back as ``options``. At most ``max_options`` are shown and can be chosen::
 
    Combobox("Place", self.found, on_search=self.search, on_change=self.pick)
+
+.. _offered-choices:
+
+Choices in a form
+-----------------
+
+A form is checked too. Before its handler runs, each value sent for a ``Select``, ``RadioGroup``,
+``CheckboxGroup`` or ``Combobox`` must be one that the page last showed there; otherwise the field gets the
+error "Choose one of the listed options." So a visitor who edits the request cannot pick a plan that the page did
+not offer. Three things are left to the model of your handler:
+
+* a field that was not sent at all, as with a radio group where nothing is chosen;
+* a ``Combobox`` with ``allow_custom=True`` or ``on_search=``, which can hold other text;
+* a control you write yourself with ``h("select", ...)`` or ``h("input", type="radio")``.
+
+If a script of your own adds options in the browser, the server does not know them. Pass ``any_value=True`` to
+turn the check off for that control, and validate the value yourself. A ``ModelForm`` leaves the check to its model,
+which lists the same choices and names every wrong field at once.
 
 DataGrid
 --------

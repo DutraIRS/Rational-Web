@@ -12,4 +12,5 @@ TIMEOUT = "_rational_timeout"  # seconds, from @timeout
 THROTTLE = "_rational_throttle"  # milliseconds, from @throttle
 THREADED = "_rational_threaded"  # whether a plain function runs in a thread, from @threaded
 CACHE = "_rational_cache"  # the cache of a function, from @cached
+HANDLES = "_rational_handles"  # on a handler of a component: the developer's handler it stands for, and the field
 REQUIRES = "_rational_requires"  # an Auth value, from @requires

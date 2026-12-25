@@ -11,7 +11,7 @@ from sqlalchemy.pool import NullPool
 from rational import App, Page, Text, role
 from rational.admin import Admin
 from rational.backend.database import Database, Repository
-from tests.browser._support import collect_errors, playwright, serve
+from tests.browser._support import axe_problems, collect_errors, playwright, serve
 from tests.browser.test_a11y import AUDIT
 
 pytestmark = pytest.mark.browser
@@ -125,6 +125,23 @@ def test_search_edit_add_and_delete_with_the_confirmation(site):
     page.get_by_role("button", name="Delete").click()
     expect(page).to_have_url(f"{url}/admin/books")
     assert titles(db) == ["Dune", "Emma", "Ulysses (annotated)"]
+
+
+def test_axe_finds_nothing_in_the_panel(site):
+    page, url, _ = site
+    expect = playwright.expect
+    for path in ("", "/review", "/books", "/books?q=nothing-like-this", "/books/3", "/books/new"):
+        page.goto(f"{url}/admin{path}")
+        expect(page.get_by_role("navigation", name="Admin")).to_be_visible()
+        assert axe_problems(page) == [], path
+    page.get_by_label("Title").fill("Persuasion")
+    page.get_by_label("Pages").evaluate(
+        "(el) => { el.type = 'text'; }"
+    )  # so that the server refuses it, not the browser
+    page.get_by_label("Pages").fill("many")
+    page.get_by_role("button", name="Save").click()
+    expect(page.get_by_text("Input should be a valid integer")).to_be_visible()
+    assert axe_problems(page) == []
 
 
 def test_selected_rows_are_deleted_after_confirming(site):

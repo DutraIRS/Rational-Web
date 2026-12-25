@@ -1,8 +1,9 @@
 """Controls that pick a value from a known set: radio group, date picker and combobox.
 
 They are labelled, wired to help and error text, and bound to state exactly like ``Input`` and ``Select``.
-The server checks every value their own handler or ``bind=`` gets against what they offered. A form's submit is
-validated by the model its handler takes: give the field a ``Literal``, an ``Enum`` or a validator there.
+The server checks every value against what they offered, whether it comes to their own handler, to ``bind=`` or
+with the form around them. A ``DatePicker``'s limits, and a ``Combobox`` that takes other text or searches on the
+server, are not checked in a form: say what is allowed in the model its handler takes.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
 from .._tracking import dom_id
+from ..choices import CHOICES
 from ..messages import Message
 from ..rendering.builder import EventValue, h
 from ..rendering.nodes import Node
@@ -95,6 +97,7 @@ def RadioGroup(
     direction: Literal["vertical", "horizontal"] = "vertical",
     required: bool = False,
     disabled: bool = False,
+    any_value: bool = False,
     help: str | None = None,
     error: str | None = None,
     hide_label: bool = False,
@@ -113,7 +116,8 @@ def RadioGroup(
 
     ``options`` are values or ``(value, label)`` pairs, as for ``Select``. ``on_change`` receives the chosen
     value. A value that is not one of the options, from a forged request, is refused with a field error and
-    the handler does not run. A ``disabled`` group has no handler at all.
+    the handler does not run; so is a form that sends one (``any_value=True`` turns the check off, as for
+    ``Select``). A ``disabled`` group has no handler at all.
 
     Raises:
         ValueError: ``options`` is empty, or an option's value is empty or repeated.
@@ -145,7 +149,11 @@ def RadioGroup(
         )
         for i, (choice, text) in enumerate(choices)
     ]
-    handler = None if disabled or on_change is None else _one_of_options(on_change, name, choices)
+    if disabled:
+        on_change = None
+    if not any_value:
+        attrs[CHOICES] = True
+        on_change = _one_of_options(on_change, name, choices)
     group = h(
         "fieldset",
         h("legend", label, class_="rw-sr-only" if hide_label else None, style=None if hide_label else LEGEND),
@@ -154,7 +162,7 @@ def RadioGroup(
         role="radiogroup",
         aria_required="true" if required else None,
         **_a11y(control_id, help, error),
-        on_change=handler,
+        on_change=on_change,
         style=FIELDSET,
         **attrs,
     )
@@ -183,6 +191,7 @@ def CheckboxGroup(
     direction: Literal["vertical", "horizontal"] = "vertical",
     required: bool = False,
     disabled: bool = False,
+    any_value: bool = False,
     help: str | None = None,
     error: str | None = None,
     hide_label: bool = False,
@@ -197,9 +206,9 @@ def CheckboxGroup(
     ``options`` are values or ``(value, label)`` pairs, as for ``Select``; ``value`` is the subset that
     starts ticked. A submit sends the ticked values as a list under ``name`` — ``[]`` when none is
     ticked — so the handler's model takes ``list[str]``; ``on_change`` receives the whole list as it
-    changes, and ``bind=`` stores a list. What ``on_change`` and ``bind=`` receive is checked against the
-    options: a forged value is refused with a field error and the handler does not run. For a submit, say
-    what is allowed in the model (``list[Literal["a", "b"]]``).
+    changes, and ``bind=`` stores a list. Each value is checked against the options, also in a submit: a
+    forged one is refused with a field error and the handler does not run (``any_value=True`` turns the check
+    off, as for ``Select``).
     ``required=True`` asks the browser for at least one ticked box. ``columns=n`` lays the options out
     in ``n`` equal columns (one on mobile); ``direction="horizontal"`` puts them on one row.
 
@@ -237,7 +246,11 @@ def CheckboxGroup(
     options_node = (
         Grid(*boxes, columns=columns) if columns is not None else h("div", *boxes, style=RADIO_OPTIONS[direction])
     )
-    handler = None if disabled or on_change is None else _many_of_options(on_change, name, choices)
+    if disabled:
+        on_change = None
+    if not any_value:
+        attrs[CHOICES] = True
+        on_change = _many_of_options(on_change, name, choices)
     group = h(
         "fieldset",
         h("legend", label, class_="rw-sr-only" if hide_label else None, style=None if hide_label else LEGEND),
@@ -247,7 +260,7 @@ def CheckboxGroup(
         data_rw_checks=True,
         aria_required="true" if required else None,
         **_a11y(control_id, help, error),
-        on_change=handler,
+        on_change=on_change,
         style=FIELDSET,
         **attrs,
     )
@@ -454,6 +467,7 @@ def Combobox(
         listbox,
         status,
         data_rw_combobox=True,
+        data_rw_choices=True if not remote and not allow_custom else None,
         data_rw_remote=True if remote else None,
         data_rw_more=max_options if more else None,
         style=COMBOBOX,
