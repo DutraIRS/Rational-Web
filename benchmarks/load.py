@@ -150,13 +150,20 @@ class Visits:
         self.errors += other.errors
 
 
+class Browser(httpx.AsyncClient):
+    """A visitor's connections and cookies. ``address``: the one of this computer's addresses that they come from."""
+
+    def __init__(self, address: str | None = None) -> None:
+        way = httpx.AsyncHTTPTransport(verify=TLS, local_address=address)
+        super().__init__(transport=way, timeout=30, follow_redirects=True)
+        self.address = address
+
+
 async def visit(
     url: str, click: str | None, think: float, until: float, seen: Visits, address: str | None = None
 ) -> None:
-    """One visitor, from their arrival to ``until``. An error is counted, and they open the page again.
-    ``address``: the one of this computer's addresses that they come from."""
-    way = httpx.AsyncHTTPTransport(verify=TLS, local_address=address)
-    async with httpx.AsyncClient(transport=way, timeout=30, follow_redirects=True) as client:
+    """One visitor, from their arrival to ``until``. An error is counted, and they open the page again."""
+    async with Browser(address) as client:
         while (left := until - time.perf_counter()) > 0:
             try:
                 async with asyncio.timeout(left + 30):
@@ -166,9 +173,7 @@ async def visit(
                 await asyncio.sleep(think)
 
 
-async def use_page(
-    client: httpx.AsyncClient, url: str, click: str | None, think: float, until: float, seen: Visits
-) -> None:
+async def use_page(client: Browser, url: str, click: str | None, think: float, until: float, seen: Visits) -> None:
     """Open the page, then click on it or watch it. Returns when the time is over or an event was refused."""
     started = time.perf_counter()
     response = await client.get(url)
@@ -193,7 +198,7 @@ async def use_page(
 
 
 async def clicks(
-    client: httpx.AsyncClient,
+    client: Browser,
     url: str,
     manifest: dict[str, Any],
     handler: str,
@@ -216,7 +221,7 @@ async def clicks(
         manifest |= {key: value for key, value in answer.json().items() if key in ("rev", "csrf")}
 
 
-async def follow(client: httpx.AsyncClient, url: str, manifest: dict[str, Any], until: float, seen: Visits) -> None:
+async def follow(client: Browser, url: str, manifest: dict[str, Any], until: float, seen: Visits) -> None:
     """Keep the page's live connection open while its visitor clicks. As in the browser, a lost one is opened again,
     later each time."""
     wait = 0.5
@@ -228,7 +233,7 @@ async def follow(client: httpx.AsyncClient, url: str, manifest: dict[str, Any], 
         await asyncio.sleep(wait * random.uniform(0.5, 1))
 
 
-async def watch(client: httpx.AsyncClient, url: str, manifest: dict[str, Any], until: float, seen: Visits) -> None:
+async def watch(client: Browser, url: str, manifest: dict[str, Any], until: float, seen: Visits) -> None:
     """Count the updates that the server pushes to the page, over what the browser would use."""
     if manifest["ws"]:
         return await watch_socket(client, url, manifest, until, seen)
@@ -244,20 +249,24 @@ async def watch(client: httpx.AsyncClient, url: str, manifest: dict[str, Any], u
     return None
 
 
-async def watch_socket(
-    client: httpx.AsyncClient, url: str, manifest: dict[str, Any], until: float, seen: Visits
-) -> None:
+async def watch_socket(client: Browser, url: str, manifest: dict[str, Any], until: float, seen: Visits) -> None:
     from websockets.asyncio.client import connect  # comes with uvicorn[standard]
     from websockets.exceptions import WebSocketException
     from websockets.typing import Origin
 
-    address = urljoin(url, manifest["ws"]).replace("http", "ws", 1) + f"?page={manifest['page']}"
+    where = urljoin(url, manifest["ws"]).replace("http", "ws", 1) + f"?page={manifest['page']}"
     cookies = "; ".join(f"{cookie.name}={cookie.value}" for cookie in client.cookies.jar)
     origin = Origin(urljoin(url, "/").rstrip("/"))
     try:
         async with (
             asyncio.timeout(until - time.perf_counter() + 5),
-            connect(address, additional_headers={"Cookie": cookies}, origin=origin, proxy=None) as socket,
+            connect(
+                where,
+                additional_headers={"Cookie": cookies},
+                origin=origin,
+                proxy=None,
+                local_addr=(client.address, 0) if client.address else None,
+            ) as socket,
         ):
             async for _ in socket:
                 seen.updates += 1

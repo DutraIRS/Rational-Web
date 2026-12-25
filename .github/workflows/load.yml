@@ -7,8 +7,6 @@ on:
       hours:
         description: How long the steady load lasts (at most 4)
         default: "3"
-  push:
-    branches: [load-test]
 
 permissions:
   contents: read
