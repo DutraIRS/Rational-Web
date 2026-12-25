@@ -1,7 +1,7 @@
 Upgrading
 =========
 
-Rational Web is in alpha. Before 1.0, a minor version (0.5 to 0.6) may break the API, and a release can change
+Rational Web is in beta. Before 1.0, a minor version (0.5 to 0.6) may break the API, and a release can change
 a default. The rules below keep an upgrade small. :doc:`stability` says what will not change after 1.0.
 
 How to upgrade
@@ -20,8 +20,8 @@ How to upgrade
 The versions below are in the order you meet them. If you skip a release, do the steps of every release you
 skipped.
 
-Next version
-------------
+Version 0.7.0b1
+---------------
 
 From 0.7.0a1. **Upgrade if a client component calls a** ``@remote`` **method in** ``mount()`` **and keeps the result in a**
 ``State``: until now the page's HTML held the whole returned object, whatever the method's return type said. If a method

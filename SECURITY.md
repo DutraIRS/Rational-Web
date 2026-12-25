@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Rational Web is in alpha. Security fixes are made on the latest release only.
+Rational Web is in beta. Security fixes are made on the latest release only.
 
 ## Reporting a vulnerability
 

@@ -13,7 +13,7 @@ requires-python = ">=3.11"
 authors = [{ name = "Iago Riveiro Santos Dutra" }]
 keywords = ["web", "framework", "fastapi", "ssr", "components", "reactive", "css-in-python"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Environment :: Web Environment",
     "Framework :: FastAPI",
     "Intended Audience :: Developers",

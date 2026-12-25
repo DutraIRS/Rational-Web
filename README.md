@@ -46,8 +46,9 @@ $ python app.py --prod    # production: pages at /, JSON API at /api, one origin
 $ python app.py --export site/   # static pages as plain HTML, for any static host
 ```
 
-> **Status: alpha.** The architecture is implemented and tested end to end, including in
-> a real browser, but the public API may still change before 1.0.
+> **Status: beta.** The architecture is implemented and tested end to end, including in real browsers. The public
+> API is recorded, and CI notices when it changes. It may still change before 1.0; the
+> [upgrade guide](https://rational-web.readthedocs.io/en/latest/upgrading.html) then says what to do.
 
 ## Why
 
@@ -299,14 +300,12 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [x] `SortableList` inside client components, reordered in the browser
 - [x] Pages whose buttons only run in the browser (`js.*`) keep no view on the server and export
 
-**0.7: attacked, then hardened** *(0.7.0a1 is the current release)*
+**0.7: attacked, then hardened** *(0.7.0b1, the first beta, is the current release)*
 - [x] A security review of the framework from the attacker's side: every finding fixed, each with a test
 - [x] Faster updates of large lists and of pages with many components
 - [x] HSTS (`App(hsts=...)`), and short secret keys refused in production
 - [x] Admin pages of your own (`@admin.page`), next to the generated ones
 - [x] `js.*` operations in client components with values known only in the browser
-
-**Next release** *(merged, not released yet: see "Unreleased" in the [changelog](https://github.com/DutraIRS/Rational-Web/blob/main/CHANGELOG.md))*
 - [x] A click never runs for another row ([#41](https://github.com/DutraIRS/Rational-Web/issues/41)), and a form cannot send a choice that the page did not offer ([#42](https://github.com/DutraIRS/Rational-Web/issues/42))
 - [x] `@remote` methods say what they return, and send nothing else ([#43](https://github.com/DutraIRS/Rational-Web/issues/43))
 - [x] Lowest accepted versions without known vulnerabilities, tested in CI ([#44](https://github.com/DutraIRS/Rational-Web/issues/44))

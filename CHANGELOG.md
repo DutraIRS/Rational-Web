@@ -6,7 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-Five changes can stop an app or a test that worked before. See "Next version" in the upgrade guide.
+## [0.7.0b1] - 2026-12-24
+
+The first beta. It also fixes a leak in 0.7.0a1 and older: see the first entry under Security. Five changes can stop an
+app or a test that worked before. See "Version 0.7.0b1" in the upgrade guide.
 
 ### Security
 - **A client component's `self.remote(...)` keeps to the return type of its method during the first render too.** The
