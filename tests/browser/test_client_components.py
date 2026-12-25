@@ -176,6 +176,8 @@ def test_a_client_component_swapped_for_another_kind_is_replaced(browser, live):
     page.wait_for_function("Array.from(document.querySelectorAll('rw-island')).every((el) => el.__rw)")
 
     page.get_by_role("button", name="Swap", exact=True).click()  # the server swaps Counter for Echo
+    page.get_by_label("Say").wait_for()
+    page.wait_for_function("Array.from(document.querySelectorAll('rw-island')).every((el) => el.__rw)")
     page.get_by_label("Say").press_sequentially("yo", delay=20)
     page.get_by_text("You said: YO").wait_for()
     page.get_by_role("button", name="Swap", exact=True).click()

@@ -11,7 +11,9 @@ uvicorn = pytest.importorskip("uvicorn")
 
 
 def serve(app):
-    listener = socket.socket()  # handed to the server as it is: a port that is only chosen can be taken by others
+    # Handed to the server as it is: a port that is only chosen can be taken by others. It names its protocol, as
+    # uvicorn's own sockets do: asyncio sends small answers at once (TCP_NODELAY) only on those.
+    listener = socket.socket(proto=socket.IPPROTO_TCP)
     listener.bind(("127.0.0.1", 0))
     port = listener.getsockname()[1]
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
@@ -38,7 +40,8 @@ def axe_problems(page):
     return page.evaluate(
         """async () => {
           const tags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
-          const { violations } = await axe.run(document, { runOnly: tags });
+          // Not inside frames: the PDF viewer is the browser's, and Firefox reports axe's messages to it as errors.
+          const { violations } = await axe.run(document, { runOnly: tags, iframes: false });
           return violations.flatMap((rule) => rule.nodes.map((node) => {
             const why = (node.any[0] || node.all[0] || node.none[0] || {}).message;
             return `${rule.id}: ${node.html.slice(0, 160)} (${why})`;
