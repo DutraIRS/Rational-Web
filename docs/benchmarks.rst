@@ -176,7 +176,48 @@ one of them, not 40.
 Open pages that the server updates
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-@@STREAMS@@
+.. list-table:: Each page gets a change from the server every second, and nobody clicks. AMD EPYC 7763
+   :header-rows: 1
+
+   * - Connection
+     - Open pages
+     - Updates/s received
+     - Of those due
+     - Memory, both workers
+   * - Server-sent events
+     - 500
+     - 472
+     - 100%
+     - 180 MB
+   * - Server-sent events
+     - 1000
+     - 943
+     - 100%
+     - 223 MB
+   * - Server-sent events
+     - 2000
+     - 1750
+     - 97%
+     - 284 MB
+   * - WebSockets
+     - 500
+     - 474
+     - 100%
+     - 202 MB
+   * - WebSockets
+     - 1000
+     - 948
+     - 100%
+     - 283 MB
+   * - WebSockets
+     - 2000
+     - 1761
+     - 98%
+     - 382 MB
+
+There were no errors. An open page costs 30 to 60 KB with server-sent events and 50 to 110 KB with a WebSocket, so memory
+is not what ends first: at 2500 pages the processors are full, and a page gets about two updates in three seconds instead
+of three, still without an error. When everybody has left, the workers keep the memory for the next visitors: a second round with 2000 pages needed 7 to 11 MB more, not twice as much.
 
 Tabs on different workers
 ~~~~~~~~~~~~~~~~~~~~~~~~~
