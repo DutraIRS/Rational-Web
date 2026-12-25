@@ -326,7 +326,7 @@
     return Array.from({ length: n }, (_, i) => lists.map((l) => l[i]));
   }
   function sorted(xs, key, reverse) {
-    const k = key || ((x) => x);
+    const k = key ? callable(key) : (x) => x;
     const out = list(xs).map((x) => [k(x), x]);
     out.sort((a, b) => cmp(a[0], b[0]) * (reverse ? -1 : 1));
     return out.map((pair) => pair[1]);
@@ -338,7 +338,7 @@
       if (opts.default !== undefined) return opts.default;
       throw error("ValueError", `${sign > 0 ? "max" : "min"}() arg is an empty sequence`);
     }
-    const k = opts.key || ((x) => x);
+    const k = opts.key ? callable(opts.key) : (x) => x;
     let best = xs[0];
     let bestKey = k(best);
     for (const x of xs.slice(1)) { const kx = k(x); if (cmp(kx, bestKey) * sign > 0) { best = x; bestKey = kx; } }
@@ -601,7 +601,7 @@
   }
   function callable(f) {
     if (typeof f !== "function") throw error("TypeError", `'${typeName(f)}' object is not callable`);
-    return f;
+    return f[DIRECT] || f;
   }
   const sleep = (c, seconds) => new Promise((resolve, reject) => {
     setTimeout(() => (!c || c.el.isConnected ? resolve(null) : reject(new Cancelled())), Math.max(0, Number(seconds) * 1000));
@@ -633,6 +633,9 @@
   const KEEP = new VNode("rw-slot", {}, [], { keep: true });
   const SVG = "http://www.w3.org/2000/svg";
 
+  const DIRECT = Symbol("direct");  // on a function for scripts: the one that Python code calls
+  const reported = new WeakSet();  // errors that a script passes on to a caller, which would report them again
+
   function report(c, err) {
     if (err instanceof Cancelled) return;
     if (R._debug) console.error(`[rational] ${c ? c.el.getAttribute("data-rw-island") : "island"}:`, err);
@@ -644,12 +647,38 @@
   }
 
   function run(c, fn) {
+    const failed = (err) => { if (!reported.delete(err)) report(c, err); schedule(c); };
     let result;
-    try { result = fn(); } catch (err) { report(c, err); schedule(c); return; }
+    try { result = fn(); } catch (err) { failed(err); return; }
     schedule(c);
-    if (result && typeof result.then === "function") {
-      result.then(() => schedule(c), (err) => { report(c, err); schedule(c); });
-    }
+    if (result && typeof result.then === "function") result.then(() => schedule(c), failed);
+  }
+
+  // A function for a script to call: a listener, an option of a library. The script cannot tell the visitor about an
+  // error of ours, so it is reported here, as for an event handler, and the script gets the result as it was.
+  // Python code calls the function itself (see callable()), so its try and except work as written.
+  function scripted(c, direct) {
+    const failed = (err) => {
+      if (reported.has(err)) return;
+      if (Object(err) === err) reported.add(err);
+      report(c, err);
+    };
+    const fn = (...a) => {
+      let result;
+      try { result = direct(...a); } catch (err) { failed(err); throw err; }
+      if (result && typeof result.then === "function") result.then(null, failed);
+      return result;
+    };
+    Object.defineProperty(fn, "length", { value: direct.length });  // some scripts look at it
+    fn[DIRECT] = direct;
+    return fn;
+  }
+
+  // self.save, without a call: the same function each time, so that a listener can be removed again.
+  function bound(c, method) {
+    let fn = c.bound.get(method);
+    if (!fn) c.bound.set(method, fn = scripted(c, (...a) => method(c, ...a)));
+    return fn;
   }
 
   function schedule(c) {
@@ -749,7 +778,7 @@
     const init = el.__rwInit;  // set when a parent island built (or re-rendered) this element
     const fromServer = el.hasAttribute("data-rw-state");
     const c = {
-      el, def, alive: true, queued: false, handlers: [], ids: 0, kids: 0,
+      el, def, alive: true, queued: false, handlers: [], bound: new Map(), ids: 0, kids: 0,
       uid: el.getAttribute("data-rw-uid") || init.uid,
       p: init ? init.props : JSON.parse(el.getAttribute("data-rw-props") || "{}"),
       slot: init ? init.slot : ownSlots(el).length ? [KEEP] : [],
@@ -902,7 +931,7 @@
     chr: (i) => String.fromCodePoint(i),
     ord: (s) => { const cs = Array.from(s); if (cs.length !== 1) throw error("TypeError", "ord() expected a character"); return cs[0].codePointAt(0); },
     print: (...args) => console.log(args.map(str).join(" ")),
-    isinstance, get, set, del, slice, m: method, url, callable, sleep, remote,
+    isinstance, get, set, del, slice, m: method, url, callable, bound, scripted, sleep, remote,
     sqrt: (x) => { if (x < 0) throw error("ValueError", "math domain error"); return Math.sqrt(x); },
     time: () => Date.now() / 1000,
     randint: (a, b) => a + Math.floor(Math.random() * (b - a + 1)),

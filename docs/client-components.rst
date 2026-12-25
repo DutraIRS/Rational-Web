@@ -227,6 +227,10 @@ items and calls on a JavaScript value are compiled as written, with JavaScript's
 values passed to JavaScript arrive as you would expect: lists as arrays, dicts as objects, methods and
 lambdas as functions.
 
+If a script calls such a method or lambda and it fails, the script gets the error, and the page gets an ``rw:error``
+event, as when a button's method fails. A page can show it to the visitor (see :doc:`troubleshooting`).
+``self.moved`` is the same function each time, so ``removeEventListener("scroll", self.moved)`` removes it.
+
 On the server, where none of this exists, using ``browser``, ``load()`` or ``new()`` raises
 :class:`~rational.client.BrowserOnlyError`, which names where it belongs.
 

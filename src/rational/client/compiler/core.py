@@ -259,6 +259,10 @@ class FunctionCore:
             """Compile a JavaScript value's expression (implemented by ``ForeignCode``)."""
             ...
 
+        def given(self, node: ast.expr) -> str:
+            """Compile a value that a script is given (implemented by ``ForeignCode``)."""
+            ...
+
         def foreign_target(self, target: ast.Attribute | ast.Subscript) -> str:
             """An attribute or item of a JavaScript value, as an assignment target (implemented by ``ForeignCode``)."""
             ...

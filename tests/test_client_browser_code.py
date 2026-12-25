@@ -85,7 +85,7 @@ def test_browser_code_compiles_to_the_javascript_it_says(tmp_path):
     assert 'mod = (await import($rt.url("/static/chart.js")));' in js  # the app's own file, under its root path
     assert "started = new (globalThis.Date)();" in js
     assert 'mod.draw($rt.ref($c, "canvas"), started.getTime(), ...$rt.iter($c.s.names), {"color": "blue"});' in js
-    assert "new (globalThis.IntersectionObserver)(((...a) => $m_observe($c, ...a))).observe(canvas);" in js
+    assert "new (globalThis.IntersectionObserver)($rt.bound($c, $m_observe)).observe(canvas);" in js
     assert "if ($rt.truthy(entry.isIntersecting))" in js  # a for loop over a JavaScript value
     assert "e.target.id" in js  # and a comprehension over one
     assert '$rt.m($c.s.names, "append", entry.target.id)' in js  # state keeps Python's methods

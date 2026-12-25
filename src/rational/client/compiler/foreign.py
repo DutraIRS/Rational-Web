@@ -130,12 +130,17 @@ class ForeignCode(FunctionCore):
 
     def foreign_arguments(self, args: list[ast.expr], keywords: list[ast.keyword]) -> str:
         """Arguments of a JavaScript call: positional ones in order, then ``name=value`` ones as an object."""
-        values = [self.element(a) for a in args]
+        values = [self.given(a) for a in args]
         if keywords:
             if any(kw.arg is None for kw in keywords):
                 raise self.error(keywords[0], "**options are not supported in a JavaScript call")
-            values.append("{" + ", ".join(f"{json.dumps(kw.arg)}: {self.expr(kw.value)}" for kw in keywords) + "}")
+            values.append("{" + ", ".join(f"{json.dumps(kw.arg)}: {self.given(kw.value)}" for kw in keywords) + "}")
         return ", ".join(values)
+
+    def given(self, node: ast.expr) -> str:
+        """A value for a script. An error in a lambda that the script calls is reported, as in a method."""
+        js = self.element(node)
+        return f"$rt.scripted($c, {js})" if isinstance(node, ast.Lambda) else js
 
     def foreign_target(self, target: ast.Attribute | ast.Subscript) -> str:
         """The JavaScript reference that an assignment to an attribute or item of a JavaScript value sets."""

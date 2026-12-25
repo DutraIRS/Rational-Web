@@ -63,6 +63,10 @@ Five changes can stop an app or a test that worked before. See "Next version" in
 ### Fixed
 - With the system's high-contrast colors (Windows contrast themes), the chosen tab, the chosen option of a `Combobox` and
   the loading bar can be seen (#46).
+- An error in a client component is reported as `rw:error` also when a script called the method or lambda: a listener
+  given to `addEventListener`, a "selected" callback of a map (#61). It was only an unhandled rejection in the console.
+- In a client component, `removeEventListener("scroll", self.scrolled)` removes the listener. `self.scrolled` was another
+  function each time, so it stayed.
 - With `App(client_nav=True)`, a click on a Stripe checkout link no longer leaves a 503 in the log (issue #58).
 - `navigate()` and `run_js()` called from a background task reach the browser at once (issue #60). They waited for
   the next `State` change, which may never come.
