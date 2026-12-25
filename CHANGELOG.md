@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0b2] - 2026-12-25
+
+The API of 1.0, tried under load, with screen readers and against the real Stripe. An app needs no change; a test that finds a
+toast by its role may (see "Version 0.7.0b2" in the upgrade guide).
+
 ### Changed
 - **The public API is frozen** (issue #45): 1.0 will have the one of this version. "What is stable" in the docs says
   what that covers. The API reference no longer shows some 170 methods that only the framework calls, such as
