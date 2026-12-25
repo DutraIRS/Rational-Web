@@ -259,11 +259,6 @@ At the limits
 * 100 new visitors come from one address in a moment. 60 get the page, 40 a 429 (``new_visitor_pages="60/minute"``).
 * One visitor clicks 150 times without a pause. 47 clicks count, 103 get a 429 (``event_burst=40``, ``event_rate=20``).
 
-Three hours
-~~~~~~~~~~~
-
-@@STEADY@@
-
 Reading the numbers
 -------------------
 

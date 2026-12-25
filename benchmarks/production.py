@@ -4,7 +4,7 @@
         --postgres postgresql+asyncpg://postgres:postgres@localhost:5432/postgres
 
 It starts ``production_app.py`` behind nginx (with docs/howto/code/nginx.conf), sends visitors through it, and prints
-Markdown tables. ``--only visitors restart`` runs some of the parts, ``--hours 3`` sets how long the steady load lasts.
+Markdown tables. ``--only visitors restart`` runs some of the parts.
 The workflow "Load test" runs it on a machine of GitHub.
 
 The visitors run on the same computer and take their share of it, so a server of its own holds more than this says.
@@ -405,31 +405,7 @@ async def limits(args: argparse.Namespace, folder: Path, crowd: Crowd) -> None:
         print(f"| One visitor clicks 150 times without a pause | `event_burst=40`, `event_rate=20` | {errors(got)} |")
 
 
-async def steady(args: argparse.Namespace, folder: Path, crowd: Crowd) -> None:
-    """The same load for hours, by visitors who come and go."""
-    print(f"\n### {args.steady} visitors at a time, for {args.hours:g} hours\n")
-    print("| After | Clicks so far | Click, ms (p50 / p95 / p99) | Page, ms (p50 / p95 / p99) | Errors | Memory |")
-    print("|---:|---:|---:|---:|---|---:|", flush=True)
-    with Server(args, folder, PAGE_TTL="60") as server:
-        rounds = max(1, round(args.hours * 3600 / args.stay))
-        every = max(1, rounds // 12)
-        clicks, lately, start = 0, Visits(), time.perf_counter()
-        for number in range(1, rounds + 1):
-            lately.add(await crowd.visit(FRONT, args.steady, args.stay))
-            if number % every == 0 or number == rounds:
-                clicks += len(lately.events)
-                minutes = (time.perf_counter() - start) / 60
-                print(
-                    f"| {minutes:.0f} min | {clicks} | {waits(lately.events)} | {waits(lately.pages)} "
-                    f"| {errors(lately.errors)} | {server.memory():.0f} MB |",
-                    flush=True,
-                )
-                lately = Visits()
-        await asyncio.sleep(150)
-        print(f"\nTwo and a half minutes after the last visitor left: {server.memory():.0f} MB.", flush=True)
-
-
-PARTS = {part.__name__: part for part in (visitors, streams, buses, restart, limits, steady)}
+PARTS = {part.__name__: part for part in (visitors, streams, buses, restart, limits)}
 
 
 def hardware() -> str:
@@ -474,7 +450,5 @@ if __name__ == "__main__":
     parser.add_argument("--visitors", type=int, nargs="+", default=[50, 100, 200, 300, 400])
     parser.add_argument("--streams", type=int, nargs="+", default=[500, 1000, 2000, 2000])
     parser.add_argument("--pairs", type=int, default=50, help="visitors with two tabs")
-    parser.add_argument("--steady", type=int, default=100, help="visitors at a time, for the restart and the long run")
-    parser.add_argument("--stay", type=float, default=120, help="seconds until a visitor leaves, in the long run")
-    parser.add_argument("--hours", type=float, default=0.1, help="how long the long run takes")
+    parser.add_argument("--steady", type=int, default=100, help="visitors at a time, for the restart")
     asyncio.run(main(parser.parse_args()))

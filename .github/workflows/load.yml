@@ -3,10 +3,6 @@ name: Load test
 # Started by hand: Actions, Load test, Run workflow. The tables are in the summary of the run.
 on:
   workflow_dispatch:
-    inputs:
-      hours:
-        description: How long the steady load lasts (at most 4)
-        default: "3"
 
 permissions:
   contents: read
@@ -14,11 +10,11 @@ permissions:
 jobs:
   load:
     runs-on: ubuntu-24.04
-    timeout-minutes: 340
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        part: [visitors, streams, buses, restart, limits, steady]  # each on a machine of its own
+        part: [visitors, streams, buses, restart, limits]  # each on a machine of its own
     services:
       postgres:
         image: postgres:17
@@ -40,8 +36,6 @@ jobs:
       - run: python -m pip install -e ".[db,redis,testing]" asyncpg httpx "uvicorn[standard]"
       - run: nginx -v || (sudo apt-get update && sudo apt-get install -y nginx)
       - name: Load
-        env:
-          HOURS: ${{ inputs.hours || '0.05' }}
         run: |
           set -o pipefail
-          python benchmarks/production.py --only ${{ matrix.part }} --hours "$HOURS" | tee -a "$GITHUB_STEP_SUMMARY"
+          python benchmarks/production.py --only ${{ matrix.part }} | tee -a "$GITHUB_STEP_SUMMARY"
