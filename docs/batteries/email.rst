@@ -19,7 +19,8 @@ API::
 
 * Email clients ignore stylesheets and CSS variables, so each element's ``Style`` is written into
   its ``style`` attribute with the theme's (light) colors and sizes filled in. Hover and
-  responsive variants are left out. A string body is sent as it is (trusted HTML).
+  responsive variants are left out. ``Column`` and ``Row`` need no flexbox there: they are written as blocks and as a table,
+  because Gmail shows a flex column as a row. A ``Grid`` is below each other where the client knows no grid. A string body is sent as it is (trusted HTML).
 * A plain-text version is made from the HTML (paragraphs, lists, link addresses), or pass ``text=``.
 * Backends: ``SMTP`` (``security="starttls"``, ``"tls"`` or ``"none"``), ``Resend(api_key)``,
   ``Postmark(server_token)``; ``Console()`` logs messages instead of sending them (development)

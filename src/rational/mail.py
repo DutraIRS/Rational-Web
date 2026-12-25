@@ -14,7 +14,8 @@
 
 A component's ``Style`` is written into each element's ``style`` attribute, with theme colors and
 sizes filled in, because most email clients ignore stylesheets and CSS variables (hover and
-responsive variants are dropped). A plain-text version is made from the HTML. ``Console()`` prints
+responsive variants are dropped). Rows and columns are written without flexbox, which Gmail
+understands only in part. A plain-text version is made from the HTML. ``Console()`` prints
 messages instead of sending them, for development; ``Memory()`` keeps them in ``outbox``, for tests.
 
 Pass ``jobs=`` to send in the background, with retries, instead of while the request waits.
@@ -37,6 +38,7 @@ import anyio.to_thread
 from pydantic import BaseModel, field_validator
 
 from . import _http
+from ._maillayout import for_mail
 from .component import Component, Page
 from .rendering.html import escape_attr, escape_text, to_html
 from .rendering.nodes import Node
@@ -412,7 +414,7 @@ def _inline(node: Any, declarations: dict[str, str], resolve: Callable[[str], st
     if styles or node.attr("style"):
         attrs.append(("style", resolve(styles + str(node.attr("style") or ""))))  # escaped when written
     kids = tuple(_inline(c, declarations, resolve) for c in node.children)
-    return replace(node, attrs=tuple(attrs), children=kids)
+    return for_mail(replace(node, attrs=tuple(attrs), children=kids))
 
 
 _BLOCKS = {"p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "tr", "table", "section", "header", "footer"}
@@ -432,6 +434,8 @@ class _Text(HTMLParser):
             self.parts.append("\n\n")
         elif tag == "li":
             self.parts.append("\n- ")
+        elif tag == "td":
+            self.parts.append(" ")
         elif tag == "br":
             self.parts.append("\n")
         elif tag == "a":
