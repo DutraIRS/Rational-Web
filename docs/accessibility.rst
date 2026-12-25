@@ -27,7 +27,8 @@ What is left to you
 * **One** ``Main`` **per page**, and an ``aria_label`` on each ``Nav`` if there are several.
 * **Rows that may break**: ``Row(..., wrap=True)``, so that nothing is cut off on a phone or at 400% zoom.
 * **Colours of your own**: check them against 4.5:1. A state should not be told by its colour alone.
-* ``Toasts`` **always on the page**, also when empty. A region that appears together with its first message is not read out.
+* ``Toasts`` **always on the page**, also when empty. A region that appears together with its first message is not read out. For
+  the same reason, write a status of your own as ``Text("Saved" if self.saved else "", role="status")``.
 * **An** ``aria_label`` **that starts with the visible text**, or none: people who speak to their computer say what they see.
 
 To check your own pages, run `axe-core <https://github.com/dequelabs/axe-core>`_ in a browser test, for instance with
@@ -45,10 +46,21 @@ On every change, with Chromium, Firefox and WebKit:
   the :kbd:`Tab` key reaches.
 * Where the focus goes and what is announced after an error, a toast and a page change.
 
+Before a release, with real screen readers: **NVDA** on Windows (Chromium and Firefox) and **VoiceOver** on macOS (Chromium and
+WebKit, the engine of Safari). A program presses the keys and writes down every word that is said
+(``tests/screenreader``). It goes through a refused form and a sent one, toasts, a page change, every kind of field, tabs, a
+menu, a dialog, a ``Disclosure``, a ``SortableList``, a ``DataGrid``, signing up in the ``user-platform`` example, and adding a
+row in the admin panel. This is what they do not say:
+
+* VoiceOver in Chromium says nothing when a Move button of a ``SortableList`` was pressed. The row did move, and its place is read
+  at the next key. Moving with Space and the arrow keys is read at every step, and so are the buttons in Safari.
+* NVDA uses Space and the arrow keys itself while it reads a page. There, the Move buttons are the way to sort.
+* VoiceOver in WebKit reads a date field of ``DatePicker`` as "month" and a number, without its label.
+
 What has not
 ------------
 
-* **Screen readers.** Nobody has gone through the components with NVDA, JAWS or VoiceOver yet. What is written above
-  about reading out follows the standards; it has not been heard. If you use one, reports are very welcome in
-  `issue 46 <https://github.com/DutraIRS/Rational-Web/issues/46>`_.
+* **People who use a screen reader every day.** They notice what a program that listens does not. Nor has anybody tried
+  JAWS, TalkBack, or VoiceOver on a phone. If you use one, reports are very welcome in
+  `the issues <https://github.com/DutraIRS/Rational-Web/issues>`_.
 * **The browser's own controls**, such as the calendar of a ``DatePicker``, are as accessible as the browser makes them.

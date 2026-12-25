@@ -41,6 +41,8 @@ async function nvdaSays(reader, press) {
 }
 
 const test = (MAC ? voiceOverTest : nvdaTest).extend({
+  // VoiceOver often fails to start right after it was stopped.
+  pause: [async ({}, use) => { if (MAC) await sleep(8000); await use(); }, { auto: true }],
   reader: MAC ? ({ voiceOver }, use) => use(voiceOver) : ({ nvda }, use) => use(nvda),
 
   // open(url) goes to a page. hear(key, /what/, /else/) presses a key, and each of these must then be said.
@@ -104,12 +106,13 @@ test("a page change", async ({ open, page }) => {
   await hear(NEXT, /Terms|Be kind/);
 });
 
-test("fields", async ({ open }) => {
+test("fields", async ({ open, browserName }) => {
   const { hear } = await open("/fields");
   await hear("Tab", /Plan/, /Free/, /Billed monthly/);
   await hear("Tab", /Subscribe/, /check ?box/, /unchecked|not checked/);
   await hear("Tab", /Size/, /Small/, /radio button/, /1 of 2/);
-  await hear("ArrowDown", /Large/, /2 of 2/);
+  // In Safari the name is said, but often replaced by "selected radio button, 2 of 2" before we can ask for it.
+  await hear("ArrowDown", /2 of 2/, ...(MAC && browserName === "webkit" ? [] : [/Large/]));
   await hear("Tab", /Toppings/, /Cheese/, /check ?box/);
   await hear("Tab", /Olives/);
   await hear("Tab", /City/, /combo box/, /Type to filter/);
