@@ -2,7 +2,9 @@
 
 import pytest
 
-from rational import App, Button, Component, Forbidden, NotFound, Page, Text
+from rational import App, Button, Component, Forbidden, NotFound, Page, State, Text
+from rational.backend import Service, remote
+from rational.seo import Seo
 from rational.testing import TestClient
 
 
@@ -350,7 +352,6 @@ def test_a_page_seen_with_a_cookie_or_a_sign_in_is_kept_out_of_shared_caches():
 
 
 def test_a_remote_answer_is_not_stored_by_default():
-    from rational.backend import Service, remote
 
     app = App(secret_key="k" * 40)
 
@@ -365,7 +366,6 @@ def test_a_remote_answer_is_not_stored_by_default():
 
 
 def test_remote_answers_say_how_they_may_be_cached():
-    from rational.backend import Service, remote
 
     app = App(secret_key="k" * 40)
 
@@ -495,3 +495,111 @@ def test_hsts_is_sent_over_https_and_only_when_asked_for():
 def test_hsts_a_browser_would_ignore_is_refused(hsts):
     with pytest.raises(ValueError, match="hsts="):
         App(hsts=hsts)
+
+
+# -- HEAD: what link checkers and uptime monitors send ------------------------------------------------------
+
+
+def make_head_app():
+    app = App(secret_key="k" * 40, csp=True)
+    Seo(app, site_url="https://example.com")
+
+    @app.service
+    class Shop(Service):
+        @remote(method="GET", cache_control="public, max-age=60")
+        async def prices(self, item: int) -> list[int]:
+            return [item, 2]
+
+        @remote(method="GET", auth="required")
+        async def orders(self) -> list[int]:
+            return []
+
+        @remote
+        async def buy(self) -> None: ...
+
+    @app.page("/")
+    class Clicker(Page):
+        tab = State("home", query="tab")
+        theme = State("light", scope="session")
+
+        def pick(self):
+            self.tab = "other"
+
+        def render(self):
+            if self.tab == "gone":
+                raise NotFound("No such tab")
+            return Button(f"{self.tab} {self.theme}", on_click=self.pick)
+
+    @app.page("/tagged")
+    class Tagged(Page):
+        etag = "v1"
+
+        def render(self):
+            return Text("etagged content")
+
+    @app.page("/members", auth="required")
+    class Members(Page):
+        def render(self):
+            return Text("members")
+
+    @app.endpoint("/confirm")
+    async def confirm(ctx):
+        raise AssertionError("a mail scanner's HEAD must not run this")
+
+    return app
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/",
+        "/?tab=gone",
+        "/tagged",
+        "/members",
+        "/missing",
+        "/sitemap.xml",
+        "/robots.txt",
+        "/_rational/runtime.js",
+        "/api/shop/prices?item=1",
+        "/api/shop/prices?item=x",
+        "/api/shop/orders",
+    ],
+)
+def test_head_answers_with_the_status_and_headers_of_get_and_no_body(path):
+    client = TestClient(make_head_app())
+    for headers in ({"accept": "text/html"}, {}):
+        get = client.http.get(path, headers=headers, follow_redirects=False)
+        client.http.cookies.clear()
+        head = client.http.head(path, headers=headers, follow_redirects=False)
+        assert head.status_code == get.status_code != 405
+        assert head.content == b""
+        wanted, got = dict(get.headers), dict(head.headers)
+        length = got.pop("content-length", None)
+        assert length in (None, wanted.pop("content-length"))  # it may be left out, not be wrong
+        wanted.pop("set-cookie", None)
+        assert got.keys() == wanted.keys()
+        for each in (got, wanted):  # these two hold something random
+            each.pop("content-security-policy", None)
+            each.pop("x-request-id")
+        assert got == wanted
+
+
+def test_a_head_request_keeps_no_page_view_and_starts_no_session():
+    app = make_head_app()
+    client = TestClient(app)
+    for _ in range(3):
+        assert "set-cookie" not in client.http.head("/").headers
+    assert len(app.pages) == len(app.sessions._new) == 0
+    page = client.open("/")
+    client.http.head("/")  # by someone who has a session: it is left as it was
+    page.click("home light")
+    assert len(app.pages) == len(app.sessions._store) == 1
+
+
+def test_head_is_refused_where_nobody_declared_it():
+    client = TestClient(make_head_app())
+    assert client.http.head("/confirm").status_code == 405
+    assert client.http.head("/api/shop/buy").status_code == 405
+    assert client.http.head("/_rational/stream?page=x").status_code == 405
+    paths = client.http.get("/openapi.json").json().get("paths", {})
+    assert not any("head" in operations for operations in paths.values())

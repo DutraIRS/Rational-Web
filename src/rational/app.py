@@ -33,6 +33,7 @@ from .devstate import outlive_reloads
 from .errors import ErrorInfo, RationalError, Redirect
 from .health import Health
 from .http import (
+    READS,
     SESSION_COOKIE,
     THEME_COOKIE,
     BodyLimitMiddleware,
@@ -343,7 +344,7 @@ class App:
             self.fastapi.add_api_route(
                 path,
                 endpoint,
-                methods=["GET"],
+                methods=[*READS],
                 response_model=None,
                 include_in_schema=False,
                 name=cls.__name__,
@@ -666,6 +667,8 @@ class App:
 
     async def finish(self, request: Request, response: Response, ctx: Context) -> None:
         """Persist session changes (creation, id rotation) and cookies set during the request."""
+        if request.method == "HEAD":
+            ctx.discard_session()  # a monitor asks every minute, and never sends the cookie back
         secure = self.cookie_secure(request)
         ctx.apply_cookies(response, secure=secure)
         if await self.commit_session(ctx):

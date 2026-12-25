@@ -53,6 +53,7 @@ from .components.modelform import ModelForm
 from .concurrency import maybe_await
 from .errors import NotFound
 from .events import js
+from .http import READS
 from .messages import render_text
 from .rendering.builder import h
 from .rendering.nodes import unsafe_html
@@ -441,7 +442,7 @@ class Admin:
         if diagrams:
             app.page(f"{self.path}/{_DIAGRAMS}", auth=auth)(_diagrams_page(self))
             app.fastapi.add_api_route(
-                f"{self.path}/{_DIAGRAMS}/{{name}}", _diagram_file(self), methods=["GET"], include_in_schema=False
+                f"{self.path}/{_DIAGRAMS}/{{name}}", _diagram_file(self), methods=[*READS], include_in_schema=False
             )
 
     def register(

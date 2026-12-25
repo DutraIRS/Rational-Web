@@ -28,7 +28,7 @@ from fastapi.responses import HTMLResponse
 
 from .context import Context
 from .document import render_document
-from .http import base_path
+from .http import READS, base_path
 from .messages import Message
 from .rendering.html import escape_attr, escape_text
 
@@ -122,7 +122,7 @@ class Pwa:
             (OFFLINE_PATH, self.offline),
         )
         for path, endpoint in routes:
-            app.fastapi.add_api_route(path, endpoint, methods=["GET"], include_in_schema=False)
+            app.fastapi.add_api_route(path, endpoint, methods=[*READS], include_in_schema=False)
         app.exported_files += [path for path, _ in routes]
 
     def head(self, nonce: str | None, base: str) -> str:

@@ -49,6 +49,7 @@ annotation as the response model, and publishes everything in OpenAPI at ``/api/
 * The return annotation decides what leaves the server: ``-> UserOut`` sends the fields of ``UserOut``, whatever
   else the object holds. Every ``@remote`` method needs one, or the app does not start: ``-> None`` sends nothing,
   and ``-> Any`` sends everything in the object, a password hash included.
+* A ``GET`` method answers ``HEAD`` too, which runs it and leaves the body out.
 * Answers are ``Cache-Control: no-store``. A ``GET`` that may be cached says so:
   ``@remote(method="GET", cache_control="public, max-age=60")``. A method with ``auth`` is always
   ``private``, whatever it declares.
@@ -122,7 +123,8 @@ is persisted before the answer goes out. With ``csrf=False`` there is no cross-s
 authenticating the caller is the handler's job (a signed token in the URL, a verified webhook
 signature). With ``csrf=True`` (the default) a request that is not a ``GET`` must pass the same check
 ``@remote`` does — minus the JSON-only rule, since an endpoint is exactly for callers that send something
-else. ``methods=`` is one or more HTTP verbs. ``rational.stripe`` registers its checkout and
+else. ``methods=`` is one or more HTTP verbs. A ``HEAD`` request runs the handler
+only if you list it, since a mail scanner may send one to every link. ``rational.stripe`` registers its checkout and
 webhook routes this way.
 
 Databases

@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Pages, `@remote(method="GET")` methods, `/sitemap.xml`, `/robots.txt` and the framework's scripts answer `HEAD`
+  (issue #63) with the status and headers of `GET`. They answered 405, so an uptime monitor or a link checker took a
+  working site for a broken one. A `HEAD` request renders the page, but keeps no page view and starts no session.
+  Routes of your own (`@app.endpoint`) answer it only if `methods=` lists it.
+
 ## [0.7.0b1] - 2026-12-24
 
 The first beta. It also fixes a leak in 0.7.0a1 and older: see the first entry under Security. Five changes can stop an

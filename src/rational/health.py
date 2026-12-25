@@ -36,6 +36,7 @@ from fastapi import Response
 from fastapi.responses import JSONResponse
 
 from .concurrency import maybe_await
+from .http import READS
 
 if TYPE_CHECKING:
     from .app import App
@@ -110,7 +111,7 @@ class Health:
         """Add ``/_rational/live`` and ``/_rational/ready`` to the app."""
         for path, endpoint in ((LIVE_PATH, self.live), (READY_PATH, self.ready)):
             self.app.fastapi.add_api_route(
-                path, endpoint, methods=["GET", "HEAD"], include_in_schema=False, response_model=None
+                path, endpoint, methods=[*READS], include_in_schema=False, response_model=None
             )
 
     async def live(self) -> Response:

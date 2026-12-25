@@ -42,6 +42,9 @@ page's own CSS wins). ``root_style`` is a ``Style`` for ``<html>`` itself, over 
 ``structured_data`` feed search engines and link previews (see :doc:`batteries/seo`). A ``{lang}``
 path parameter sets ``lang``.
 
+A page answers ``GET``, and ``HEAD`` with the same status and headers. For a ``HEAD`` it renders, but keeps no page view
+and starts no session.
+
 The HTTP response is set the same way: ``status`` (``404`` or ``410`` for missing or removed
 content, the page still rendering), ``cache_control`` (``"public, max-age=3600"``; the default is
 ``no-cache``) and ``etag`` (the browser gets ``304 Not Modified`` when its copy matches). A page
