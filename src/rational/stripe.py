@@ -84,6 +84,11 @@ class Stripe:
     except in ``--dev``, where a checkout link uses the address of the request. (Not in production:
     anyone can send a request with another ``Host`` header and pass on the Stripe page it leads to.)
 
+    ``api_version`` is the version of Stripe's API to ask for (``"2026-12-16.endive"``), sent with every call.
+    Without it the account's default decides which parameters are accepted and what the answers look like, so
+    the same code can work on one account and fail on another. The version of webhook events is chosen
+    elsewhere: on the webhook endpoint, when it is made.
+
     ``checkout_rate`` is how often one address may open a checkout link: each time is a call to Stripe.
     """
 
@@ -100,6 +105,7 @@ class Stripe:
         api_url: str = _API,
         base_url: str = "",
         link_ttl: float = 60 * 60,
+        api_version: str = "",
     ) -> None:
         self.app = app
         self.link_ttl = link_ttl
@@ -108,6 +114,7 @@ class Stripe:
         self.webhook_secret = webhook_secret
         self.tolerance = tolerance
         self.api_url = api_url.rstrip("/")
+        self.api_version = api_version
         self.path = "/" + path.strip("/")
         self.handlers: list[Handler] = []
         app.endpoint(f"{self.path}/checkout", methods=["GET"], csrf=False)(self._checkout_route)
@@ -157,7 +164,11 @@ class Stripe:
         return f"{self.path}/checkout?c={self._signer.sign({'p': params, 's': bound})}"
 
     async def checkout(self, **params: Any) -> dict[str, Any]:
-        """Create a Checkout Session directly (in an event handler, say); returns Stripe's answer."""
+        """Create a Checkout Session directly (in an event handler, say); returns Stripe's answer.
+
+        With ``idempotency_key="order-7"``, asking again for the same order returns the session it already
+        has, not a second one that could be paid too (see :meth:`request`).
+        """
         return await self.request("POST", "/v1/checkout/sessions", **self._absolute(params))
 
     async def portal(self, customer: str, *, return_url: str | None = None, **params: Any) -> dict[str, Any]:
@@ -186,7 +197,9 @@ class Stripe:
         """
         return await self.request("GET", f"/v1/subscriptions/{quote(subscription_id, safe='')}", expand=list(expand))
 
-    async def request(self, method: str, path: str, **params: Any) -> dict[str, Any]:
+    async def request(
+        self, method: str, path: str, *, idempotency_key: str | None = None, **params: Any
+    ) -> dict[str, Any]:
         """Any call to the Stripe REST API, with the same encoding and errors as the methods above.
 
         ``method`` is ``"GET"``, ``"POST"``, ``"DELETE"``, upper or lower case; ``path`` is the endpoint
@@ -197,13 +210,20 @@ class Stripe:
 
             await stripe.request("DELETE", "/v1/subscriptions/sub_123")
             await stripe.request("GET", "/v1/invoices", customer="cus_123", limit=10)
+
+        When an answer is lost (a timeout, a restart), you cannot know whether Stripe did what you asked.
+        Give a call that moves money an ``idempotency_key`` of its own, the same each time you send it, and
+        Stripe does it once, whatever happens: a repeat within 24 hours gets the first answer again. The
+        parameters must be the same too::
+
+            await stripe.request("POST", "/v1/refunds", payment_intent=paid, idempotency_key="refund-order-7")
         """
         form = _stripe_form(params) or None
         method = method.upper()
         if method == "GET" and form:  # a GET's arguments are query parameters, not a body
             path = f"{path}?{urlencode(form)}"
             form = None
-        return dict(await self._call(method, path, form=form))
+        return dict(await self._call(method, path, form=form, idempotency_key=idempotency_key))
 
     def _absolute(self, params: dict[str, Any], origin: str = "") -> dict[str, Any]:
         """``params`` with site paths made absolute: Stripe redirects to them from its own site."""
@@ -216,8 +236,12 @@ class Stripe:
     async def _checkout(self, request: Request, context: Context) -> Response:
         from .pages import error_page
 
-        if _speculative(request):  # a prefetch, or an <img> on another site: not someone who clicked
+        if _prefetch(request):  # not someone who clicked; an error makes the browser ask again when they do
             return Response(status_code=503, headers={"Cache-Control": "no-store"})
+        if request.headers.get("sec-fetch-dest", "document") != "document":
+            # An <img> on another site, or the runtime's client-side navigation, which loads a link that does
+            # not answer with a page the normal way. Nothing went wrong, so it is not an error in the log.
+            return Response(status_code=204, headers={"Cache-Control": "no-store"})
         try:
             signed = self._signer.unsign(str(request.query_params.get("c", "")), max_age=self.link_ttl)
             params, bound = dict(signed["p"]), signed["s"]
@@ -279,12 +303,16 @@ class Stripe:
         event: dict[str, Any] = json.loads(payload)
         return event
 
-    async def _call(self, method: str, endpoint: str, *, form: dict[str, Any] | None = None) -> Any:
+    async def _call(
+        self, method: str, endpoint: str, *, form: dict[str, Any] | None = None, idempotency_key: str | None = None
+    ) -> Any:
+        headers = {"Stripe-Version": self.api_version, "Idempotency-Key": idempotency_key}
         try:
             return await _http.request(
                 method,
                 f"{self.api_url}{endpoint}",
                 form={k: v for k, v in form.items() if v is not None} if form is not None else None,
+                headers={name: value for name, value in headers.items() if value},
                 auth=(self.secret_key, ""),
             )
         except _http.HTTPError as e:
@@ -303,11 +331,10 @@ def _session_tag(session_id: str) -> str:
     return hashlib.sha256(f"rational.stripe:{session_id}".encode()).hexdigest()[:32]
 
 
-def _speculative(request: Request) -> bool:
-    """A request no person asked for: a prefetch or prerender, or a fetch for something other than a page."""
+def _prefetch(request: Request) -> bool:
+    """A request the browser made ahead of a click: a prefetch or a prerender."""
     purpose = (request.headers.get("sec-purpose", "") + request.headers.get("purpose", "")).lower()
-    dest = request.headers.get("sec-fetch-dest")
-    return "prefetch" in purpose or "prerender" in purpose or (dest is not None and dest != "document")
+    return "prefetch" in purpose or "prerender" in purpose
 
 
 def _stripe_form(params: dict[str, Any], prefix: str = "") -> dict[str, str]:

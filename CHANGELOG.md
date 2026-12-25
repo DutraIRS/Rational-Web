@@ -41,16 +41,33 @@ Five changes can stop an app or a test that worked before. See "Next version" in
   memory their pages take. For an app of its own or for yours (#47).
 - "What is stable" in the docs: which names and behaviour 1.0 will keep, and how something is deprecated. CI now
   notices when a public name or argument changes (#45).
+- `Stripe(api_version="...")` (issue #55): the version of Stripe's API to ask for, sent with every call. Without it
+  the account's default decides which parameters are accepted, so the same code works on one account and fails on
+  another.
+- `Stripe.request(..., idempotency_key="refund-order-7")`, also on `checkout()` and `portal()` (issue #56): a call
+  that is sent again after a lost answer is done once.
+- The marketplace example takes payments with Stripe Checkout: an order waits with its stock set aside, the webhook
+  confirms it, and an order that is not paid in time gives its stock back. Without Stripe's keys it works as before.
 
 ### Changed
 - A link inside a paragraph is underlined, so it does not depend on its color alone. Error text, muted text and badges
   are a little darker in `modern`, `retro` and `soft`, and a selected grid row is a little paler, so that everything is
   readable (4.5:1) wherever it stands (#46).
 - `rational[testing]` installs `httpx2` only. Add `httpx` yourself if your tests import it.
+- **An event that fails tells the visitor** (issue #57). When a handler raised, a rate limit refused it or the server
+  could not be reached, the page did nothing at all: the message only went out as an `rw:error` or `rw:offline`
+  event. The browser runtime now shows it in a notice at the bottom of the window, announced to screen readers,
+  unless a form field or a file's line already says it. To show it in your own way, call `event.preventDefault()`
+  in your listener. The second click of a double click, on something that the first one removed, stays quiet.
 
 ### Fixed
 - With the system's high-contrast colors (Windows contrast themes), the chosen tab, the chosen option of a `Combobox` and
   the loading bar can be seen (#46).
+- With `App(client_nav=True)`, a click on a Stripe checkout link no longer leaves a 503 in the log (issue #58).
+- `navigate()` and `run_js()` called from a background task reach the browser at once (issue #60). They waited for
+  the next `State` change, which may never come.
+- The marketplace example locks the products of an order while it checks their stock. On PostgreSQL two customers
+  could both buy the last one.
 
 ## [0.7.0a1] - 2026-12-24
 

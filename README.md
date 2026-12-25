@@ -107,7 +107,7 @@ Ten complete applications, each laid out like a real project (see [`examples/`](
 | [todos](https://github.com/DutraIRS/Rational-Web/tree/main/examples/todos/) | Databases, services, per-user isolation, the JSON API |
 | [blog](https://github.com/DutraIRS/Rational-Web/tree/main/examples/blog/) | Path parameters, safe rich text, a live-preview editor, RSS |
 | [user-platform](https://github.com/DutraIRS/Rational-Web/tree/main/examples/user-platform/) | Password hashing, authenticators, `FieldError`, roles and an admin area |
-| [marketplace](https://github.com/DutraIRS/Rational-Web/tree/main/examples/marketplace/) | A session cart shared across tabs, transactional checkout, money |
+| [marketplace](https://github.com/DutraIRS/Rational-Web/tree/main/examples/marketplace/) | A session cart shared across tabs, transactional checkout, payments with Stripe |
 | [social-network](https://github.com/DutraIRS/Rational-Web/tree/main/examples/social-network/) | Follows, likes and timelines with a fixed number of queries |
 
 ```console
@@ -310,6 +310,8 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [x] A click never runs for another row ([#41](https://github.com/DutraIRS/Rational-Web/issues/41)), and a form cannot send a choice that the page did not offer ([#42](https://github.com/DutraIRS/Rational-Web/issues/42))
 - [x] `@remote` methods say what they return, and send nothing else ([#43](https://github.com/DutraIRS/Rational-Web/issues/43))
 - [x] Lowest accepted versions without known vulnerabilities, tested in CI ([#44](https://github.com/DutraIRS/Rational-Web/issues/44))
+- [x] An event that fails tells the visitor, in a notice that screen readers announce
+- [x] Payments with Stripe in the marketplace example, run against Stripe's test mode
 - [x] An `eink` theme, and themes with CSS rules of their own
 
 **1.0: stability**

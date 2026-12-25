@@ -547,7 +547,8 @@ _EINK_RULES = (
     "font-weight:450!important}"
     f"[role=tab][aria-selected=true]{{border-color:{_INK} {_INK} {_PAPER}!important;font-weight:650!important}}"
     # Popups lie on the page: a heavy frame, and behind a dialog every other dot of the page is left out.
-    f"dialog,[role=menu],[role=listbox],[data-toast]{{border:3px solid {_INK}!important;box-shadow:none!important}}"
+    "dialog,[role=menu],[role=listbox],[data-toast],[data-rw-notice]"
+    f"{{border:3px solid {_INK}!important;box-shadow:none!important}}"
     "[data-toast][role=alert]{border-color:var(--rw-color-ink)!important}"
     f"dialog::backdrop{{background:repeating-conic-gradient({_PAPER} 0 25%,transparent 0 50%) 0 0/2px 2px}}"
     # Tables have every line.

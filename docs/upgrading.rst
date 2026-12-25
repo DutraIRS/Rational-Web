@@ -42,6 +42,13 @@ What can stop an app that worked:
 * **New minimums**: FastAPI 0.133, Starlette 1.3.1, pydantic 2.7, cryptography 49 (``rational[crypto]``) and httpx2 2.12
   (``rational[testing]``). ``rational[testing]`` no longer installs ``httpx``: add it if your tests import it.
 
+What your visitors see:
+
+* **An event that fails shows a notice.** When a handler raises, a ``@limit`` refuses or the server cannot be
+  reached, the browser runtime shows the message at the bottom of the window. If your app already shows it, from
+  a listener of its own for ``rw:error`` or ``rw:offline``, visitors now see it twice: call
+  ``event.preventDefault()`` in that listener. :doc:`troubleshooting` has an example.
+
 In your tests:
 
 * Handler ids look different (``c1.3f09b1e.1~``) and change from one page view to the next. Read them from the page, as

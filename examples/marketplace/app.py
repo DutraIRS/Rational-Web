@@ -9,7 +9,7 @@ from rational import App
 
 import settings
 from models import create_tables, database
-from services import ShopService, seed_catalog
+from services import ShopService, payments, seed_catalog
 from views.pages import router
 from views.styles import THEME
 
@@ -22,6 +22,7 @@ app = App(
 )
 app.include(router)
 app.service(ShopService)  # JSON API under /api/shop/..., docs at /api/docs
+payments.connect(app)  # Stripe's webhook, when its keys are set
 app.on_startup(create_tables)
 app.on_startup(seed_catalog)
 
