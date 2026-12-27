@@ -1,0 +1,36 @@
+# Every push to main: test, then deploy the API to Amazon ECS and the static pages to CloudFront.
+name: Deploy
+on:
+  push:
+    branches: [main]
+
+concurrency: deploy # one at a time; a newer push replaces one that still waits
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # lets the job prove to the cloud which repository it is
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE }}
+          aws-region: us-east-1
+      - run: bash aws/release.sh # the API
+        env:
+          SERVICE: guestbook-api
+          PROGRAM: api.py
+      - run: bash aws/release-front.sh

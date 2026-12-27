@@ -1,0 +1,35 @@
+# Every push to main: test, then build and restart the Compose stack on a machine, over SSH.
+name: Deploy
+on:
+  push:
+    branches: [main]
+
+concurrency: deploy # one at a time; a newer push replaces one that still waits
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-24.04
+    env:
+      DOCKER_HOST: ssh://ubuntu@${{ vars.DOMAIN }}
+      DOMAIN: ${{ vars.DOMAIN }}
+      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+      RATIONAL_SECRET_KEY: ${{ secrets.RATIONAL_SECRET_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Sign in to the machine
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
+        run: |
+          mkdir -p -m 700 ~/.ssh
+          echo "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          install -m 600 /dev/null ~/.ssh/id_ed25519
+          echo "$SSH_KEY" > ~/.ssh/id_ed25519
+      - run: docker compose up --detach --build --wait

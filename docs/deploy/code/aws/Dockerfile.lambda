@@ -1,0 +1,4 @@
+# The guestbook's image plus AWS's adapter, which turns each call of the function into a request to the app.
+FROM guestbook
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0 /lambda-adapter /opt/extensions/lambda-adapter
+ENV PORT=8000 AWS_LWA_READINESS_CHECK_PATH=/_rational/live SERVERLESS=1

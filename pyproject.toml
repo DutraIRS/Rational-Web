@@ -70,6 +70,10 @@ dev = [
     "mypy>=1.10",
     "build>=1.2",
     "twine>=5",
+    "pymongo>=4.13",  # these four: the code of the how-to pages and of the deployment guide
+    "aiokafka>=0.12",
+    "strawberry-graphql>=0.260",
+    "azure-functions>=1.21",
 ]
 browser = ["playwright>=1.44", "axe-playwright-python>=0.1.4"]  # axe-core, to check accessibility
 telemetry = ["opentelemetry-api>=1.25"]
@@ -136,7 +140,7 @@ max-complexity = 10  # the review of 2026-11-24 found 16 functions above it; kee
 [tool.ruff.lint.isort]
 known-first-party = ["rational"]
 # Example and tutorial projects import their own layers by these names: keep them in a separate group.
-known-local-folder = ["models", "services", "views", "settings", "content"]
+known-local-folder = ["models", "services", "views", "settings", "content", "guestbook"]
 
 [tool.ruff.lint.per-file-ignores]
 "src/rational/errors.py" = ["N818"]  # HTTP-status names (NotFound, Forbidden) like Werkzeug/Starlette
