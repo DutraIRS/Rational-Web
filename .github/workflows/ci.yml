@@ -237,6 +237,12 @@ jobs:
           test "$code" = 200
           docker compose logs app | grep -F '"GET / HTTP/1.1" 200' | tee visits.txt
           if grep -F "6.6.6.6" visits.txt; then echo "a visitor chose their own address"; exit 1; fi
+      - name: Back it up and update it, as the guide says
+        run: |
+          docker compose exec -T postgres pg_dump --username guestbook guestbook | gzip > backup.sql.gz
+          gunzip --stdout backup.sql.gz | grep -F "Ada"
+          docker compose pull --ignore-buildable && docker compose up --detach --build --wait
+          curl --fail --silent --insecure https://localhost/api/guestbook/entries | grep -F "Ada"
       - if: failure()
         run: docker compose ps --all; docker compose logs
 

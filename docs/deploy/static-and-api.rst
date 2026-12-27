@@ -94,7 +94,8 @@ Static Web Apps serves the files and passes ``/api`` on to the container app:
 Google Cloud
 ------------
 
-Firebase Hosting serves the files and passes ``/api`` on to Cloud Run:
+Firebase Hosting serves the files and passes ``/api`` on to Cloud Run. If you never used Firebase, first open
+https://console.firebase.google.com once and accept its terms.
 
 .. code-block:: console
 

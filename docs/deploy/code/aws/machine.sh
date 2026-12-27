@@ -11,7 +11,7 @@ done
 aws ec2 import-key-pair --key-name guestbook --public-key-material "fileb://$HOME/.ssh/id_ed25519.pub"
 ubuntu=/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
 machine=$(aws ec2 run-instances --image-id "resolve:ssm:$ubuntu" --instance-type t3.small --key-name guestbook \
-    --subnet-id "${SUBNETS[0]}" --security-group-ids "$group" --user-data file://machine.sh \
+    --security-group-ids "$group" --user-data file://machine.sh \
     --block-device-mappings "DeviceName=/dev/sda1,Ebs={VolumeSize=20,VolumeType=gp3,Encrypted=true}" \
     --query "Instances[0].InstanceId" --output text)
 aws ec2 wait instance-running --instance-ids "$machine"

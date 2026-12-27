@@ -8,10 +8,14 @@ repository=$1
 deployer=guestbook-deploy@$PROJECT.iam.gserviceaccount.com
 
 gcloud iam service-accounts create guestbook-deploy
-for role in run.admin artifactregistry.writer iam.serviceAccountUser firebasehosting.admin; do
+sleep 60 # a new account takes about a minute to be known everywhere
+for role in run.admin artifactregistry.writer firebasehosting.admin; do
     gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$deployer" --role "roles/$role" \
         --condition None
 done
+# it may start programs as the app, and as no other account
+gcloud iam service-accounts add-iam-policy-binding "$ACCOUNT" --member "serviceAccount:$deployer" \
+    --role roles/iam.serviceAccountUser
 
 gcloud iam workload-identity-pools create github --location global
 gcloud iam workload-identity-pools providers create-oidc github --location global --workload-identity-pool github \

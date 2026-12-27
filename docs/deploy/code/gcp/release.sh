@@ -17,7 +17,7 @@ gcloud run jobs deploy guestbook-migrate --image "$IMAGE" --region "$REGION" --s
 
 # ^;^ says that commas do not end the value
 gcloud run deploy "$SERVICE" --image "$IMAGE" --region "$REGION" --service-account "$ACCOUNT" \
-    --allow-unauthenticated --command python --args "$PROGRAM" --cpu 1 --memory 1Gi "$processor" \
+    --no-invoker-iam-check --command python --args "$PROGRAM" --cpu 1 --memory 1Gi "$processor" \
     --min "$instances" --max 1 --session-affinity --timeout 3600 \
     --startup-probe httpGet.path=/_rational/ready,periodSeconds=5,failureThreshold=24 \
     --liveness-probe httpGet.path=/_rational/live \

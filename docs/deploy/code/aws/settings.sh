@@ -8,10 +8,10 @@ ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 REGISTRY=$ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com
 IMAGE=$REGISTRY/guestbook:$(git rev-parse --short HEAD)
 
-# the default network that every account has in every region
+# the default network that every account has in every region, without its one old zone where many services do not run
 read -r VPC NETWORK < <(aws ec2 describe-vpcs --filters Name=is-default,Values=true \
     --query "Vpcs[0].[VpcId,CidrBlock]" --output text)
 read -ra SUBNETS < <(aws ec2 describe-subnets --filters "Name=vpc-id,Values=$VPC" Name=default-for-az,Values=true \
-    --query "Subnets[].SubnetId" --output text)
+    --query "Subnets[?AvailabilityZoneId!='use1-az3'].SubnetId" --output text)
 
 secret() { aws secretsmanager describe-secret --secret-id "guestbook/$1" --query ARN --output text; }

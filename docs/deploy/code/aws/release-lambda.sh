@@ -9,8 +9,9 @@ docker build --platform linux/amd64 --provenance=false --tag "$IMAGE" --file aws
 docker push "$IMAGE"
 bash "$(dirname "$0")/migrate.sh" "$IMAGE"
 
+# --query keeps the secrets, which are in the full answer, out of the log
 if aws lambda get-function --function-name "$SERVICE" >/dev/null 2>&1; then
-    aws lambda update-function-code --function-name "$SERVICE" --image-uri "$IMAGE"
+    aws lambda update-function-code --function-name "$SERVICE" --image-uri "$IMAGE" --query LastModified --output text
     aws lambda wait function-updated-v2 --function-name "$SERVICE"
     exit
 fi
@@ -22,6 +23,7 @@ aws iam attach-role-policy --role-name "$SERVICE-lambda" \
     --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole
 sleep 15 # a new role takes some seconds to be known everywhere
 aws lambda create-function --function-name "$SERVICE" --package-type Image --code "ImageUri=$IMAGE" \
+    --query FunctionArn --output text \
     --role "arn:aws:iam::$ACCOUNT:role/$SERVICE-lambda" --timeout 30 --memory-size 1024 \
     --image-config '{"Command": ["python", "'"$PROGRAM"'", "--prod"]}' \
     --vpc-config "$(printf '{"SubnetIds": ["%s", "%s"], "SecurityGroupIds": ["%s"]}' "${SUBNETS[0]}" "${SUBNETS[1]}" \

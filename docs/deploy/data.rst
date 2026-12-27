@@ -32,6 +32,8 @@ site that must not stop.
    :language: bash
    :caption: aws/data.sh
 
+An account on AWS's Free plan refuses seven days of backups: write ``--backup-retention-period 1``.
+
 .. literalinclude:: code/azure/data.sh
    :language: bash
    :caption: azure/data.sh
@@ -60,10 +62,10 @@ site that must not stop.
 * Cloud SQL is reached through a socket that Cloud Run puts under ``/cloudsql``, and Google encrypts what goes through
   it. Memorystore's traffic stays in your network, without encryption.
 * A password with ``@``, ``/``, ``:`` or ``%`` must be written percent-encoded (``urllib.parse.quote``). The scripts
-  make passwords of digits and letters.
+  make passwords of digits and letters, and encode the ``/`` in the key that Azure makes.
 * **Who can reach them.** On AWS: your network. On Google Cloud: Redis from your network, and the database for an
-  account with the role *Cloud SQL Client*. On Azure: every service inside Azure, also of other customers, so the
-  password and the key are what protects them. Close that with a virtual network and private endpoints before you keep
+  account with the role *Cloud SQL Client*. On Azure: PostgreSQL from every service inside Azure, also
+  of other customers, and Redis from the whole internet, so the password and the key are what protects them. Close that with a virtual network and private endpoints before you keep
   personal data there.
 * **Serverless choices of AWS and Azure that do not work here**: ElastiCache Serverless and the *OSS cluster* policy of
   Azure Managed Redis spread the keys over several servers, which ``RedisSessionDriver`` does not support.
@@ -79,6 +81,7 @@ need it.
 
 .. code-block:: console
 
+   $ source azure/settings.sh     # on Azure, for $NAME
    $ aws secretsmanager put-secret-value --secret-id guestbook/database-url --secret-string "$NEW"
    $ az keyvault secret set --vault-name $NAME --name database-url --value "$NEW"
    $ printf %s "$NEW" | gcloud secrets versions add guestbook-database-url --data-file -

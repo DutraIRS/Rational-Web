@@ -3,9 +3,11 @@
 set -euo pipefail
 source "$(dirname "$0")/settings.sh"
 
-gcloud services enable artifactregistry.googleapis.com compute.googleapis.com iamcredentials.googleapis.com \
-    redis.googleapis.com run.googleapis.com secretmanager.googleapis.com sqladmin.googleapis.com
+gcloud services enable artifactregistry.googleapis.com cloudresourcemanager.googleapis.com compute.googleapis.com \
+    iam.googleapis.com iamcredentials.googleapis.com redis.googleapis.com run.googleapis.com \
+    secretmanager.googleapis.com sqladmin.googleapis.com sts.googleapis.com
 gcloud iam service-accounts create guestbook
+sleep 60 # a new account takes about a minute to be known everywhere
 gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$ACCOUNT" --role roles/cloudsql.client \
     --condition None
 

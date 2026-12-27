@@ -22,7 +22,9 @@
       "Action": [
         "ec2:DescribeSubnets",
         "ec2:DescribeVpcs",
+        "ecs:AssociateGatewayWithCluster",
         "ecs:CreateExpressGatewayService",
+        "ecs:CreateGateway",
         "ecs:DescribeClusters",
         "ecs:DescribeExpressGatewayService",
         "ecs:DescribeServiceDeployments",

@@ -77,7 +77,7 @@ Look after it
    $ docker compose logs --follow app
    $ docker compose exec -T postgres pg_dump --username guestbook guestbook | gzip > backup.sql.gz
    $ gunzip --stdout backup.sql.gz | docker compose exec -T postgres psql --username guestbook guestbook
-   $ docker compose pull && docker compose up --detach --build --wait     # newer Caddy, PostgreSQL 17 and Redis 7
+   $ docker compose pull --ignore-buildable && docker compose up --detach --build --wait     # newer Caddy, PostgreSQL 17 and Redis 7
 
 * The third command puts a backup into an **empty** database.
 * Copy the backups to another place: the machine's disk is the only copy of the data.

@@ -103,12 +103,17 @@ What you need
 -------------
 
 * A shell with ``bash``, ``git``, ``openssl`` and Docker: Linux, macOS, or WSL on Windows.
-* The command line program of your cloud, signed in: AWS CLI 2 (``aws sso login`` or ``aws configure``), Azure CLI
-  2.75 or newer (``az login``), or the gcloud CLI (``gcloud auth login`` and ``gcloud config set project``).
+* The command line program of your cloud, signed in: AWS CLI 2.32.2 or newer (``aws sso login`` or
+  ``aws configure``), Azure CLI 2.87 or newer (``az login``), or the gcloud CLI (``gcloud auth login`` and ``gcloud config set project``).
+* For the static pages also Python, with ``pip install -r requirements.txt``, and on Azure and Google Cloud Node.js 22
+  or newer.
 * The project in a git repository with one commit: an image is named after the commit it was built from.
 
 The first lines of ``aws/settings.sh``, ``azure/settings.sh`` and ``gcp/settings.sh`` hold the region and the names.
 On Azure, change ``NAME``: it must be unused in all of Azure.
+
+A script marked *Once* does not continue where it stopped: a second run ends at the first thing that exists already.
+Run the lines that are left by hand, or delete what it made and start again.
 
 .. warning::
 
@@ -148,7 +153,8 @@ column one release after the code stopped using it.
 :doc:`/howto/workers`: the guestbook is ready for it, but live updates between instances also need a ``bus``.
 
 **A health check.** ``/_rational/ready`` answers 200 once the database and Redis do, so a version that cannot reach
-them gets no visitors (:doc:`/health-and-metrics`).
+them gets no visitors (:doc:`/health-and-metrics`). This holds on Amazon ECS, Cloud Run and the machine. The scripts
+for Azure and AWS Lambda do not ask it, so there such a version does get visitors.
 
 What was tested
 ---------------

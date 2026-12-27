@@ -32,8 +32,8 @@ Cloud, write ``INSTANCES: 0`` under ``env`` in ``gcp.yml``. Azure keeps the choi
 
 Run the scripts that are needed *once* (``data.sh``, ``server.sh``, ``front.sh``, ``machine.sh``) from your computer, and
 make the first release from there too. The workflow then needs fewer rights: on AWS those in
-``aws/deploy-policy.json``, on Azure *Contributor* for this one resource group, on Google Cloud four roles in the
-project.
+``aws/deploy-policy.json``, on Azure *Contributor* for this one resource group, on Google Cloud three roles in the
+project and the right to run programs as the app.
 
 .. literalinclude:: code/workflows/test.yml
    :language: yaml

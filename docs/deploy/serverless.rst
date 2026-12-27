@@ -22,7 +22,7 @@ PostgreSQL themselves are servers that run, and cost money, all the time.
      - yes
    * - Live updates (background tasks, ``Suspense``, ``live_session``)
      - no
-     - while a page is open
+     - up to five minutes after the last request
      - while a page is open
    * - Requests at once in one instance
      - 1
@@ -33,7 +33,8 @@ PostgreSQL themselves are servers that run, and cost money, all the time.
      - 240 s
      - 1 hour in this script
 
-An open live connection counts as a visit: with one, Container Apps and Cloud Run keep the instance running.
+An open live connection keeps a Cloud Run instance running. Container Apps counts new requests only, so it may stop an
+instance on which pages have only listened for five minutes.
 
 AWS
 ---
@@ -90,6 +91,7 @@ next to ``app.py`` and add ``azure-functions`` to ``requirements.txt``:
 
 .. code-block:: console
 
+   $ source azure/settings.sh     # for $NAME
    $ az storage account create --resource-group guestbook --name $NAME --location westeurope
    $ az functionapp create --resource-group guestbook --name $NAME --storage-account $NAME \
          --flexconsumption-location westeurope --runtime python --runtime-version 3.13
