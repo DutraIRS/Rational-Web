@@ -65,12 +65,17 @@ def test_tokens_round_trip_and_refuse_tampering():
         Tokens(SECRET, leeway=0).verify(Tokens(SECRET).issue("1", ttl=-5))
 
 
+def altered(token: str) -> str:
+    """``token`` with one other character. A fixed ending such as "AA" would now and then be the one it has."""
+    return token[:-4] + ("B" if token[-4] == "A" else "A") + token[-3:]
+
+
 def test_signed_values_cannot_change_and_can_expire():
     signer = Signer(SECRET)
     token = signer.sign({"user": 1})
     assert signer.unsign(token) == {"user": 1}
     with pytest.raises(InvalidToken):
-        signer.unsign(token[:-2] + "AA")
+        signer.unsign(altered(token))
     with pytest.raises(InvalidToken):
         Signer(SECRET, salt="other purpose").unsign(token)
     old = Signer(SECRET)
@@ -85,7 +90,7 @@ def test_boxes_hide_and_protect_values():
     sealed = box.seal({"card": "4242 4242!"})
     assert "4242!" not in sealed and box.open(sealed) == {"card": "4242 4242!"}
     assert box.seal("same") != box.seal("same")  # a fresh nonce each time
-    for bad in (sealed[:-3] + "AAA", "short", Box("z" * 40).seal("x")):
+    for bad in (altered(sealed), "short", Box("z" * 40).seal("x")):
         with pytest.raises(InvalidToken):
             box.open(bad)
 

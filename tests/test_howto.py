@@ -1,6 +1,8 @@
 """The guides run as printed: every file under ``docs/howto/code`` works as its page says."""
 
+import asyncio
 import importlib.util
+import os
 import re
 import sys
 from pathlib import Path
@@ -355,3 +357,97 @@ def test_events_the_note_says_how_much_of_it_was_read(events):
         assert "Read: 50%" in page.text
         page.fire(note.get("data-rw-on-scroll"), {"data": {"top": 1000, **sizes}})
         assert "Read: 100%" in page.text
+
+
+# -- MongoDB, Kafka and GraphQL ---------------------------------------------------------------------------
+
+MONGODB = os.environ.get("RATIONAL_TEST_MONGODB")  # such as mongodb://localhost:27017
+KAFKA = os.environ.get("RATIONAL_TEST_KAFKA")  # such as localhost:9092
+
+
+def test_mongodb_gets_no_query_operator_from_a_visitor():
+    pytest.importorskip("pymongo")
+    http = TestClient(load("mongo").app).http  # not started, and no server is asked
+    assert http.get("/api/guestbook/by", params={"name[$ne]": ""}).status_code == 422
+    refused = http.request("GET", "/api/guestbook/by", json={"name": {"$ne": ""}})
+    assert refused.status_code == 422
+
+
+@pytest.mark.skipif(not MONGODB, reason="set RATIONAL_TEST_MONGODB to a server")
+def test_mongodb_keeps_the_guestbook(monkeypatch):
+    pytest.importorskip("pymongo")
+    monkeypatch.setenv("MONGODB_URL", MONGODB)
+    module = load("mongo")
+    module.app.on_startup(lambda: module.entries.delete_many({}))
+    with TestClient(module.app) as client:
+        assert client.http.get("/_rational/ready").json()["checks"]["mongodb"] == "ok"
+        page = client.open("/")
+        page.submit({"name": "Ada", "message": "Hello"})
+        page.submit({"name": "Grace", "message": "Hi"})
+        assert page.text.index("Grace: Hi") < page.text.index("Ada: Hello")
+        assert client.http.get("/api/guestbook/by", params={"name": "Ada"}).json() == [
+            {"name": "Ada", "message": "Hello"}
+        ]
+        assert page.submit({"name": "", "message": "x"}, check=False)["error"]["details"][0]["field"] == "name"
+
+
+@pytest.mark.skipif(not KAFKA, reason="set RATIONAL_TEST_KAFKA to a server")
+def test_kafka_carries_orders_from_the_page_to_the_reader(monkeypatch):
+    pytest.importorskip("aiokafka")
+    monkeypatch.setenv("KAFKA_BOOTSTRAP", KAFKA)
+    module = load("kafka_orders")
+    with TestClient(module.app) as client:
+        page = client.open("/")
+        for copies in ("1", "2"):
+            page.submit({"product": "Rye bread", "copies": copies})
+        assert "Ordered: 2 × Rye bread" in page.text
+
+    async def read_two():
+        read, done = [], asyncio.Event()
+
+        async def handle(order):
+            read.append((order.product, order.copies))
+            if read[-2:] == [("Rye bread", 1), ("Rye bread", 2)]:
+                done.set()
+
+        reader = asyncio.create_task(module.read(handle))
+        await asyncio.wait_for(done.wait(), 40)
+        reader.cancel()
+
+    asyncio.run(read_two())
+
+
+def test_graphql_answers_and_changes_data():
+    pytest.importorskip("strawberry")
+    module = load("graphql_api")
+
+    def ask(query, **more):
+        return http.post("/graphql", json={"query": query, **more})
+
+    http = TestClient(module.app).http
+    by_author = "query($author: String) { books(author: $author) { title } }"
+    assert ask(by_author, variables={"author": "Ada"}).json() == {
+        "data": {"books": [{"title": "Notes on the Analytical Engine"}]}
+    }
+    added = ask('mutation { addBook(author: "Kurt", title: "On Undecidable Propositions") { author } }')
+    assert added.json() == {"data": {"addBook": {"author": "Kurt"}}}
+    assert "Kurt: On Undecidable Propositions" in http.get("/", headers=HTML).text
+    assert ask("{ nothing }").json()["errors"][0]["message"].startswith("Cannot query field")
+    for body in (b"{", b"[1]", b'{"query": 1}'):
+        assert http.post("/graphql", content=body).status_code == 400
+
+
+def test_graphql_refuses_another_sites_page():
+    pytest.importorskip("strawberry")
+    module = load("graphql_api")
+
+    @module.app.endpoint("/sign-in")
+    def sign_in(context):
+        context.session["name"] = "Ada"  # from now on the browser sends a session cookie
+        return module.Response()
+
+    http = TestClient(module.app).http
+    http.get("/sign-in")
+    assert http.post("/graphql", json={"query": "{ books { title } }"}).status_code == 403
+    token = {"X-RW-CSRF": http.get("/_rational/csrf").json()["csrf"]}
+    assert http.post("/graphql", json={"query": "{ books { title } }"}, headers=token).status_code == 200

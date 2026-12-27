@@ -1,0 +1,6 @@
+{
+  "trailingSlash": "auto",
+  "routes": [{ "route": "/sw.js", "headers": { "Cache-Control": "no-cache" } }],
+  "responseOverrides": { "404": { "rewrite": "/404.html" } },
+  "mimeTypes": { ".webmanifest": "application/manifest+json" }
+}

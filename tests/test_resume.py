@@ -336,7 +336,7 @@ def test_a_page_that_requires_signing_in_does_not_resume_for_a_signed_out_visito
 def seconds_left(driver, page_id):
     """How long the stored snapshot of this page still has."""
     expires, _ = driver._items[f"rw:page:{page_id}"]
-    return expires - time.monotonic()
+    return round(expires - time.monotonic(), 6)  # 3600.0000000000005 is an hour
 
 
 def test_a_snapshot_is_kept_for_an_hour_until_the_page_is_used():

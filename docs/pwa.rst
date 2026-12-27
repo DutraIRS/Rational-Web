@@ -67,3 +67,4 @@ Notes
   the pages.
 * To remove the worker from a browser while developing, use the browser's developer tools (Application,
   then Service workers, in Chrome).
+* :doc:`deploy/pwa` says what a static host must send with these files, and how AWS, Azure and Google Cloud do it.

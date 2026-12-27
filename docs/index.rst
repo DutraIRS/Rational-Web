@@ -111,12 +111,21 @@ Side doors, for when the path does not fit you:
 
 .. toctree::
    :maxdepth: 2
+   :caption: Deploy
+
+   deploy/index
+
+.. toctree::
+   :maxdepth: 2
    :caption: How-to guides
 
    howto/signin
    howto/routing
    howto/proxy
    howto/workers
+   howto/mongodb
+   howto/kafka
+   howto/graphql
    troubleshooting
 
 .. toctree::

@@ -1,0 +1,40 @@
+# Every push to main: test, then deploy the API to Container Apps and the static pages to Static Web Apps.
+name: Deploy
+on:
+  push:
+    branches: [main]
+
+concurrency: deploy # one at a time; a newer push replaces one that still waits
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # lets the job prove to the cloud which repository it is
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - run: bash azure/release.sh # the API
+        env:
+          SERVICE: guestbook-api
+          PROGRAM: api.py
+      - run: bash azure/release-front.sh

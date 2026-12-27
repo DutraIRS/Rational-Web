@@ -1,0 +1,65 @@
+# The app, its database, Redis and HTTPS on one machine: docker compose up --detach --build --wait
+# It reads DOMAIN, POSTGRES_PASSWORD and RATIONAL_SECRET_KEY from the environment or from a file named .env.
+x-app: &app
+  build: .
+  image: guestbook
+  environment:
+    RATIONAL_SECRET_KEY: ${RATIONAL_SECRET_KEY:?set it in .env}
+    DATABASE_URL: postgresql+asyncpg://guestbook:${POSTGRES_PASSWORD:?set it in .env}@postgres:5432/guestbook
+    REDIS_URL: redis://redis:6379/0
+    FORWARDED_ALLOW_IPS: "*" # only caddy reaches the app, and it replaces the headers that a visitor sends
+
+services:
+  caddy: # gets a certificate for DOMAIN, renews it, and sends http to https
+    image: caddy:2
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to app:8000
+    ports: ["80:80", "443:443"]
+    volumes: ["certificates:/data"]
+    depends_on:
+      app: { condition: service_healthy }
+    restart: unless-stopped
+
+  app:
+    <<: *app
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://localhost:8000/_rational/ready')"]
+      interval: 5s
+      retries: 12
+    restart: unless-stopped
+    stop_grace_period: 40s # open requests get 30 s to finish
+
+  migrate:
+    <<: *app
+    command: rational db upgrade app.py
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: guestbook
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: ["database:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username", "guestbook"]
+      interval: 5s
+      retries: 12
+    restart: unless-stopped
+
+  redis:
+    image: redis:7
+    command: redis-server --appendonly yes
+    volumes: ["sessions:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 12
+    restart: unless-stopped
+
+volumes:
+  certificates:
+  database:
+  sessions:

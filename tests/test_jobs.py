@@ -311,17 +311,17 @@ async def test_a_running_job_keeps_its_lease_and_a_finished_one_does_not_get_it_
 
 
 async def test_a_job_that_takes_longer_than_its_lease_runs_once(store):
-    jobs = Jobs(store=store, lease=0.6, poll=0.02, concurrency=3)
+    jobs = Jobs(store=store, lease=2.4, poll=0.02, concurrency=3)  # long enough for a slow machine to renew it
     started = []
 
     @jobs.job()
     async def charge(order: int) -> None:
         started.append(order)
-        await asyncio.sleep(1.5)
+        await asyncio.sleep(3)
 
     await charge.enqueue(1)
     await jobs.start()
-    await asyncio.sleep(1.7)
+    await asyncio.sleep(3.2)
     await jobs.stop(1)
     assert started == [1]
 

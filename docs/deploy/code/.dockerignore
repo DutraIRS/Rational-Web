@@ -1,0 +1,8 @@
+.git
+.github
+.venv
+.env
+**/__pycache__
+*.db
+site
+gha-creds-*.json

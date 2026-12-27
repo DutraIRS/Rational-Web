@@ -1,0 +1,28 @@
+# Every push to main: test, then deploy to Amazon ECS. For AWS Lambda, call aws/release-lambda.sh.
+name: Deploy
+on:
+  push:
+    branches: [main]
+
+concurrency: deploy # one at a time; a newer push replaces one that still waits
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # lets the job prove to the cloud which repository it is
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE }}
+          aws-region: us-east-1
+      - run: bash aws/release.sh

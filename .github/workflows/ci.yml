@@ -44,6 +44,7 @@ jobs:
 
   servers:
     # The Redis and SQL drivers, the Redis job store and the Redis and PostgreSQL buses against real servers, not fakes.
+    # MongoDB and Kafka are for the code of the how-to pages.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
@@ -57,10 +58,19 @@ jobs:
         image: redis:7
         ports: ["6379:6379"]
         options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 12
+      mongodb:
+        image: mongo:8
+        ports: ["27017:27017"]
+        options: --health-cmd "mongosh --quiet --eval 1" --health-interval 5s --health-timeout 5s --health-retries 12
+      kafka:
+        image: apache/kafka:4.3.2
+        ports: ["9092:9092"]
     env:
       RATIONAL_TEST_POSTGRES: postgresql+asyncpg://postgres:postgres@localhost:5432/postgres
       RATIONAL_TEST_REDIS: redis://localhost:6379/0
       RATIONAL_TEST_S3: http://localhost:9000
+      RATIONAL_TEST_MONGODB: mongodb://localhost:27017
+      RATIONAL_TEST_KAFKA: localhost:9092
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
@@ -79,7 +89,7 @@ jobs:
       - run: python -m pip install -e ".[dev]" asyncpg
       - run: >-
           python -m pytest tests/test_session_drivers.py tests/test_jobs.py tests/test_bus.py tests/test_postgres_bus.py
-          tests/test_s3.py
+          tests/test_s3.py tests/test_howto.py
 
   workers:
     # Three worker processes of one app on real Redis and PostgreSQL: a push, a session, a rate limit and
@@ -174,6 +184,67 @@ jobs:
           docker logs demo
           test "$code" != 137  # 137: it did not stop in 20 seconds and was killed
           docker logs demo 2>&1 | grep -F "Application shutdown complete"
+
+  deploy:
+    # The deployment guide's Compose stack, sent over SSH to a machine that is this runner: docs/deploy/docker.rst.
+    # The one change: the wheel of this checkout is installed, not the release on PyPI.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DOCKER_HOST: ssh://runner@localhost
+      POSTGRES_PASSWORD: a-password-for-this-run
+      RATIONAL_SECRET_KEY: a-secret-key-for-this-run-with-enough-characters
+    defaults:
+      run:
+        working-directory: docs/deploy/code
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Build the wheel and put it in the image
+        run: |
+          python -m pip install build
+          python -m build --wheel --outdir wheels ../../..
+          sed -i "s|^rational\[|./$(ls wheels/*.whl)[|" requirements.txt
+          sed -i "s|^COPY requirements.txt .|COPY requirements.txt .\nCOPY wheels wheels|" Dockerfile
+          cat requirements.txt Dockerfile
+      - name: Let this runner sign in to itself
+        run: |
+          chmod go-w ~
+          mkdir -p -m 700 ~/.ssh
+          ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/id_ed25519
+          cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+          sudo systemctl start ssh
+          ssh-keyscan localhost > ~/.ssh/known_hosts
+          ssh runner@localhost docker version --format '{{.Server.Version}}'
+      - run: docker compose up --detach --build --wait
+      - name: Visit it, sign the guestbook, and release it again
+        run: |
+          site=https://localhost
+          curl --silent --output /dev/null --write-out '%{http_code} %{redirect_url}\n' http://localhost/ | tee redirect.txt
+          grep -F "308 https://localhost/" redirect.txt
+          curl --fail --silent --insecure --dump-header headers.txt --output page.html $site/
+          grep -F "Guestbook" page.html
+          grep -i "^set-cookie:.*secure" headers.txt
+          curl --fail --silent --insecure --header "X-RW-CSRF: 1" --json '{"name": "Ada", "message": "Hello"}' \
+            $site/api/guestbook/sign
+          docker compose up --detach --build --wait --force-recreate app
+          curl --fail --silent --insecure $site/api/guestbook/entries | tee entries.json
+          grep -F "Ada" entries.json
+          code=$(curl --silent --insecure --header "X-Forwarded-For: 6.6.6.6" --output /dev/null --write-out '%{http_code}' $site/)
+          test "$code" = 200
+          docker compose logs app | grep -F '"GET / HTTP/1.1" 200' | tee visits.txt
+          if grep -F "6.6.6.6" visits.txt; then echo "a visitor chose their own address"; exit 1; fi
+      - name: Back it up and update it, as the guide says
+        run: |
+          docker compose exec -T postgres pg_dump --username guestbook guestbook | gzip > backup.sql.gz
+          gunzip --stdout backup.sql.gz | grep -F "Ada"
+          docker compose pull --ignore-buildable && docker compose up --detach --build --wait
+          curl --fail --silent --insecure https://localhost/api/guestbook/entries | grep -F "Ada"
+      - if: failure()
+        run: docker compose ps --all; docker compose logs
 
   quality:
     runs-on: ubuntu-24.04

@@ -50,6 +50,9 @@ Every app also answers ``/_rational/live`` and ``/_rational/ready``, the probes 
 orchestrator asks (:doc:`../health-and-metrics`). The flags of ``--prod`` (``--host``, ``--port``,
 ``--workers``, ``--root-path``) are on :doc:`../cli`.
 
+:doc:`../deploy/index` puts a guestbook like this one online on AWS, Azure or Google Cloud, with its database and with
+a deploy after every push.
+
 That's it: you built, tested and shipped a full-stack app in Python.
 
 Next: the Guide pages go deeper on each part you used: :doc:`../components`, :doc:`../events`,
