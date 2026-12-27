@@ -1,2 +1,3 @@
 rational[db,migrations,redis]
 asyncpg
+uvicorn>=0.31  # the first that reads networks in FORWARDED_ALLOW_IPS

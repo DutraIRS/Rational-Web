@@ -11,6 +11,9 @@ All notable changes to this project are documented here. The format follows
   gallery, with every component that has a look and its code. The styling page has a picture of each colour, size,
   corner and shadow, and the quickstart, the tutorial and the crash courses show the page that their code makes. The
   previews are drawn by Rational Web when the docs are built, and a menu changes the theme of most of them.
+- A deployment guide: one server, serverless, static pages with an API, an installable app, and Docker on a machine, each
+  on AWS, Azure and Google Cloud, with the scripts, the databases, Redis and secrets, and GitHub Actions that deploy after
+  every push. How-to pages for MongoDB, Kafka and GraphQL.
 - Every statement in the docs was checked against the code, and about a hundred were corrected: among them how long a
   session lasts, the size of the browser scripts, and what the network answers when a role is missing.
 

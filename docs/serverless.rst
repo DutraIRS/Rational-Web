@@ -2,7 +2,8 @@ Serverless and ASGI hosts
 =========================
 
 An ``App`` is a plain ASGI application, so anything that can run ASGI can run it. This page lists
-what to set up; none of the platform recipes below are exercised in this project's CI.
+what to set up; none of the platform recipes below are exercised in this project's CI. For scripts that deploy to AWS
+Lambda, Azure Container Apps and Google Cloud Run, see :doc:`deploy/serverless`.
 
 What works, what does not
 -------------------------

@@ -36,12 +36,11 @@ done
 if exists show --name "$SERVICE"; then
     az containerapp update --resource-group "$GROUP" --name "$SERVICE" --image "$IMAGE" --output none
 else
-    # 100.100.0.0/16 is where Azure's own proxy sits: the app believes its X-Forwarded-* headers
     az containerapp create --name "$SERVICE" "${place[@]}" --user-assigned "$identity" --output none \
         --ingress external --target-port 8000 --min-replicas "$instances" --max-replicas 1 \
         --secrets "$(vault secret-key)" "$(vault database-url)" "$(vault redis-url)" \
         --env-vars RATIONAL_SECRET_KEY=secretref:secret-key DATABASE_URL=secretref:database-url \
-            REDIS_URL=secretref:redis-url FORWARDED_ALLOW_IPS=100.100.0.0/16 \
+            REDIS_URL=secretref:redis-url "FORWARDED_ALLOW_IPS=$PROXIES" \
         --command python --args "$PROGRAM"
     az containerapp ingress sticky-sessions set --resource-group "$GROUP" --name "$SERVICE" --affinity sticky
 fi

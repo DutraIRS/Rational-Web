@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import sys
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -93,12 +94,25 @@ def test_the_configuration_files_are_valid_json():
     assert names >= {"host.json", "staticwebapp.config.json", "firebase.json"}
 
 
+def private_networks(cloud: str) -> str:
+    return re.search(r"^PROXIES=(\S+)$", (CODE / cloud / "settings.sh").read_text("utf-8"), re.MULTILINE)[1]
+
+
 @pytest.mark.parametrize(
-    ("trusted", "visitor"),
-    [("*", "6.6.6.6"), ("10.0.0.0/16", "203.0.113.9"), ("192.168.0.0/16", "10.0.0.7")],
+    ("trusted", "proxy", "visitor"),
+    [
+        ("*", "10.0.0.7", "6.6.6.6"),
+        ("172.31.0.0/16", "172.31.4.1", "203.0.113.9"),
+        ("192.168.0.0/16", "10.0.0.7", "10.0.0.7"),
+        *[(private_networks("azure"), proxy, "203.0.113.9") for proxy in ("10.0.0.7", "100.100.0.4", "169.254.1.1")],
+        (private_networks("gcp"), "169.254.1.1", "203.0.113.9"),
+        (private_networks("gcp"), "198.51.100.1", "198.51.100.1"),
+    ],
 )
-async def test_which_address_the_server_believes(trusted, visitor):
-    """Why the guide gives a load balancer's network, not ``*``: with ``*`` a visitor chooses the address."""
+async def test_which_address_the_server_believes(trusted, proxy, visitor):
+    """Why the guide gives the proxy's networks, not ``*``: with ``*`` a visitor chooses the address."""
+    if version("uvicorn").startswith(("0.27", "0.28", "0.29", "0.30")):
+        pytest.skip("this uvicorn does not read networks: the guide's requirements.txt asks for a newer one")
     from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
     seen = {}
@@ -107,7 +121,7 @@ async def test_which_address_the_server_believes(trusted, visitor):
         seen.update(scope)
 
     forged_then_real = [(b"x-forwarded-for", b"6.6.6.6, 203.0.113.9")]
-    scope = {"type": "http", "client": ("10.0.0.7", 1), "scheme": "http", "headers": forged_then_real}
+    scope = {"type": "http", "client": (proxy, 1), "scheme": "http", "headers": forged_then_real}
     await ProxyHeadersMiddleware(app, trusted_hosts=trusted)(scope, None, None)
     assert seen["client"][0] == visitor
 

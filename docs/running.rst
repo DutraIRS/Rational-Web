@@ -29,6 +29,9 @@ Development
 Production
 ----------
 
+This page is about the program itself. To put it online on AWS, Azure or Google Cloud, step by step, see
+:doc:`deploy/index`.
+
 .. code-block:: console
 
    $ python app.py --prod
