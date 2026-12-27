@@ -28,9 +28,9 @@ user's id in that session with ``session.login(user_id)``. Everything else follo
 * ``auth="required"`` on a page or ``@remote`` method refuses visitors with no user;
 * ``session.logout()`` clears the session.
 
-``login`` and ``logout`` give the session a new id, so an id an attacker planted before sign-in is
-useless afterwards, and every event and API call is also checked with a CSRF token. You do not
-write any of that.
+``login`` and ``logout`` give the session a new id, so an id an attacker planted before sign-in is useless afterwards,
+and every event, and every API call other than a ``GET``, is also checked with a CSRF token. You do not write any of
+that.
 
 1. Store users, and hash passwords
 ----------------------------------
@@ -179,10 +179,10 @@ takes the new password:
    :pyobject: ResetPassword.save
    :dedent: 4
 
-``accounts.reset`` checks the token, enforces a minimum length (``FieldError`` otherwise), stores
-the new hash through ``save_password`` and returns the user. A reset link works once and for an hour, because it is
-tied to the old password. Try it: ask for a link on ``/forgot-password``, copy it from the terminal where
-``signin.py`` runs, open it and choose a new password; opening the same link again says it has expired.
+``accounts.reset`` checks the token, enforces a minimum length (``FieldError`` otherwise), stores the new hash through
+``save_password`` and returns the user. A reset link works once and for an hour, because it is tied to the old
+password. Try it: ask for a link on ``/forgot-password``, copy it from the terminal where ``signin.py`` runs, open it
+and choose a new password; using the same link again says, when you save, that it has expired.
 
 For verification emails and sign-in links, see :doc:`/batteries/accounts`; both work the same way.
 

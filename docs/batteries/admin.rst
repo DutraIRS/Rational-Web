@@ -15,8 +15,8 @@ SQLAlchemy models. You don't write them::
 
 Each model you register gets three pages under ``/admin``:
 
-* ``/admin/<table>`` lists the rows: columns sort when you click their header, the list comes a page at a
-  time, a search box looks in the text columns, and rows you tick can be deleted together.
+* ``/admin/<table>`` lists the rows (``blog_posts`` is ``/admin/blog-posts``): columns sort when you click their header,
+  the list comes a page at a time, a search box looks in the text columns, and rows you tick can be deleted together.
 * ``/admin/<table>/new`` adds a row, with a form built from the columns.
 * ``/admin/<table>/<key>`` edits one row, or deletes it.
 
@@ -58,9 +58,9 @@ otherwise:
    Buttons beyond edit and delete: ``{"Approve": approve}``, each ``async def approve(row) -> str | None``.
    See the next section.
 
-Some columns stay out unless you name them in one of these options: those whose name says *password*,
-*secret*, *token*, *hash*, *salt*, *private* or *api key*. An admin should not see a password hash, or
-overwrite it by accident.
+Some columns stay out unless you name them in one of these options: those whose name says *password*, *passwd*,
+*secret*, *token*, *hash*, *salt*, *private*, *recovery*, *otp*, *credential* or *api key*. An admin should not see a
+password hash, or overwrite it by accident.
 
 The forms follow the columns. ``String(80)`` allows at most 80 characters, ``Text`` gets a text area,
 a date gets a date picker and an enum a choice. A field left empty means ``NULL`` for a nullable
@@ -85,13 +85,12 @@ again, resend an invitation. Pass them to :meth:`~rational.admin.Admin.register`
 
     admin.register(Draft, actions={"Approve": approve, "Reject": reject})
 
-Each appears as a button on the row's page, and on the list once rows are selected, where it runs
-for every selected row in turn (a row deleted while it runs is skipped). The action receives the row
-as the repository loaded it, may be a plain ``def`` too, and returns an optional message the page
-shows; with none, the page says "Done.". The row's values are read again afterwards, so a form that
-stays open shows what the action changed. Like everything else in the panel, an action runs under
-``auth``, and it is logged as ``admin.action`` with the model, the row's key, the user and the
-action's name.
+Each appears as a button on the row's page, and on the list once rows are selected, where it runs for every selected
+row in turn (a row deleted while it runs is skipped). The action receives the row as the repository loaded it, may be
+a plain ``def`` too, and returns an optional message the page shows; with none, the page says "Done.". The list says
+only how many rows it ran on. The row's values are read again afterwards, so a form that stays open shows what the
+action changed. Like everything else in the panel, an action runs under ``auth``, and it is logged as ``admin.action``
+with the model, the row's key, the user and the action's name.
 
 .. _page of your own:
 

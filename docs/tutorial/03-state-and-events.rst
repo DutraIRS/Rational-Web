@@ -6,6 +6,12 @@ Visitors should be able to sign the guestbook and like messages:
 .. literalinclude:: steps/step3.py
    :caption: guestbook.py
 
+The page now has a form, and a heart on each card:
+
+.. live:: steps/step3.py
+
+Try it in your own browser: the previews in these docs have no server behind them, so nothing counts the hearts here.
+
 State
 -----
 
@@ -20,7 +26,7 @@ Events
 ------
 
 ``on_click=self.like`` passes a method. It runs **on the server**: the browser only knows an
-opaque handler id, never your method's name. Rational adds a ~19 KiB (gzipped) script to pages that
+opaque handler id, never your method's name. Rational adds a ~22 KiB (gzipped) script to pages that
 have handlers and wires everything up for you.
 
 Clicks are one of many events: typing, keys, focus, pointer movement, scrolling, touch and drag and drop

@@ -15,7 +15,7 @@ $ playwright install chromium                         # optional: real-browser t
 Every change should pass:
 
 ```console
-$ pytest --cov                   # CI requires >= 90% branch coverage (add --ignore=tests/browser to skip the browser)
+$ pytest --cov                   # CI requires >= 90%, branches included (--ignore=tests/browser skips the browser)
 $ ruff check . && ruff format --check .
 $ mypy                           # strict
 $ npx --yes eslint@10.12.0 src/rational/static   # the browser runtime; installs nothing here
@@ -28,6 +28,8 @@ $ python -m sphinx -W -b html docs docs/_build/html
 - Every behaviour change needs a test; security-relevant code needs a test for the *attack*,
   not only the happy path.
 - Public API changes need docs (`docs/`) and a `CHANGELOG.md` entry under *Unreleased*.
+- A new component, or a new look, needs a preview in `docs/gallery.rst`. `.. live::` (`docs/_ext/live.py`) runs the code
+  under it and shows the page. Sphinx does not see that a component changed: build with `-E` to draw all previews again.
 - Performance claims need a benchmark (`benchmarks/run.py`).
 - Write code that reads like the code around it.
 

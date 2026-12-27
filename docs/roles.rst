@@ -108,8 +108,8 @@ What the visitor gets
 
 Someone who is not signed in is sent to your sign-in page (``App(login_path=...)``) or gets 401. Someone
 who is signed in without the role gets **403** and the words "Not allowed", whatever it was they asked
-for: pages, events, ``@remote`` calls and the WebSocket handshake all answer the same way. The page is
-never built, so nothing it would have shown is in the answer.
+for: pages, events and ``@remote`` calls all answer the same way. A WebSocket handshake is refused with a bare 403, also
+for someone who is not signed in. The page is never rendered, so nothing it would have shown is in the answer.
 
 The check is made on every request, not only when the page first loads. A page view lives on the server
 for minutes. If the role is removed meanwhile:

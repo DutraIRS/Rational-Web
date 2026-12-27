@@ -41,7 +41,7 @@ above. Rational generates a Pydantic body model from the parameters, uses the re
 annotation as the response model, and publishes everything in OpenAPI at ``/api/docs``.
 
 * ``auth="required"`` rejects anonymous callers with 401.
-* Requests carrying a session cookie must send the ``X-RW-CSRF`` header.
+* Requests other than ``GET`` that carry a session cookie must send the ``X-RW-CSRF`` header.
 * Raise :class:`~rational.RemoteError` (or ``NotFound``, ``Forbidden``) for a user-facing
   error; any other exception becomes a generic 500 and is logged.
 * ``GET`` is for safe, idempotent reads only. Its arguments travel in the query string: a list repeats its

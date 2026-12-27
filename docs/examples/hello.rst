@@ -8,8 +8,8 @@ The smallest Rational Web app: one themed, server-rendered page.
 
 Things to notice:
 
-* There are no event handlers, so the page ships **no JavaScript**: open the page source and
-  look for ``<script>``, there is none.
+* There are no event handlers, so the page ships **no JavaScript**: run it with ``--prod``, open the
+  page source and look for ``<script>``: there is none. (``--dev`` adds one, which reloads the page when you save.)
 * ``Container(..., tag="main")`` gives the page a ``<main>`` landmark for assistive technology.
 * ``app.run()`` makes ``python app.py --dev`` and ``python app.py --prod`` work.
 

@@ -7,8 +7,9 @@ Output
    All text and attribute values are escaped. Tag and attribute names are validated;
    ``<script>``/``<style>`` elements, the ``srcdoc`` attribute, inline ``on*=`` attributes
    and ``javascript:``, ``vbscript:`` and non-image ``data:`` URLs are rejected — both on
-   rendered elements and in ``js.set_attr``/``js.toggle_attr``. ``unsafe_html()`` is the only
-   way to emit raw markup. A CSS value or theme color that could reach past its own declaration is refused:
+   rendered elements and in ``js.set_attr``/``js.toggle_attr``. In a page's body, ``unsafe_html()``
+   is the only way to emit raw markup; ``head_start``, ``head_end`` and a theme's ``rules`` are written as they are, so
+   never put visitors' text there. A CSS value or theme color that could reach past its own declaration is refused:
    ``; { } < >``, comments, and quotes or brackets left open. In a client component, a JSON value that is
    shaped like an element is data, never markup.
 
@@ -26,7 +27,8 @@ Events
 
 Requests
    Bodies over ``Limits(max_request_bytes=...)`` (10 MiB) are refused with 413, before they are read
-   when the request announces its size and as soon as they pass the limit otherwise. Tampered
+   when the request announces its size and as soon as they pass the limit otherwise (a file upload has a limit of its
+   own, ``max_upload_bytes``). Tampered
    cookies, tokens and headers count as invalid, whatever characters they contain.
 
 Sessions
@@ -38,14 +40,13 @@ Sessions
    the store holds no usable tokens.
 
 Live page views
-   A page view lives in server memory, and anyone can ask for one, so the pools are arranged to keep
-   a flood of anonymous requests away from the visitors who use the site. A first-time visitor's
-   page views and session wait in a separate, smaller pool until the browser comes back with the
-   session cookie; one session holds at most 16 page views (its own oldest goes first); and one IP
-   address opens at most 60 page views a minute without a cookie. A persistent store keeps a
-   first-time visitor's record for an hour, not a day. Page views expire after 30 idle minutes.
-   These are defaults of :class:`~rational.Limits`. They raise the cost of a flood, they do not stop
-   one: in production, put a reverse proxy that limits request rates in front, and list it in
+   A page view lives in server memory, and anyone can ask for one, so the pools are arranged to keep a flood of
+   anonymous requests away from the visitors who use the site. A first-time visitor's page views and session wait in a
+   separate, smaller pool until the browser comes back with the session cookie; one session holds at most 16 page
+   views (its own oldest goes first); and one IP address opens at most 60 page views a minute without a cookie. A
+   persistent store keeps a first-time visitor's record for an hour, not a day. Page views expire after 30 idle
+   minutes. Except for that hour, these are defaults of :class:`~rational.Limits`. They raise the cost of a flood,
+   they do not stop one: in production, put a reverse proxy that limits request rates in front, and list it in
    ``FORWARDED_ALLOW_IPS`` so that limits count the visitor's address, not the proxy's.
 
 Passwords and timing
@@ -96,7 +97,7 @@ Headers
    ``X-Content-Type-Options: nosniff``, ``Referrer-Policy``, ``X-Frame-Options`` and,
    with ``App(csp=True)``, a ``Content-Security-Policy`` that allows no inline script at all:
    scripts must come from the site itself (``script-src 'self'``) and styles carry a per-response
-   nonce. Any file the site serves can run as a script, so never serve uploads from an
+   nonce. Any JavaScript file the site serves can run on your pages, so never serve uploads from an
    ``app.static`` folder on the same origin. Other origins your pages need go in
    ``app.csp_sources``, by directive.
 

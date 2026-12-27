@@ -1,11 +1,12 @@
 More components
 ===============
 
-Radio group, date picker, combobox and data grid. Each is labelled, takes ``help=``, ``error=``,
-``style=`` and ``**attrs`` like ``Input``, and is styled by every theme in light and dark. Values the
-component did not offer are refused on the server with a field error, and the handler does not run. The
-words the components write themselves follow the visitor's language once your catalog translates them
-(the ``rw.choice.*``, ``rw.text.*`` and ``rw.grid.*`` keys in :doc:`i18n`).
+Radio group, date picker, combobox, data grid, long lists and lists to put in order. Each is styled by every theme in
+light and dark, and the form fields take ``help=``, ``error=``, ``style=`` and ``**attrs`` like ``Input``. Values the
+component did not offer are refused on the server with a field error, and the handler does not run. Most of the words
+the components write themselves follow the visitor's language once your catalog translates them (the ``rw.choice.*``,
+``rw.text.*``, ``rw.grid.*`` and ``rw.sortable.*`` keys in :doc:`i18n`); the errors of ``DatePicker`` and the result
+count of ``Combobox`` are in English. The :doc:`gallery` shows how all of them look.
 
 RadioGroup
 ----------
@@ -65,9 +66,9 @@ not offer. Three things are left to the model of your handler:
 * a ``Combobox`` with ``allow_custom=True`` or ``on_search=``, which can hold other text;
 * a control you write yourself with ``h("select", ...)`` or ``h("input", type="radio")``.
 
-If a script of your own adds options in the browser, the server does not know them. Pass ``any_value=True`` to
-turn the check off for that control, and validate the value yourself. A ``ModelForm`` leaves the check to its model,
-which lists the same choices and names every wrong field at once.
+If a script of your own adds options in the browser, the server does not know them. Pass ``any_value=True`` (to a
+``Combobox``, ``allow_custom=True``) to turn the check off for that control, and validate the value yourself. A
+``ModelForm`` leaves the check to its model, which lists the same choices and names every wrong field at once.
 
 DataGrid
 --------

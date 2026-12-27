@@ -5,7 +5,8 @@ Rational Web
 
 Rational Web is a Python-first, object-oriented web framework. Pages, components, services
 and models are Python objects; HTML, CSS and JavaScript become implementation details behind
-one consistent, typed, inspectable API. It is built on FastAPI, Pydantic and SQLAlchemy.
+one consistent, typed, inspectable API. It is built on FastAPI, Pydantic and
+(optionally) SQLAlchemy.
 
 .. code-block:: python
 
@@ -34,8 +35,8 @@ one consistent, typed, inspectable API. It is built on FastAPI, Pydantic and SQL
        app.run()   # python app.py --dev   |   python app.py --prod
 
 * **Server-rendered first.** Every page is real HTML before any script runs. Static pages ship no
-  JavaScript at all (unless you turn on client-side navigation); interactive pages load a ~19 KiB runtime, and pages
-  with client components ~11 KiB more.
+  JavaScript at all (unless you turn on client-side navigation or ``Pwa``); interactive pages load a ~22 KiB (gzipped)
+  runtime, and pages with client components ~13 KiB more.
 * **Explicit boundaries.** Event handlers run on the server; only ``@remote`` methods form an
   HTTP API, documented in Swagger UI. Nothing is callable from the browser by accident.
 * **Typed boundaries.** Path parameters, event payloads and API bodies are validated from your
@@ -63,6 +64,8 @@ Side doors, for when the path does not fit you:
   know onto Rational Web in ten minutes.
 * You know Python but are new to web development: :doc:`crash-course-beginner` teaches the four
   concepts you need, in Python terms.
+* You want to see it first: :doc:`themes` and :doc:`gallery` show every theme and every component that has a
+  look, with the code.
 * You learn from finished programs: :doc:`examples/index` has ten complete applications, from a CV site to a
   marketplace, explained file by file.
 * You have one task or one error: the :doc:`How-to guides <howto/signin>` and :doc:`troubleshooting`.
@@ -87,6 +90,8 @@ Side doors, for when the path does not fit you:
    more-components
    client-components
    styling
+   themes
+   gallery
    accessibility
    services
    batteries

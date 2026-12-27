@@ -9,9 +9,9 @@ Fast public pages, comments, an editor with live preview, an RSS feed and a JSON
    ├── app.py            # composition root
    ├── settings.py       # DATABASE_URL, BLOG_PASSWORD (required with --prod), BLOG_TITLE
    ├── models/           # database.py, account.py, post.py, comment.py
-   ├── services/         # blog.py (BlogService), seed.py
+   ├── services/         # blog.py (BlogService, slugify), seed.py
    └── views/
-       ├── components/   # markup.py (slugify + safe Markdown subset), shell, post_list, comments, editor
+       ├── components/   # markup.py (safe Markdown subset), shell, post_list, comments, editor
        ├── pages/        # public.py, admin.py, feed.py (/feed.xml, a FastAPI router)
        └── styles/
 

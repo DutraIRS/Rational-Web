@@ -21,12 +21,12 @@ one visit, then defines every term the rest of the documentation uses.
 A visit, step by step
 ---------------------
 
-1. **The browser asks for a page.** The server finds the :term:`page` class for the URL, creates
-   an instance, calls ``mount()`` and ``render()`` and turns the tree of components into HTML. A
-   page with no event handlers is just that HTML: no script, nothing kept on the server. A page with
-   handlers (or background tasks, or ``Suspense``) also gets a :term:`page view`, held in the
-   server's memory under a random id. The HTML carries that id, the session's CSRF token and the
-   few URLs the runtime needs, and loads :term:`runtime.js <runtime>`.
+1. **The browser asks for a page.** The server finds the :term:`page` class for the URL, creates an instance, calls
+   ``mount()`` and ``render()`` and turns the tree of components into HTML. A page with no event handlers, browser
+   operations or client components is just that HTML: no script, nothing kept on the server. A page with handlers (or
+   background tasks, or ``Suspense``) also gets a :term:`page view`, held in the server's memory under a random id.
+   The HTML carries that id, the session's CSRF token and the few URLs the runtime needs, and loads :term:`runtime.js
+   <runtime>`.
 
 2. **The visitor does something.** A click, a typed value or a submitted form becomes an
    :term:`event`: one ``POST`` to ``/_rational/event`` with the page id, the page's revision, an
@@ -36,10 +36,10 @@ A visit, step by step
    the :term:`handler`, re-renders only the components that read the :term:`state` that changed, and
    answers with :term:`patches <patch>`. The runtime applies them to the page in place.
 
-3. **The server pushes changes.** Some changes do not start with a click: a background task, a
-   ``Suspense`` block that finished loading, another tab of the same browser that changed session
-   data. The server sends those patches down the :term:`push stream`, which the runtime opened
-   when the page needed one: server-sent events by default, a WebSocket with ``App(websocket=True)``.
+3. **The server pushes changes.** Some changes do not start with a click: a background task, a ``Suspense`` block that
+   finished loading, another tab of the same browser that changed session data (with ``App(live_session=True)``). The
+   server sends those patches down the :term:`push stream`, which the runtime opened when the page needed one:
+   server-sent events by default, a WebSocket with ``App(websocket=True)``.
 
 4. **Code calls a service.** Server components call a :term:`service` in the same process
    (``self.use(Service)``). Everything else, including :term:`client components <client component>`,
@@ -83,7 +83,8 @@ What lives where
 What this means for you
 -----------------------
 
-* **Handlers and renders run on the server.** Their code, secrets and data never reach the browser.
+* **Handlers and renders run on the server.** Their code, secrets and data never reach the browser (only the code of a
+  client component does).
   Only what you render is sent.
 * **State belongs to a page view.** ``State`` on a component lasts as long as that visit; for
   anything that must outlive it, use the session or a database.
@@ -114,12 +115,12 @@ Glossary
       when the browser reports an :term:`event`; the browser only knows an opaque id for it.
 
    page view
-      One visit to an interactive page: the page instance and its tree of components, with their
-      state, held in the memory of one :term:`worker` under a random id. Opening the page again, in
-      the same tab or another, makes a new page view. A page view is dropped after
-      ``Limits.page_ttl`` idle seconds, when its session holds more than ``pages_per_session``
-      views, or when the pools are full (see :class:`~rational.Limits`). Pages with no event handlers
-      have no page view: their HTML is rendered and forgotten.
+      One visit to an interactive page: the page instance and its tree of components, with their state, held in the
+      memory of one :term:`worker` under a random id. Opening the page again, in the same tab or another, makes a new
+      page view. A page view is dropped after ``Limits.page_ttl`` idle seconds, when its session holds more than
+      ``pages_per_session`` views or its address more than ``pages_per_ip``, or when the pools are full (see
+      :class:`~rational.Limits`). Pages with no event handlers have no page view: their HTML is rendered and
+      forgotten.
 
    event
       What the browser reports about something the visitor did: a click, an input, a submit. It is one
@@ -136,7 +137,7 @@ Glossary
       so nothing reloads.
 
    runtime
-      ``runtime.js``, the small script (about 19 KiB gzipped) that pages with events load. It sends
+      ``runtime.js``, the small script (about 22 KiB gzipped) that pages with events load. It sends
       events, applies patches, opens the :term:`push stream` and handles client-side navigation.
       Static pages do not load it.
 
@@ -144,7 +145,8 @@ Glossary
       The connection over which the server sends :term:`patches <patch>` the browser did not ask for:
       server-sent events at ``/_rational/stream``, or a WebSocket at ``/_rational/ws`` with
       ``App(websocket=True)``. A page opens one only when it needs one (background tasks,
-      ``Suspense``, session data that other tabs can change). A page view holds at most four.
+      ``Suspense``, or session data that other tabs can change, with
+      ``App(live_session=True)``). A page view holds at most four.
 
    session
       What the server remembers about one browser, found through the ``rw_sid`` cookie: who is signed in
@@ -202,8 +204,8 @@ Glossary
 
    bus
       A channel for short text messages between :term:`workers <worker>`: ``publish(channel, text)``
-      and ``subscribe(channel, callback)``. ``MemoryBus`` works inside one process, ``RedisBus``
-      across several. The app uses it for live sessions and WebSocket rooms.
+      and ``subscribe(channel, callback)``. ``MemoryBus`` works inside one process, ``RedisBus`` or
+      ``PostgresBus`` across several. The app uses it for live sessions and WebSocket rooms.
 
 Next
 ----

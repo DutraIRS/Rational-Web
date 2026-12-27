@@ -4,6 +4,14 @@
 .. literalinclude:: steps/step4.py
    :caption: guestbook.py
 
+Before, with no style of our own and the default theme:
+
+.. live:: steps/step3.py
+
+After, with the theme ``soft``, a few styles and a layout. The button *Dark mode* works here too:
+
+.. live:: steps/step4.py
+
 Themes
 ------
 
@@ -12,6 +20,13 @@ Themes
 with light and dark variants. ``js.toggle_theme()`` switches between them **in the browser**,
 with no server round trip, and remembers the choice in a cookie.
 
+Here is the same guestbook with a menu to choose the theme. Only the name in ``App(theme=...)`` differs:
+
+.. live:: steps/step4.py
+   :theme: any
+
+The :doc:`../themes` shows all six side by side, and how to make your own.
+
 Styles are values
 -----------------
 
@@ -19,7 +34,31 @@ Styles are values
 styles, with ``b`` winning. Values can be theme tokens (``"primary"``, ``"lg"``), numbers
 (pixels) or any CSS value. Pseudo-states such as ``hover=Style(...)`` nest naturally.
 
-Each element gets exactly one generated class, and identical styles share it. You never fight
+These are the two styles of the guestbook, added one at a time. Point at the last card to see its shadow:
+
+.. live::
+
+   QUOTE = Style(font_size="lg", line_height=1.6)
+   ACCENT = Style(border_left="4px solid var(--rw-color-primary)", hover=Style(shadow="md"), transition=True)
+
+   Column(
+       Card(Text("No style")),
+       Card(Text("With QUOTE on the text", style=QUOTE)),
+       Card(Text("With QUOTE on the text and ACCENT on the card", style=QUOTE), style=ACCENT),
+   )
+
+And this is a merge. The second card takes everything from ``ACCENT`` but the colour of its line:
+
+.. live::
+
+   ACCENT = Style(border_left="4px solid var(--rw-color-primary)", background="surface_alt")
+   WARNING = ACCENT | Style(border_left="4px solid var(--rw-color-warning)")
+
+   Row(Card("ACCENT", style=ACCENT), Card("WARNING", style=WARNING))
+
+:doc:`../styling` has a picture of every colour, size, corner and shadow you can name.
+
+Each styled element gets exactly one generated class, and identical styles share it. You never fight
 CSS specificity.
 
 Responsive without media queries…
@@ -34,6 +73,11 @@ adapts to any screen without a single breakpoint.
 ``Row(collapse="mobile")`` puts the form beside the messages on wider screens and stacks them
 on phones. ``viewport={"mobile": Style(width="100%")}`` changes a style below 640px. The names
 (``mobile``, ``tablet``, ``narrow``, ``desktop``, ``sm`` … ``xl``) are listed in :doc:`../styling`.
+
+This is the guestbook on a phone, 360px wide. Compare it with the ones above:
+
+.. live:: steps/step4.py
+   :width: 360
 
 Resize your browser window to watch the layout adapt.
 

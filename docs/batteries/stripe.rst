@@ -24,26 +24,24 @@ the REST API directly (``pip install`` nothing extra)::
             if order["payment_status"] != "unpaid":      # a bank debit completes the checkout before it pays
                 ...
 
-``stripe.checkout_url`` signs the parameters, so nothing is sent to Stripe while the page
-renders and the link cannot be altered. Given the page's context it works only in this visitor's
-session (required for a link that names a ``customer``), and it expires after an hour
-(``Stripe(link_ttl=...)``). Prefetches and requests from other pages' ``<img>`` tags are refused, so
-only a click creates a Checkout Session, and one address may do so 60 times a minute
-(``Stripe.checkout_rate``). To create one from a ``POST`` instead, call
-``await stripe.checkout(...)`` in an event handler and ``raise redirect(session["url"])``.
-``stripe.portal(customer_id, return_url=...)`` creates a customer portal session; other keywords go
-to the API as given — ``configuration="bpc_123"`` for a portal configuration you made, or
-``flow_data={"type": "payment_method_update"}`` to send the visitor straight to one flow.
-``stripe.customer(id)`` and ``stripe.subscription(id, expand=[...])`` read a customer and a
-subscription (``expand=["default_payment_method"]`` fills in the card on file), and
-``await stripe.request(method, path, **params)`` calls any other endpoint of the REST API with the
-same parameter encoding and ``StripeError`` when Stripe refuses.
-``base_url`` makes site paths (``/done``) absolute everywhere; without it they must be absolute
-URLs, except in ``--dev`` (a request's ``Host`` header can be forged, and would choose where Stripe
-sends the customer back). Webhook handlers run only after the ``Stripe-Signature`` header is checked
-against the raw request body, and calls signed more than five minutes earlier are refused; a call
-replayed within those five minutes is not. Without ``webhook_secret`` every webhook call is refused. Point Stripe at ``https://shop.example/stripe/webhook``. Stripe may send
-an event more than once: make handlers idempotent (record ``event["id"]``).
+``stripe.checkout_url`` signs the parameters, so nothing is sent to Stripe while the page renders and the link cannot
+be altered. Given the page's context it works only in this visitor's session (required for a link that names a
+``customer``), and it expires after an hour (``Stripe(link_ttl=...)``). Prefetches and requests from other pages'
+``<img>`` tags are refused, so only a click creates a Checkout Session, and one address may do so 60 times a minute
+(``Stripe.checkout_rate``). To create one from a ``POST`` instead, call ``await stripe.checkout(...)`` in an event
+handler and ``raise redirect(session["url"])``. ``stripe.portal(customer_id, return_url=...)`` creates a customer
+portal session; other keywords go to the API as given — ``configuration="bpc_123"`` for a portal configuration you
+made, or ``flow_data={"type": "payment_method_update"}`` to send the visitor straight to one flow.
+``stripe.customer(id)`` and ``stripe.subscription(id, expand=[...])`` read a customer and a subscription
+(``expand=["default_payment_method"]`` fills in the card on file), and ``await stripe.request(method, path,
+**params)`` calls any other endpoint of the REST API with the same parameter encoding and ``StripeError`` when Stripe
+refuses. ``base_url`` makes site paths (``/done``) absolute everywhere; without it they must be absolute URLs, except
+for ``checkout_url`` links in ``--dev`` (a request's ``Host`` header can be forged, and would choose where Stripe
+sends the customer back). Webhook handlers run only after the ``Stripe-Signature`` header is checked against the raw
+request body, and calls signed more than five minutes earlier are refused; a call replayed within those five minutes
+is not. Without ``webhook_secret`` every webhook call is refused. Point Stripe at
+``https://shop.example/stripe/webhook``. Stripe may send an event more than once: make handlers idempotent (record
+``event["id"]``).
 
 Events can also arrive in another order than things happened, or late: one that says "the plan is Basic" can come after the
 one that says "Pro". Do not store what a subscription's event says. Take its id, and ask for how things are now::
@@ -75,7 +73,7 @@ call that moves money an ``idempotency_key``, and send it again with the same on
 
 Stripe does it once, and answers a repeat with the first answer for at least 24 hours, errors included. The other
 parameters must be the same too. ``stripe.checkout(..., idempotency_key=...)`` gives an order one payment page
-however often you ask for it, so it cannot be paid twice.
+however often you ask for it within 24 hours. After that, check that the order is not paid before you ask again.
 
 Trying it on your machine
 -------------------------

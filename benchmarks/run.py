@@ -146,19 +146,20 @@ async def main(seconds: float) -> None:
         import json
 
         m = json.loads(manifest[0])
+        handler = page.text.split('data-rw-on-click="')[1].split('"')[0]
 
         async def click() -> None:
             nonlocal m
-            body = {"v": 1, "page": m["page"], "rev": m["rev"], "handler": "c1.1", "payload": {}}
+            body = {"v": 1, "page": m["page"], "rev": m["rev"], "handler": handler, "payload": {}}
             r = await client.post("/_rational/event", json=body, headers={"X-RW-CSRF": m["csrf"]})
-            assert r.status_code == 200, f"event failed: {r.status_code} {r.text}"
+            assert r.status_code == 200 and "error" not in r.json(), f"event failed: {r.status_code} {r.text}"
             m["rev"] = r.json()["rev"]  # feed the returned revision back: every click must succeed
 
         rps, s = await throughput(click, seconds)
         rows.append(("Rational: event round trip (click -> patch)", rps, pct(s, 50), pct(s, 95)))
         event_response = await client.post(
             "/_rational/event",
-            json={"v": 1, "page": m["page"], "rev": m["rev"], "handler": "c1.1", "payload": {}},
+            json={"v": 1, "page": m["page"], "rev": m["rev"], "handler": handler, "payload": {}},
             headers={"X-RW-CSRF": m["csrf"]},
         )
         assert event_response.status_code == 200, "the event response must be a successful round trip"
@@ -191,7 +192,7 @@ async def main(seconds: float) -> None:
     print(f"| Render + serialize a 1,000-row keyed table | {big:.1f} ms |")
     print(f"| Compile a new `Style` (cold) | {cold:.1f} µs |")
     print(f"| Compile a seen `Style` (cached) | {warm:.1f} µs |")
-    print("\n| Bytes on the wire | Raw | gzip |\n|---|---:|---:|")
+    print("\n| Size | Raw | gzip |\n|---|---:|---:|")
     for label, data in [
         ("`runtime.js` (only on interactive pages)", runtime_js),
         ("`islands.js` (only on pages with client components)", app.islands_js.encode()),

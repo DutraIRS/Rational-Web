@@ -17,8 +17,8 @@ How to upgrade
 4. **Upgrade all workers together.** Several releases changed what stores and the bus hold (below), so two
    versions side by side do not share records.
 
-The versions below are in the order you meet them. If you skip a release, do the steps of every release you
-skipped.
+The versions below are newest first. If you skip a release, do the steps of every release you skipped, from the
+oldest up.
 
 Version 0.7.0b2
 ---------------
@@ -47,7 +47,7 @@ What can stop an app that worked:
   ``-> Any`` sends everything, as before.
 * **Submitted choices are checked.** A form with a ``Select``, ``RadioGroup``, ``CheckboxGroup`` or ``Combobox`` is
   refused if it sends a value that the page did not offer (:ref:`offered-choices`). If a script of yours adds options
-  in the browser, pass ``any_value=True`` to that control.
+  in the browser, pass ``any_value=True`` to that control (``allow_custom=True`` to a ``Combobox``).
 * **A quick second click can be refused.** An event runs the function and the row it was sent for, or nothing
   (:ref:`handler-identity`). A double click on "Follow" follows; it used to follow and unfollow. In ``--dev``, a warning
   names the lists that still need ``key=``.
@@ -72,7 +72,7 @@ changed; it has been refreshed", and works from then on.
 Version 0.7.0a1
 ---------------
 
-From 0.6.2a1. A security review, five new components and stores, and no renamed API. **Upgrade if visitors can
+From 0.6.2a1. A security review, two new components, a job store in SQL, and no renamed API. **Upgrade if visitors can
 sign in to your app**: ``CHANGELOG.md`` lists what an attacker could do before, under Security.
 
 Check your deployment:
@@ -160,8 +160,7 @@ Things that now fail or refuse where they used to pass:
   ``auth="admin"``, raises a ``ValueError`` where it is declared. It used to protect nothing. Write
   ``auth=role("admin")`` (:doc:`roles`).
 * **A visitor without the role gets 403**, and roles are checked on every request, including open streams.
-* **Radio groups, comboboxes, date pickers and data grids check on the server** that the value was one they
-  offered (or a date in range, or a sortable column). A value built by hand in a test must be a valid one.
+
 
 Limits that now count more:
 

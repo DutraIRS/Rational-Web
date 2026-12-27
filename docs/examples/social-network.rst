@@ -36,7 +36,7 @@ Composite primary keys make "follow twice" and "like twice" impossible at the da
    :pyobject: SocialService._views
 
 Authors come in one ``selectinload`` query, like counts in one ``GROUP BY``, and your likes in
-one ``IN`` query, whether the timeline has 5 posts or 500. The test suite counts the SQL
+one ``IN`` query, whether a list has 5 posts or 100. The test suite counts the SQL
 statements to prove it.
 
 3. Local updates

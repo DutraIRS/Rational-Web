@@ -17,7 +17,7 @@ API::
 
     await mailer.send(customer.email, "Your receipt", Receipt(order=order))
 
-* Email clients ignore stylesheets and CSS variables, so each element's ``Style`` is written into
+* Some email clients ignore stylesheets, and many ignore CSS variables, so each element's ``Style`` is written into
   its ``style`` attribute with the theme's (light) colors and sizes filled in. Hover and
   responsive variants are left out. ``Column`` and ``Row`` need no flexbox there: they are written as blocks and as a table,
   because Gmail shows a flex column as a row. A ``Grid`` is below each other where the client knows no grid. A string body is sent as it is (trusted HTML).

@@ -1,7 +1,8 @@
 5. A database, a service and an API
 ===================================
 
-Messages vanish when the server restarts. Let's store them with SQLAlchemy:
+Messages vanish when the server restarts. Let's store them with SQLAlchemy. The page keeps almost the look of the last
+step; what changes is where its messages come from.
 
 The complete file is at the end of this page; here are the new parts.
 
@@ -48,7 +49,12 @@ Business rules
 
 ``raise FieldError("message", "Links are not allowed")`` rejects input for a reason a type
 can't express. The message appears under the field, exactly like validation errors, and the
-API answers ``422`` with the same details.
+API answers ``422`` with the same details. The visitor sees:
+
+.. live::
+   :theme: soft
+
+   Textarea("Message", value="Visit https://spam.example", rows=2, error="Links are not allowed")
 
 The complete file
 -----------------

@@ -25,7 +25,7 @@ from rational import (
     js,
 )
 
-app = App(title="Guestbook", theme="soft")  # a preset: modern, minimal, soft or professional
+app = App(title="Guestbook", theme="soft")  # a preset: modern, minimal, soft, professional, retro or eink
 
 
 _ids = count(1)

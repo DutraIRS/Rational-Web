@@ -7,6 +7,10 @@ guestbook entries, each in its own card:
 .. literalinclude:: steps/step2.py
    :caption: guestbook.py
 
+Save the file, and the browser shows:
+
+.. live:: steps/step2.py
+
 Props
 -----
 
@@ -29,6 +33,7 @@ Primitives you will use most
 * Layout: ``Container``, ``Row``, ``Column``, ``Grid``, ``Card``
 * Forms: ``Form``, ``Input``, ``Textarea``, ``Select``, ``Checkbox``, ``Button``
 
-They are listed in the :doc:`../api`. For anything else, ``h("tag", ...)`` builds any element.
+The :doc:`../gallery` shows what each looks like, and the :doc:`../api` lists their arguments. For anything else,
+``h("tag", ...)`` builds any element.
 
 Next: :doc:`03-state-and-events`.

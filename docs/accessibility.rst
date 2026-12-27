@@ -7,15 +7,16 @@ you, what is left to you, and what has been tested.
 What you get
 ------------
 
-* **Names and descriptions.** Every control has a visible label, and its help and error text are tied to it. ``Image``
-  needs an ``alt`` and ``DataGrid`` a ``caption``.
+* **Names and descriptions.** Every control has a label, visible unless you pass ``hide_label=True``, and its help and
+  error text are tied to it. ``Image`` needs an ``alt`` and ``DataGrid`` a ``caption``.
 * **The keyboard.** Everything that can be clicked can be reached with :kbd:`Tab`, and shows that it has the focus.
   Tabs, menus and radio groups are one stop each; the arrow keys move inside them. ``Modal`` keeps the focus and
   gives it back when it closes, and a ``SortableList`` item can be picked up and moved with the keys.
 * **What changed.** After a refused form, the focus goes to the first field with an error. ``Toasts``, the summary of a
   ``DataGrid`` and field errors are read out when they change. After client-side navigation, the focus goes to the new
   page's content.
-* **Contrast.** Text in every theme, light and dark, is at least 4.5:1 against what it stands on.
+* **Contrast.** Text in every theme, light and dark, is at least 4.5:1 against what it stands on (disabled
+  controls are fainter, which WCAG allows).
 * **The visitor's settings.** Themes follow the system's dark mode, stand still for *reduced motion*, and keep
   their states visible in *forced colors* (the contrast themes of Windows).
 
@@ -39,23 +40,24 @@ What has been tested
 
 On every change, with Chromium, Firefox and WebKit:
 
-* axe-core (WCAG 2.2 A and AA, and its best practices) over every component in every theme, light and dark, with a menu
-  and a dialog open; the admin panel; signing up, signing in and settings in the ``user-platform`` example; and the first
-  page of the other examples.
+* axe-core (WCAG 2.2 A and AA, and its best practices) over almost every component in every theme, light and dark,
+  with a menu and a dialog open; the admin panel; signing up, signing in and settings in the ``user-platform``
+  example; and the first page of the other examples except ``marketplace``.
 * A page 320 pixels wide (400% zoom), reduced motion, forced colours (not in WebKit: Safari has none), and what
   the :kbd:`Tab` key reaches.
 * Where the focus goes and what is announced after an error, a toast and a page change.
 
-Before a release, with real screen readers: **NVDA** on Windows (Chromium and Firefox) and **VoiceOver** on macOS (Chromium and
-WebKit, the engine of Safari). A program presses the keys and writes down every word that is said
-(``tests/screenreader``). It goes through a refused form and a sent one, toasts, a page change, every kind of field, tabs, a
-menu, a dialog, a ``Disclosure``, a ``SortableList``, a ``DataGrid``, signing up in the ``user-platform`` example, and adding a
-row in the admin panel. This is what they do not say:
+Before a release, with real screen readers: **NVDA** on Windows (Chromium and Firefox) and **VoiceOver** on macOS
+(Chromium and WebKit, the engine of Safari). A program presses the keys and writes down every word that is said
+(``tests/screenreader``). It goes through a refused form and a sent one, toasts, a page change, most kinds of field,
+tabs, a menu, a dialog, a ``Disclosure``, a ``SortableList``, a ``DataGrid``, signing up in the ``user-platform``
+example, and adding a row in the admin panel. This is what they do not say:
 
 * VoiceOver in Chromium says nothing when a Move button of a ``SortableList`` was pressed. The row did move, and its place is read
   at the next key. Moving with Space and the arrow keys is read at every step, and so are the buttons in Safari.
 * NVDA uses Space and the arrow keys itself while it reads a page. There, the Move buttons are the way to sort.
 * VoiceOver in WebKit reads a date field of ``DatePicker`` as "month" and a number, without its label.
+* VoiceOver in WebKit says that a ``Disclosure`` was opened only when asked.
 
 What has not
 ------------

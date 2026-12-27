@@ -48,7 +48,7 @@ and starts no session.
 The HTTP response is set the same way: ``status`` (``404`` or ``410`` for missing or removed
 content, the page still rendering), ``cache_control`` (``"public, max-age=3600"``; the default is
 ``no-cache``) and ``etag`` (the browser gets ``304 Not Modified`` when its copy matches). A page
-that loads the browser runtime is always ``no-store``, because it carries a page id and CSRF token
+with event handlers is always ``no-store``, because it carries a page id and CSRF token
 for one visitor, and a response that sets a cookie is never cached for others. Without a
 ``cache_control`` of its own, a page answered to someone who sent a cookie or an ``Authorization`` header is
 ``private, no-cache``, because it may show who they are; so is a page with ``auth=``, whatever it declares. A page with only
@@ -131,7 +131,7 @@ in one handler are batched into one call. Values set in ``mount()`` are the star
 ``bind=self.bind("name")`` ties a form control to a ``State`` attribute both ways: the control shows
 the value, and what the user enters is converted to the attribute's type (``int``, ``float``,
 ``bool``, ``str``) and stored. Input that is not valid yet is ignored. ``Input``, ``Textarea``,
-``Select`` and ``Checkbox`` accept it::
+``Select``, ``Checkbox`` and the pickers of :doc:`more-components` accept it::
 
     Input("Age", type="number", bind=self.bind("age"))
 
@@ -172,9 +172,9 @@ The row is known by its ``key=`` or, without one, by what its handler captured::
 The rest of what a handler captured may change in the meantime: with
 ``lambda text=self.text: self.add(text)``, a click that was sent before the last key press adds the new text.
 
-Two things say nothing about the row: its number (``lambda i=i: self.delete(i)``), and an object without an ``id`` or
-``pk`` attribute. Then a click can reach the row that moved there. ``--dev`` warns when such a list changes, and names
-the component and the handler. Pass ``key=``.
+Two things say nothing about the row: its number (``lambda i=i: self.delete(i)``), and a plain object (not a dict, a
+dataclass or a Pydantic model) without an ``id`` or ``pk`` attribute. Then a click can reach the row that moved there.
+``--dev`` warns when such a list changes, and names the component and the handler. Pass ``key=``.
 
 Events
 ------
@@ -219,7 +219,7 @@ labels, constraints and validation come from one place::
        password: str = Field(min_length=8)
        age: int = Field(ge=18)
        newsletter: bool = False
-       role: Role = Role.guest          # an Enum or Literal of strings becomes a select
+       role: Role = Role.guest          # an Enum or Literal of strings: radio buttons up to four, else a select
 
    def join(self, data: Signup): ...    # validated before it runs
    ModelForm(Signup, on_submit=self.join, submit_label="Join")
@@ -264,11 +264,11 @@ and ``confirm``, ``optimistic`` and the theme and locale operations take none:
 * visibility: ``show``, ``hide``, ``toggle`` (the ``hidden`` attribute) and ``remove``
 * content: ``set_text``, ``set_value`` (fires ``input``), ``copy`` (clipboard), ``scroll_to``
 * dialogs: ``open_dialog`` and ``close_dialog`` (a native ``<dialog>``, closing the nearest one by default)
-* ``focus``, ``confirm``, ``optimistic``, ``set_theme``, ``toggle_theme``
+* ``focus``, ``confirm``, ``optimistic``, ``set_theme``, ``toggle_theme``, ``set_locale``
 
 For logic that runs in the browser, write a :doc:`client component <client-components>`. The server
 only patches what changed, so a client-side
-change survives re-renders that don't touch the same attribute or text; if the server does change
+change survives re-renders that don't touch the same attribute, text or list of children; if the server does change
 it (or replaces the element), the server wins.
 
 What a visitor typed, ticked or chose survives in the same way, and so does a section they opened: a message
@@ -297,12 +297,12 @@ Left/Right/Home/End. A menu opens with Enter, Space or the arrow keys, moves wit
 arrows/Home/End, and closes with Escape (focus returns to its button), Tab or an outside click.
 
 ``Modal`` gets focus trapping, a backdrop and Escape from the browser. ``Tabs`` renders every
-panel and shows the selected one; a server re-render that changes the tabs resets the selection.
+panel and shows the selected one; a server re-render that adds or removes tabs resets the selection.
 Toasts are dismissed in the browser; render them from state to show one on demand. ``id`` values
 must be unique on the page and CSS-safe.
 
 ``RadioGroup``, ``DatePicker``, ``Combobox`` and ``DataGrid`` are described in :doc:`more-components`.
-``ModelForm`` uses ``RadioGroup`` for a required ``Literal`` or ``Enum`` of up to four strings and
+``ModelForm`` uses ``RadioGroup`` for a ``Literal`` or ``Enum`` of up to four strings that cannot be ``None``, and
 ``DatePicker`` for a ``date`` field.
 
 Error boundaries
@@ -319,7 +319,7 @@ fail in ``ErrorBoundary``, and only that part is replaced, by ``fallback``::
   renders again; the rest of the page keeps working. The nearest boundary catches, and a fallback that fails
   goes to the next boundary out.
 * ``fallback`` is anything a component may render, or a function ``fallback(error, retry)``. ``retry()``
-  renders the children again, starting the failed ones over with fresh state.
+  renders the children again, all of them with fresh state.
 * Without a ``fallback``, a short message says that this part of the page could not be shown, translated
   like the framework's other messages (``rw.boundary.failed``); in debug mode the exception follows it.
 * The exception is logged with the component and path it came from, and ``on_error(error)`` is called

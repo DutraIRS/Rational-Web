@@ -2,7 +2,7 @@ Passkeys
 ========
 
 A passkey signs someone in with their device's own lock (fingerprint, face or PIN) instead of a password.
-The device keeps a private key that never leaves it, and the site stores only the public key, so there is
+The device keeps a private key that your site never sees, and the site stores only the public key, so there is
 nothing to steal from your database and nothing to type into a fake site. Passkeys made on a phone sync
 through iCloud Keychain or Google Password Manager. :class:`~rational.passkeys.Passkeys` makes them and checks
 them (WebAuthn); it needs ``pip install "rational[crypto]"``.
@@ -82,12 +82,12 @@ Give ``allow=`` the passkeys of one account to offer only those (after the perso
 When it fails
 -------------
 
-Every refusal is a :class:`~rational.passkeys.PasskeyError`: the person cancelled the dialog, the device
-already has a passkey, the browser has none, or the answer is not right. Its message is in the visitor's
-language (the messages ``rw.passkey.*``, see :doc:`/i18n`). A handler that does not catch it lets the framework
-show the message next to the button, as for any error in an event handler; one that catches it can show
-``self.context.localize(e.message)`` itself. Setting state renders the button again, with a new challenge, so
-the next click is a fresh try.
+Every refusal is a :class:`~rational.passkeys.PasskeyError`: the person cancelled the dialog, the device already has a
+passkey, the browser has none, or the answer is not right. Its message is in the visitor's language (the messages
+``rw.passkey.*``, see :doc:`/i18n`). A handler that does not catch it lets the framework show the message in a notice
+at the bottom of the window, as for any error in an event handler; one that catches it can show
+``self.context.localize(e.message)`` itself. Setting state renders the button again, with a new challenge, so the next
+click is a fresh try.
 
 What is checked
 ---------------
@@ -100,7 +100,7 @@ What is checked
 * **The person.** The device must say it checked them (fingerprint, face or PIN), not only that someone
   touched it.
 * **The key.** A sign-in is signed with the passkey's private key; ES256, Ed25519 and RS256 keys are
-  accepted. A counter that goes backwards means the key was copied, and is refused. (Synced passkeys always
+  accepted. A counter that does not go up means the key may have been copied, and is refused. (Synced passkeys always
   say 0, which is fine.)
 
 Attestation, the device maker's certificate, is not requested: it says which device made a passkey, which

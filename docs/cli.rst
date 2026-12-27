@@ -80,7 +80,7 @@ Development mode
 This needs a name uvicorn can import again, so it works when the app is a variable at the top of the file you
 run (``app = App()``), or when you start it with ``python -m rational``. In any other case, and with
 ``--no-reload``, the banner says ``hot reload off`` and why. If the app cannot be imported at all, ``python -m rational`` keeps a server up that shows the
-error, and reloads when you fix the file; ``--prod`` raises the error instead.
+error, and, if you named a ``.py`` file, reloads when you fix it; ``--prod`` raises the error instead.
 
 **The page keeps its state.** After a restart the browser reloads the page by itself, and it comes back as
 you left it, with the new code: you are still signed in, the page's state is put back (the counter you
@@ -123,7 +123,7 @@ Production mode
 
 ``--workers`` starts that many processes. Page views live in the memory of one process, so with more than one,
 give the app sticky sessions at the load balancer or ``App(page_snapshots=...)``: the banner reminds you when
-it has neither. See :doc:`/howto/workers`. Several workers need an app that can be imported again by name: use
+it has no page snapshots. See :doc:`/howto/workers`. Several workers need an app that can be imported again by name: use
 ``python app.py`` with ``app`` defined in that file, or ``python -m rational module:app --prod``. Otherwise
 the command stops with a message saying so.
 

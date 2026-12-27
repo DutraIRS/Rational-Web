@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "_ext"))
 
 import logging
 
@@ -14,7 +15,9 @@ import rational
 
 # a11y_pygments, which the theme loads for its code colours, calls logging.basicConfig(level=INFO) when it is
 # imported; Alembic then prints a line for each of its plugins while autodoc reads rational.backend.migrations.
-logging.getLogger("alembic").setLevel(logging.WARNING)
+# The previews (docs/_ext/live.py) would print two for each page they ask for.
+for name in ("alembic", "httpx2", "rational"):
+    logging.getLogger(name).setLevel(logging.WARNING)
 
 project = "Rational Web"
 author = "Iago Riveiro Santos Dutra"
@@ -26,6 +29,7 @@ extensions = [
     "sphinx.ext.autodoc",
     "sphinx.ext.intersphinx",
     "sphinx.ext.viewcode",
+    "live",  # docs/_ext/live.py: previews of the examples
 ]
 
 autodoc_member_order = "bysource"

@@ -2,9 +2,17 @@
 
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
-[Semantic Versioning](https://semver.org/) (pre-1.0: minor versions may break the API).
+[Semantic Versioning](https://semver.org/) (before 0.7.0b2, minor versions could break the API).
 
 ## [Unreleased]
+
+### Added
+- The docs show what the code makes. New pages: a theme gallery, with every preset in light and dark, and a component
+  gallery, with every component that has a look and its code. The styling page has a picture of each colour, size,
+  corner and shadow, and the quickstart, the tutorial and the crash courses show the page that their code makes. The
+  previews are drawn by Rational Web when the docs are built, and a menu changes the theme of most of them.
+- Every statement in the docs was checked against the code, and about a hundred were corrected: among them how long a
+  session lasts, the size of the browser scripts, and what the network answers when a role is missing.
 
 ## [0.7.0b2] - 2026-12-25
 

@@ -39,7 +39,7 @@ notifications page is a few lines:
 
 :class:`~rational.notifications.NotificationBell` is a link with the unread count, for the header of every
 page. It updates by itself as notifications arrive, from any request or background job, and on every worker
-when the app has a bus (``App(bus=...)``, see :doc:`/running`):
+when the app has a bus (``App(bus=...)``, see :doc:`/running`) and a shared store (``SQLNotificationStore``, below):
 
 .. code-block:: python
 
@@ -99,8 +99,8 @@ Web push reaches a device with your site closed. It needs three things:
           )
 
    A refusal is a :class:`~rational.webpush.PushError` with a message in the visitor's language
-   (``rw.push.*``); left uncaught, it is shown next to the button. Browsers ask for permission only after a
-   click, never on page load. Safari on iPhone shows web push only
+   (``rw.push.*``); left uncaught, it is shown in a notice at the bottom of the window. The button asks for
+   permission only after a click, as Firefox and Safari require. Safari on iPhone shows web push only
    for apps added to the home screen.
 
 Each of the user's devices is a subscription; ``send`` pushes to all of them, and forgets the ones the push

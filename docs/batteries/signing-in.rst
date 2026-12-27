@@ -19,9 +19,9 @@ sign-ins waits its turn; plain ``hash_password`` and ``verify_password`` are for
 so the time a failed sign-in takes does not tell who has an account.
 
 ``session.login(user_id)`` and ``session.logout()`` are all a browser app needs: the session cookie is
-``HttpOnly``, and every event and API call is CSRF-checked. ``auth="required"`` on a page or a
-``@remote`` method refuses anonymous visitors. To load the user object once per request, install an
-authenticator::
+``HttpOnly``, and every event, and every API call other than a ``GET``, is CSRF-checked.
+``auth="required"`` on a page or a ``@remote`` method refuses anonymous visitors. To load the user object once per
+request, install an authenticator::
 
     from rational.backend import Repository
 

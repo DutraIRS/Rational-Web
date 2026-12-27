@@ -59,8 +59,9 @@ What each part does:
    the paths your ``@app.socket(...)`` classes use. Idle WebSockets stay open because uvicorn pings
    every 20 seconds by default.
 ``client_max_body_size``
-   nginx refuses bodies over 1 MiB with a 413 before the app sees them. ``Limits.max_request_bytes``
-   (10 MiB) is the app's own limit; match the two if you accept uploads.
+   nginx refuses bodies over 1 MiB with a 413 before the app sees them. The app's own limits are
+   ``Limits.max_request_bytes`` and, for the files of a ``FileInput``, ``Limits.max_upload_bytes`` (10 MiB each): match
+   nginx to the larger.
 
 The Compose file
 ----------------

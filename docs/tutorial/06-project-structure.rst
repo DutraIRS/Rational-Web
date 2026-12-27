@@ -75,9 +75,10 @@ layout (an ``app.py``, pages on a ``Router``, a test). See :doc:`../cli`.
 Migrations
 ----------
 
-``create_tables`` makes missing tables, but it never changes one that exists. Once the guestbook has real
-entries, you change its tables with migrations. ``Database(..., metadata=Base.metadata)`` in
-``models/database.py`` is what lets ``rational db`` compare your models with the database:
+``create_tables`` makes missing tables, but it never changes one that exists. Once the guestbook has real entries, you
+change its tables with migrations. ``Database(..., metadata=Base.metadata)`` in ``models/database.py`` is what lets
+``rational db`` compare your models with the database. Delete ``guestbook.db`` first (or point ``DATABASE_URL`` at an
+empty database): ``create_tables`` has already made the table there, so the first revision would be empty.
 
 .. code-block:: console
 

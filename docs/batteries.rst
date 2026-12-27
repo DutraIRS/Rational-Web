@@ -1,9 +1,9 @@
 Batteries: auth, payments, mail and more
 ========================================
 
-The pieces most apps need, built in, with safe defaults. None of them needs a package beyond
-Rational itself, except encryption and passkeys (``pip install "rational[crypto]"``) and the two-factor QR code
-(``pip install "rational[twofactor]"``). Each has its own page:
+The pieces most apps need, built in, with safe defaults. Some need an extra (``pip install "rational[...]"``):
+``crypto`` for encryption, passkeys, Sign in with Apple and web push, ``twofactor`` for the two-factor QR code, ``db``
+for data, the admin panel and the SQL stores, and ``redis`` for the Redis stores. Each has its own page:
 
 .. toctree::
    :maxdepth: 1

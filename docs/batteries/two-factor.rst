@@ -24,7 +24,7 @@ a code:
 
 .. code-block:: python
 
-   from rational import Column, FieldError, Form, Input, Page, State, Text
+   from rational import Column, FieldError, Form, Input, Page, State, Text, redirect
    from rational.security import Box
    from rational.twofactor import hash_recovery_code, new_recovery_codes
 
@@ -78,7 +78,7 @@ session, and the code page finishes with ``complete``, which signs them in when 
    class EnterCode(Page):
        def mount(self):
            if two_factor.pending(self.context.session) is None:
-               self.navigate("/login")   # nobody half signed in, or too late
+               raise redirect("/login")   # nobody half signed in, or too late
 
        @limit("5/minute", per="session")
        async def check(self, form: CodeForm):

@@ -2,15 +2,16 @@ Error reporting
 ===============
 
 ``app.on_error`` hooks receive every unhandled exception, from pages, event handlers, ``@remote``
-methods, jobs, a page's background tasks and sockets, with where it happened. That is where Sentry
-and similar services plug in::
+methods, raw endpoints, uploads, jobs, a page's background tasks and sockets, with where it happened.
+That is where Sentry and similar services plug in::
 
     import sentry_sdk
 
     @app.on_error
     def report(info):                         # an ErrorInfo
         with sentry_sdk.new_scope() as scope:
-            scope.set_tag("kind", info.kind)  # "page", "event", "remote", "job", "task" or "socket"
+            # "page", "event", "remote", "endpoint", "upload", "job", "task" or "socket"
+            scope.set_tag("kind", info.kind)
             scope.set_context("rational", info.extra)
             sentry_sdk.capture_exception(info.exc)
 

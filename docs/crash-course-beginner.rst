@@ -123,11 +123,10 @@ Then a **service** — your rules, in one place — reads and writes it:
 
 .. code-block:: python
 
-   from rational.backend import Service, remote
+   from rational.backend import Service
 
 
    class GuestbookService(Service):
-       @remote(method="GET")
        async def entries(self) -> list[Entry]:
            """Every entry, newest first."""
            ...
@@ -149,17 +148,18 @@ Concept 4 — Making it look right: styles
 CSS (the web's styling language) is expressed here as ``Style`` values — Python objects,
 composed with ``|``:
 
-.. code-block:: python
+.. live::
 
    from rational import Card, Style
 
    CARD = Style(padding="md", shadow="lg") | Style(border_left="4px solid var(--rw-color-primary)")
 
-   Card(..., style=CARD)
+   Card("A card with a style of its own", style=CARD)
 
 Named sizes (``"md"``, ``"lg"``), theme colours, ``viewport={"mobile": ...}`` for phones — the
 framework compiles clean CSS from it and reuses what it has already emitted. Start with the
-default theme; restyle later by changing values, not by learning a stylesheet language first.
+default theme; restyle later by changing values, not by learning a stylesheet language first. The
+:doc:`themes` and the :doc:`gallery` show what there is to choose from.
 
 Your first app, in one file
 ---------------------------
@@ -202,7 +202,7 @@ Your first app, in one file
 
 Save it, run ``python app.py --dev``, open http://127.0.0.1:8000. Edit the file: the server
 restarts and the browser reloads by itself; errors are shown with the failing line of your code
-and a hint. When it works, replace the input-and-button with the ``Form`` pattern above to get
+and, for common mistakes, a hint. When it works, replace the input-and-button with the ``Form`` pattern above to get
 validation, then follow the tutorial to add the database.
 
 Words you'll meet
@@ -218,7 +218,7 @@ Words you'll meet
    The server's memory of one visitor ("who is signed in"), keyed by a cookie the browser
    returns automatically. Rational Web creates and protects it for you.
 ``API``
-   Your service methods, callable as JSON over HTTP — free, documented at ``/api/docs``.
+   Service methods marked ``@remote``, callable as JSON over HTTP — free, documented at ``/api/docs``.
 ``CSS``
    The language of visual style; here, values you pass as ``style=``.
 

@@ -8,7 +8,8 @@ need. Every other example uses the project layout described in [the examples ove
 ## What it shows
 
 - `App`, `@app.page`, and primitives such as `Container`, `Card`, `Heading` and `Text`.
-- A page without event handlers ships **no JavaScript**: view the source, there is no `<script>`.
+- A page without event handlers ships **no JavaScript**: run it with `--prod` and view the source, there is no
+  `<script>`.
 
 ## Run it
 
