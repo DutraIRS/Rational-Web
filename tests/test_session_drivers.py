@@ -35,8 +35,10 @@ async def driver(request, tmp_path):
         yield driver
         await driver.client.aclose()
     else:
-        url = os.environ["RATIONAL_TEST_POSTGRES"] if kind == "postgres" else f"sqlite+aiosqlite:///{tmp_path / 's.db'}"
-        db = Database(url)
+        if kind == "postgres":
+            db = Database(os.environ["RATIONAL_TEST_POSTGRES"])
+        else:  # many writers wait for one file: on a slow disk, longer than SQLite's own 5 s
+            db = Database(f"sqlite+aiosqlite:///{tmp_path / 's.db'}", connect_args={"timeout": 60})
         yield SQLSessionDriver(db, table=f"sessions_{uuid.uuid4().hex[:8]}")  # a table per test
         await db.dispose()
 

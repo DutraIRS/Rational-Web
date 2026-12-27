@@ -87,5 +87,6 @@ def test_a_restart_reloads_the_page_with_its_state(browser, tmp_path, monkeypatc
     finally:
         stop(*second)
     # While the server was down, the live-reload check could not connect: the browser logs that.
-    assert [e for e in errors if "ERR_CONNECTION_REFUSED" not in e and "NetworkError" not in e] == []
+    refused = ("ERR_CONNECTION_REFUSED", "NetworkError", "Connection refused")  # Chromium, Firefox, WebKit
+    assert [e for e in errors if not any(text in e for text in refused)] == []
     page.close()
