@@ -3,7 +3,7 @@ Benchmarks
 
 Run them yourself::
 
-   python benchmarks/run.py            # ~30 s, prints a Markdown report
+   python benchmarks/run.py            # ~15 s, prints a Markdown report
    python benchmarks/run.py --quick
 
    python benchmarks/load.py           # many visitors at once, over real HTTP: see below
@@ -21,7 +21,7 @@ A real deployment adds the server's parsing and socket cost to every row equally
 Results
 -------
 
-Python 3.14.7, Windows 11, Intel Core (Tiger Lake), single process.
+Rational Web 0.7.0b2, Python 3.14.7, Windows 11, Intel Core (Tiger Lake), single process.
 
 .. list-table::
    :header-rows: 1
@@ -31,25 +31,25 @@ Python 3.14.7, Windows 11, Intel Core (Tiger Lake), single process.
      - p50
      - p95
    * - FastAPI baseline: prebuilt HTML string
-     - 4,659
-     - 0.18 ms
-     - 0.38 ms
+     - 2,713
+     - 0.35 ms
+     - 0.46 ms
    * - Rational: static page
-     - 1,918
-     - 0.43 ms
-     - 0.96 ms
-   * - Rational: interactive page (counter)
-     - 1,322
+     - 1,589
      - 0.59 ms
-     - 1.37 ms
+     - 0.88 ms
+   * - Rational: interactive page (counter)
+     - 1,187
+     - 0.79 ms
+     - 1.08 ms
    * - Rational: 100-row table page
-     - 342
-     - 2.70 ms
-     - 3.93 ms
+     - 355
+     - 2.68 ms
+     - 3.86 ms
    * - Rational: event round trip (click → patch)
-     - 1,454
-     - 0.60 ms
-     - 1.09 ms
+     - 1,192
+     - 0.81 ms
+     - 1.03 ms
 
 .. list-table::
    :header-rows: 1
@@ -57,33 +57,33 @@ Python 3.14.7, Windows 11, Intel Core (Tiger Lake), single process.
    * - Micro-benchmark
      - Result
    * - Render + serialize a 1,000-row keyed table
-     - 23.2 ms
+     - 18.0 ms
    * - Compile a new ``Style`` (cold)
-     - 24.3 µs
+     - 14.6 µs
    * - Compile a seen ``Style`` (cached)
-     - 0.7 µs
+     - 0.4 µs
 
 .. list-table::
    :header-rows: 1
 
-   * - Bytes on the wire
+   * - Size
      - Raw
      - gzip
    * - ``runtime.js`` (interactive pages only)
-     - 62.6 KiB
-     - 18.6 KiB
+     - 74.3 KiB
+     - 22.5 KiB
    * - ``islands.js`` (pages with client components only)
-     - 37.3 KiB
-     - 11.2 KiB
+     - 43.6 KiB
+     - 13.4 KiB
    * - Theme CSS (immutable, cached)
-     - 6.0 KiB
-     - 1.8 KiB
+     - 8.6 KiB
+     - 2.2 KiB
    * - Counter event response
      - 0.1 KiB
      - 0.1 KiB
    * - Dashboard example page
-     - 12.4 KiB
-     - 2.9 KiB
+     - 12.7 KiB
+     - 3.0 KiB
 
 Many visitors at once
 ---------------------
@@ -215,9 +215,10 @@ Open pages that the server updates
      - 98%
      - 382 MB
 
-There were no errors. An open page costs 30 to 60 KB with server-sent events and 50 to 110 KB with a WebSocket, so memory
-is not what ends first: at 2500 pages the processors are full, and a page gets about two updates in three seconds instead
-of three, still without an error. When everybody has left, the workers keep the memory for the next visitors: a second round with 2000 pages needed 7 to 11 MB more, not twice as much.
+There were no errors. An open page costs 60 to 90 KB with server-sent events and 100 to 170 KB with a WebSocket, so
+memory is not what ends first: at 2500 pages the processors are full, and a page gets about two updates in three
+seconds instead of three, still without an error. When everybody has left, the workers keep the memory for the next
+visitors: a second round with 2000 pages needed 7 to 11 MB more, not twice as much.
 
 Tabs on different workers
 ~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -263,12 +264,13 @@ Reading the numbers
 -------------------
 
 * A static page costs about 0.25 ms more than returning a prebuilt string: Rational keeps
-  ~41% of raw FastAPI throughput while rendering components and compiling CSS.
-* An interaction costs about a millisecond of server time or less; network latency dominates.
-* Cost grows with the number of elements, ≈23 µs per element including styling. Very
+  almost 60% of raw FastAPI throughput while rendering components and compiling CSS.
+* An interaction costs about a millisecond of server time; network latency dominates.
+* Cost grows with the number of elements, ≈6 µs per element including styling. Very
   large pages (thousands of rows) should paginate or virtualize, as in any SSR framework.
-* The browser downloads about 19 KiB of JavaScript, once, and only for interactive pages
-  (about 11 KiB more on pages with client components).
+* The browser downloads about 74 KiB of JavaScript, once, and only for interactive pages (about 44 KiB more on pages
+  with client components). Rational does not compress what it sends: a proxy or a CDN that does makes that 22 and 13
+  KiB.
 
 Is it "blazingly fast"? It is Python, so no — not in the sense of Rust or Go servers. It
 is designed so that the framework is never the bottleneck of a typical page, and so that

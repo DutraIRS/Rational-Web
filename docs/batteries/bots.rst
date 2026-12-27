@@ -38,9 +38,9 @@ sees them.
 
     Captcha(app, "turnstile", site_key=SITE_KEY, secret=SECRET_KEY)   # or "hcaptcha", "recaptcha"
 
-Cloudflare Turnstile is free and asks most people nothing. The widget's script loads only on pages
-with a ``HumanCheck``, its origins are added to the Content-Security-Policy (other origins your app
-needs go in ``app.csp_sources``, by directive), and ``@human`` checks the answer with the provider
-before the handler runs; a missing or wrong answer is shown under the form as a ``captcha`` field
-error. Widgets render when the page loads, so keep a CAPTCHA form on a page of its own rather than
+Cloudflare Turnstile is free and asks most people nothing. The widget's script loads only on pages with a
+``HumanCheck``, its origins are added to the Content-Security-Policy (other origins your app needs go in
+``app.csp_sources``, by directive), and ``@human`` checks the answer with the provider before the handler runs; a
+missing or wrong answer is refused as a ``captcha`` field error, and a notice at the bottom of the window says that
+the form needs correcting. Widgets render when the page loads, so keep a CAPTCHA form on a page of its own rather than
 revealing it later; client navigation loads such a page in full.

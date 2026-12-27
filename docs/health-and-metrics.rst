@@ -20,7 +20,7 @@ Every app answers two routes. They need no setup.
    ==================  ==============================================================================
    ``database``        ``SELECT 1``, when the app has a ``database``
    ``session_store``   a round trip to the store of a ``PersistentSessionStore``
-   ``bus``             a ``PING`` to Redis for a ``RedisBus``; nothing for a ``MemoryBus``
+   ``bus``             a ``PING`` to Redis for a ``RedisBus``; nothing for the other buses
    ``page_snapshots``  the store given to ``page_snapshots=``, when there is one
    ``rate_limiter``    the store of ``app.limiter``, unless it is in memory
    ==================  ==============================================================================
@@ -101,13 +101,12 @@ Prometheus text format. No ``prometheus_client`` package is needed.
 
 .. important::
 
-   **Do not expose** ``/metrics`` **to the internet without a token.** It lists your routes and shows
-   your traffic, your error rate and how many people are online. Give ``Metrics`` a ``token`` (it is
-   compared in constant time; a missing or wrong one gets 401), or keep the route inside your network with
-   a firewall or a reverse proxy rule. Without a token the app logs a warning at start-up, except in
-   development. The route sets no cookie and creates no session. Use a long random token
-   (``python -c "import secrets; print(secrets.token_urlsafe(32))"``) and send it only over HTTPS, or over
-   a private network.
+   **Do not expose** ``/metrics`` **to the internet without a token.** It lists your routes and shows your traffic,
+   your error rate and how many people are online. Give ``Metrics`` a ``token`` (it is compared in constant time; a
+   missing or wrong one gets 401), or keep the route inside your network with a firewall or a reverse proxy rule.
+   Without a token the app logs a warning at start-up. The route sets no cookie and creates no session. Use a long
+   random token (``python -c "import secrets; print(secrets.token_urlsafe(32))"``) and send it only over HTTPS, or
+   over a private network.
 
 What the app counts
 ~~~~~~~~~~~~~~~~~~~

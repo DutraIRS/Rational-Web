@@ -143,7 +143,7 @@ worker may still store one; give results a short ``ttl`` if that matters.
 
 Without a ``store``, ``invalidate_all`` empties the function's cache. With one, it deletes nothing: it gives the
 function a new key generation, which the old results are unreachable under and expire from the store by themselves.
-Every call then reads the generation from the store first, one extra round trip.
+With a store, every call reads the generation first, one extra round trip.
 
 Keys in detail
 ~~~~~~~~~~~~~~

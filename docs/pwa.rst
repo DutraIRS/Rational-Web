@@ -19,7 +19,7 @@ page in the visitor's language instead of the browser's error:
    )
 
 Every page then links ``/manifest.webmanifest``, gives the browser its theme colour and registers the
-service worker, ``/sw.js``. Chrome offers to install an app only with a 192 and a 512 pixel PNG icon; an
+service worker, ``/sw.js``. Chrome offers to install an app only with a 192 and a 512 pixel icon; an
 icon with ``purpose="maskable"`` has room around its drawing, and Android crops it to its own shape.
 
 Options

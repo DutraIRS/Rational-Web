@@ -10,7 +10,7 @@ tutorial. After the last chapter, the Guide pages go deeper on each part (see :d
 
 Each step is a complete program you can run. The code shown here is the code in the
 repository's ``docs/tutorial`` folder, and the test suite runs every step, so it is guaranteed
-to work.
+to work. The pages shown under the code are drawn by that same code.
 
 .. toctree::
    :maxdepth: 1

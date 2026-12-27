@@ -149,7 +149,8 @@ server's alone: JSON has no dates.
 Rational's own messages
 -----------------------
 
-Everything the framework itself shows to a visitor has a key that starts with ``rw.`` (reserved:
+Almost everything the framework itself shows to a visitor has a key that starts with ``rw.`` (the exceptions are in
+:ref:`stays-english`; the prefix is reserved:
 do not use that prefix for your own messages). English is built in. To translate a message, define
 its key in your catalog:
 
@@ -444,12 +445,12 @@ What is translated, and where
   which is where components are normally built. One built outside a render (in a module-level constant, say)
   is English. ``RadioGroup`` and ``Combobox`` refuse an option that is not in their list, and ``Combobox`` a
   search that is too long, with a translated message under the field.
-* **The browser runtime.** The runtime writes text into the page in three places: the lines under a
-  ``FileInput``, what a screen reader announces during a drag made with the keyboard, and the notice that says
-  why an event failed. When it refuses a
-  file before sending it, it uses ``rw.upload.too_large`` and ``rw.upload.type_not_accepted``, which the
-  server renders into the input in the visitor's language. Its other sentences are the ``rw.browser.*``
-  keys, and the ones your catalog translates travel to the browser in ``rw-manifest`` as ``msg``:
+* **The browser runtime.** The runtime writes words of its own into the page in four places: how many options a
+  ``Combobox`` shows (for screen readers, always in English), the lines under a ``FileInput``, what a screen reader
+  announces during a drag made with the keyboard, and the notice that says why an event failed. When it refuses a file
+  before sending it, it uses ``rw.upload.too_large`` and ``rw.upload.type_not_accepted``, which the server renders
+  into the input in the visitor's language. Its other sentences are the ``rw.browser.*`` keys, and the ones your
+  catalog translates travel to the browser in ``rw-manifest`` as ``msg``:
 
   * ``rw.browser.drag_*`` are the drag announcements. ``{item}`` and ``{target}`` are the names of the
     dragged element and of the drop target (their ``aria-label``, else their text), which come from your
@@ -460,12 +461,16 @@ What is translated, and where
     not reach the server (an upload's line shows it too). Visitors see both in the notice, unless a listener
     of yours calls ``preventDefault()``.
 
+.. _stays-english:
+
 What stays English
 ~~~~~~~~~~~~~~~~~~
 
 * Anything meant for developers: exceptions, log lines, ``--dev`` pages and overlays, warnings in the
   browser console (``debug``), and the replies to malformed or forged requests (a malformed event, a missing CSRF
   header for a ``@remote`` call, a body that is too large for the server's limit).
+* The errors under a ``DatePicker`` ("Enter a valid date." and the like), and what a ``Combobox`` tells screen readers
+  about its list ("No results").
 * Text you wrote. ``raise NotFound("No such user")``, ``FieldError("email", "Taken")`` and ``Toast("Saved")`` show what you
   wrote. Only the *default* message of ``NotFound()``, ``Forbidden()`` and the like is a framework message.
 * Other HTTP errors that Starlette answers with its own phrase (405, for example), and the JSON of FastAPI's own

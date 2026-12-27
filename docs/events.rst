@@ -80,8 +80,8 @@ Annotate the argument with the payload's class and the handler gets the numbers 
            return h("div", on_pointerdown=self.pressed, on_keyup=self.released, tabindex=0)
 
 Coordinates are CSS pixels: ``x`` and ``y`` from the corner of the browser window, ``offset_x`` and ``offset_y``
-from the corner of the element with the handler, which is ``width`` by ``height``. Every payload carries
-the modifier keys (``ctrl``, ``alt``, ``shift``, ``meta``). The fields of each class are in the
+from the corner of the element with the handler, which is ``width`` by ``height``. Every payload but
+``Scroll`` carries the modifier keys (``ctrl``, ``alt``, ``shift``, ``meta``). The fields of each class are in the
 :ref:`reference <api-events>`.
 
 What the browser sends is untrusted, like any input: every field has a type and a bound, and a payload that
@@ -197,7 +197,7 @@ How it looks
 The runtime marks the drag in the page, for CSS:
 
 ``[data-rw-drag]``
-   Every element that can be dragged. The theme gives it a grabbing hand for a cursor.
+   Every element that can be dragged. The theme gives it an open hand for a cursor.
 ``[data-rw-dragging]``
    The element being dragged. The theme dims it.
 ``[data-rw-drop-over]``
@@ -216,10 +216,10 @@ on a phone, offer another way as well: buttons ("Move to Done"), or the touch ev
 In client components
 --------------------
 
-:doc:`client-components` get all of these events, handled in the browser with no request. A handler that
-asks for a payload is given a dictionary, not an object, so it reads ``pointer["x"]``. The pointer, scroll,
-touch and drag events always give it; ``on_click`` and the key events give it when the argument is
-annotated (``key: KeyPress``) and the value otherwise:
+:doc:`client-components` get all of these events except ``on_upload``, handled in the browser with no request. A
+handler that asks for a payload is given a dictionary, not an object, so it reads ``pointer["x"]``. The pointer,
+scroll, touch and drag events always give it; ``on_click`` and the key events give it when the argument is annotated
+(``key: KeyPress``) and the value otherwise:
 
 .. code-block:: python
 

@@ -58,7 +58,7 @@ Rational Web keeps the whole application in Python **without pretending the brow
 there**:
 
 - **Server-rendered first.** Every page is real HTML before any script runs. Static pages ship
-  zero JavaScript (unless you turn on client-side navigation). Interactive pages load a 19 KiB
+  zero JavaScript (unless you turn on client-side navigation or `Pwa`). Interactive pages load a 22 KiB
   (gzipped) runtime that wires events and morphs updated HTML into place, preserving focus and typing.
 - **Explicit boundaries.** Event handlers run on the server, unless you write a
   `ClientComponent`: then the same Python is compiled to JavaScript and runs in the browser, with
@@ -83,7 +83,7 @@ there**:
 | Events | `on_click`, `on_input` (debounced), `on_change`, `on_submit`, `on_enter`, `on_keydown`, `on_blur`, and pointer, hover, focus, key up, scroll, touch and drag-and-drop events with typed payloads; sync or async; lambdas capture values server-side |
 | Forms | Pydantic validation from handler annotations; `FieldError` for business rules; messages shown under the right field |
 | Local interactions | `js.confirm`, `js.toggle_class`, `js.set_attr`, `js.focus`, `js.set_theme`... run with no round trip |
-| Styling | `Style` merging with `\|`, four theme presets, light/dark/system, responsive breakpoints and container queries |
+| Styling | `Style` merging with `\|`, six theme presets, light/dark/system, responsive breakpoints and container queries |
 | Client side | `ClientComponent`: Python compiled to JavaScript, rendered by the server first; `@computed`, `@watch`, two-way `bind=`, `provide`/`inject`; DOM refs, browser APIs and npm modules |
 | Backend | `Service` + `@remote` → typed JSON API under `/api`, interactive **Swagger UI** at `/api/docs`; async SQLAlchemy, `Repository`, `Socket` rooms |
 | Accounts | Sessions safe across workers, scrypt passwords, JWT, signed and encrypted cookies, password reset, email verification, sign-in links, sign-in with Google, GitHub, Microsoft, Apple or any OpenID Connect provider, two-factor sign-in (TOTP), passkeys, roles and permissions |
@@ -149,28 +149,28 @@ reproduce them.
 
 These are full requests through the ASGI stack in-process (routing, rendering, CSS compilation,
 sessions, JSON) on **one CPU core**, with no network. The baseline is plain FastAPI returning
-an equivalent *pre-built* HTML string. Measured on Python 3.14.7, Windows 11, Intel Core
-(Tiger Lake).
+an equivalent *pre-built* HTML string. Measured with version 0.7.0b2 on
+Python 3.14.7, Windows 11, Intel Core (Tiger Lake).
 
 | Scenario | Requests/s | p50 | p95 |
 |---|---:|---:|---:|
-| FastAPI baseline: prebuilt HTML string | 4,659 | 0.18 ms | 0.38 ms |
-| **Rational: static page** | 1,918 | 0.43 ms | 0.96 ms |
-| **Rational: interactive page** (counter) | 1,322 | 0.59 ms | 1.37 ms |
-| **Rational: event round trip** (click → patch) | 1,454 | 0.60 ms | 1.09 ms |
-| Rational: 100-row styled table page | 342 | 2.70 ms | 3.93 ms |
+| FastAPI baseline: prebuilt HTML string | 2,713 | 0.35 ms | 0.46 ms |
+| **Rational: static page** | 1,589 | 0.59 ms | 0.88 ms |
+| **Rational: interactive page** (counter) | 1,187 | 0.79 ms | 1.08 ms |
+| **Rational: event round trip** (click → patch) | 1,192 | 0.81 ms | 1.03 ms |
+| Rational: 100-row styled table page | 355 | 2.68 ms | 3.86 ms |
 
-| On the wire | gzip |
+| Size | gzip |
 |---|---:|
-| `runtime.js` (interactive pages only, cached) | 18.6 KiB |
-| `islands.js` (pages with client components only, cached) | 11.2 KiB |
-| Theme CSS (immutable, cached) | 1.6 KiB |
+| `runtime.js` (interactive pages only, cached) | 22.5 KiB |
+| `islands.js` (pages with client components only, cached) | 13.4 KiB |
+| Theme CSS (immutable, cached) | 2.2 KiB |
 | A click's response | 0.1 KiB |
 
-- A static page keeps ~41% of raw FastAPI throughput while rendering components and
+- A static page keeps almost 60% of raw FastAPI throughput while rendering components and
   compiling CSS.
-- An interaction costs about 1 ms of server time or less, so network latency dominates.
-- Rendering costs about 23 µs per element, so pages with thousands of rows should paginate.
+- An interaction costs about 1 ms of server time, so network latency dominates.
+- Rendering costs about 6 µs per element, so pages with thousands of rows should paginate.
 
 See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/docs/benchmarks.rst) for the method and the micro-benchmarks.
 
@@ -303,7 +303,7 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 **0.7: attacked, then hardened** *(0.7.0b2 is the current release, a beta)*
 - [x] A security review of the framework from the attacker's side: every finding fixed, each with a test
 - [x] Faster updates of large lists and of pages with many components
-- [x] HSTS (`App(hsts=...)`), and short secret keys refused in production
+- [x] HSTS (`App(hsts=...)`), and short secret keys refused
 - [x] Admin pages of your own (`@admin.page`), next to the generated ones
 - [x] `js.*` operations in client components with values known only in the browser
 - [x] A click never runs for another row ([#41](https://github.com/DutraIRS/Rational-Web/issues/41)), and a form cannot send a choice that the page did not offer ([#42](https://github.com/DutraIRS/Rational-Web/issues/42))

@@ -23,7 +23,7 @@
     <text x="52" y="123">any script runs</text>
     <text x="52" y="168" font-size="14" font-weight="700">runtime.js</text>
     <text x="52" y="186">Sends events, applies</text>
-    <text x="52" y="201">patches (about 9 KiB)</text>
+    <text x="52" y="201">patches (about 22 KiB)</text>
     <text x="52" y="246" font-size="14" font-weight="700">Client components</text>
     <text x="52" y="264">Python compiled to JS,</text>
     <text x="52" y="279">run in the browser</text>

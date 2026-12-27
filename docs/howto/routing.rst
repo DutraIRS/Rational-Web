@@ -20,7 +20,7 @@ have the same path: the second ``@app.page`` raises ``TypeError`` when the app i
    :pyobject: About
 
 Paths are case-sensitive and ``/about/`` is not ``/about``: a request for ``/about/`` is answered with a
-redirect to ``/about``.
+redirect to ``/about``, unless a catch-all route (below) takes it first.
 
 Path parameters
 ---------------

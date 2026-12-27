@@ -59,6 +59,6 @@ Only the project filter and the contact form talk to the server. Everything else
 .. literalinclude:: ../../examples/cv-portfolio/views/components/contact.py
    :pyobject: Contact
 
-Custom validators produce friendly messages under each field. The hidden ``website`` field is a
+A custom validator gives the email field a friendly message. The hidden ``website`` field is a
 *honeypot*: it's off-screen and hidden from screen readers, so only bots fill it in. The service
 answers bots the same way it answers people, so they can't tell they were filtered.

@@ -103,7 +103,7 @@ Sortable lists
 Navigation and helpers
    ``self.navigate("/path")``, ``self.run_js(js.focus("#id"))``, ``self.touch()``, and
    ``await asyncio.sleep(seconds)``. Once the component has left the page, the method stops at its next
-   ``sleep``, and no ``except`` clause catches that.
+   ``sleep`` or ``self.remote()``, and no ``except`` clause catches that.
 
 Styles
    ``style=`` takes a constant ``Style``, or a choice between constants:
@@ -144,7 +144,7 @@ JavaScript has one number type, so a few things cannot match exactly. They are d
   ascending order. Sort the keys, or use a list, where the order shows.
 * ``&``, ``|``, ``^``, ``~``, ``<<`` and ``>>`` work on 32 bits: ``1 << 40`` is ``256``.
 * ``//`` divides, then rounds down, so ``1 // 0.1`` is ``10`` where Python says ``9.0``.
-* Very large and very small floats print in full (``0.00001``, not ``1e-05``).
+* Floats from 0.000001 up to 1e21 print in full (``0.00001``, not ``1e-05``).
 * ``isinstance(x, float)`` is false for whole numbers.
 
 Reaching the browser
@@ -246,8 +246,8 @@ Security
 --------
 
 The browser builds elements with DOM methods, never by parsing strings: text is text. A dict from a
-service or a JSON column cannot be shown as it is, whatever it holds: as on the server, that is a
-``TypeError``, so show its fields, or ``str()`` of it. Tag names,
+service or a JSON column cannot be shown as it is, whatever it holds: rendering fails, so show its
+fields, or ``str()`` of it. Tag names,
 attribute names and event wiring are fixed at compile time; a URL attribute built from data
 (``href=f"/items/{id}"``) is checked in the browser, and ``javascript:`` URLs are refused.
 ``unsafe_html()`` accepts constant markup only. Calls to services carry the session's CSRF token.

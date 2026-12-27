@@ -8,20 +8,24 @@ A :class:`~rational.Style` is an immutable, typed set of CSS declarations. ``Non
 "unspecified" (never CSS ``none``). ``a | b`` merges right-biased; nested pseudo-state
 and responsive styles merge recursively.
 
-.. code-block:: python
+.. live::
 
    base = Style(color="on_primary", background="primary", padding=12, border_radius="md")
    button = base | Style(font_weight=600, hover=Style(background="primary_hover"))
 
-Every element ends up with **one** generated class (``rw-<hash>``), so there are no
+   Row(h("div", "base", style=base), h("div", "button: point at it", style=button))
+
+The menu *Theme* above a preview shows it, and every other preview that has this menu, in another theme.
+
+Every styled element ends up with **one** generated class (``rw-<hash>``), so there are no
 specificity battles; identical styles share a class across the page.
 
 Values
 ------
 
 * Numbers on length properties become pixels (``padding=12`` → ``12px``; ``0`` → ``0``).
-* Scale tokens: spacing ``xs sm md lg xl 2xl 3xl``, radius ``none sm md lg xl full``,
-  font sizes ``xs … 4xl``, shadows ``sm md lg``, fonts ``body heading mono``.
+* Scale tokens: spacing ``none xs sm md lg xl 2xl 3xl``, radius ``none sm md lg xl full``,
+  font sizes ``xs … 4xl``, shadows ``none sm md lg``, fonts ``body heading mono``.
 * Theme colour names (``primary``, ``on_surface``, ``muted`` …) become CSS variables, so
   light/dark switching needs no re-render.
 * Shorthands: ``layout="vertical"|"horizontal"``, ``padding_x``/``padding_y``,
@@ -38,6 +42,98 @@ the ``Style`` or ``Theme`` is created, so the error points at your line and a va
 its own declaration. A color that a visitor chose is still theirs: it may be unreadable, or a
 ``url(...)`` that loads an image from elsewhere. Check it with a pattern such as ``#[0-9a-f]{6}``.
 
+The tokens in pictures
+----------------------
+
+A theme gives each name its value, so choose another one in the menu to see what changes.
+
+Colours, for ``background``, ``color`` and ``border_color``:
+
+.. live::
+
+   from rational.styling.theme import COLOR_TOKENS
+
+   Grid(
+       *[
+           Column(
+               h("div", style=Style(background=name, height=44, border=True, border_radius="md")),
+               Text(name, size="xs"),
+               gap="xs",
+           )
+           for name in COLOR_TOKENS
+       ],
+       min_column_width=104,
+   )
+
+``on_primary`` is for text on ``primary``, and so on; the three ``..._text`` colours are darker (in the dark, lighter)
+than their namesakes, to be read at small sizes (in ``eink`` they are the same).
+
+Spacing, for ``padding``, ``margin`` and ``gap``:
+
+.. live::
+
+   def bar(name):
+       return Style(background="primary", height=12, width=f"var(--rw-space-{name})")
+
+
+   Column(
+       *[
+           Row(Text(name, size="sm", style=Style(width=40)), h("div", style=bar(name)))
+           for name in ("xs", "sm", "md", "lg", "xl", "2xl", "3xl")
+       ],
+       gap="xs",
+   )
+
+Corners, for ``border_radius``:
+
+.. live::
+
+   box = Style(background="secondary", color="on_secondary", border=True, padding="md")
+
+   Row(
+       *[
+           h("div", name, style=box | Style(border_radius=name))
+           for name in ("none", "sm", "md", "lg", "xl", "full")
+       ],
+       wrap=True,
+   )
+
+Shadows, for ``shadow``:
+
+.. live::
+
+   box = Style(background="surface", border_radius="md", padding="lg")
+
+   Row(
+       *[h("div", name, style=box | Style(shadow=name)) for name in ("none", "sm", "md", "lg")],
+       gap="lg",
+       wrap=True,
+   )
+
+Font sizes, for ``font_size`` and ``Text(size=...)``:
+
+.. live::
+
+   Column(
+       *[
+           Text(f"{name}: the quick brown fox", size=name)
+           for name in ("xs", "sm", "md", "lg", "xl", "2xl", "3xl", "4xl")
+       ],
+       gap="xs",
+   )
+
+Fonts, for ``font_family``:
+
+.. live::
+
+   Column(
+       *[
+           Text(f"{name}: the quick brown fox", style=Style(font_family=name))
+           for name in ("body", "heading", "mono")
+       ],
+       gap="xs",
+   )
+
 States and responsiveness
 -------------------------
 
@@ -51,6 +147,41 @@ States and responsiveness
        viewport={"mobile": Style(padding=12)},    # @media
        container={"compact": Style(layout="vertical")},  # @container
    )
+
+Point at the first box, reach the second with the Tab key, and see how the third looks when it is off:
+
+.. live::
+
+   box = Style(
+       padding="md",
+       border=True,
+       border_radius="md",
+       background="surface",
+       transition=True,
+       hover=Style(background="primary", color="on_primary"),
+       focus_visible=Style(outline="3px dashed var(--rw-color-primary)"),
+       disabled=Style(opacity=0.4),
+   )
+
+   Row(
+       h("button", "hover", style=box),
+       h("button", "focus_visible", style=box),
+       h("button", "disabled", style=box, disabled=True),
+       wrap=True,
+   )
+
+One page on a wide screen and on a phone. ``collapse="mobile"`` puts the row's parts below each other, and
+``viewport=`` changes the padding and the colour of the title:
+
+.. literalinclude:: previews/responsive.py
+   :start-at: TITLE
+
+.. live:: previews/responsive.py
+   :theme: any
+
+.. live:: previews/responsive.py
+   :theme: any
+   :width: 360
 
 Viewport breakpoints (overridable with ``App(breakpoints=...)``):
 
@@ -74,13 +205,15 @@ Python never inspects the viewport: the browser evaluates the generated queries.
 Themes
 ------
 
+The :doc:`theme gallery <themes>` shows each of them, light and dark.
+
 ``App(theme=...)`` takes a preset — ``modern``, ``minimal``, ``soft``,
 ``professional``, ``retro``, ``eink`` — or a :class:`~rational.Theme`. ``retro`` is the solid portal look of the
-mid-2010s: a strong blue, white panels with 1px borders on light grey, Helvetica, square corners, flat
-shadows and no animation, with a navy dark mode. ``eink`` is made for electronic paper, or to look like it: black, white
-and nothing between, with lines instead of colours. What is chosen is inverted, popups have a heavy frame, what is
-switched off is dashed, and nothing moves; its dark mode is the same in negative. ``theme_mode`` is ``"system"``
-(follows the OS), ``"light"`` or ``"dark"``. Customize a preset::
+mid-2010s: a strong blue, white panels with 1px borders on light grey, Helvetica, nearly square
+corners, flat small shadows and no transitions, with a navy dark mode. ``eink`` is made for electronic paper, or to look
+like it: black and white, with lines instead of colours. Most of what is chosen is inverted, popups have a heavy frame,
+disabled buttons and fields are dashed, and only the loading bar moves; its dark mode is the same in negative.
+``theme_mode`` is ``"system"`` (follows the OS), ``"light"`` or ``"dark"``. Customize a preset::
 
    from rational.styling.theme import MODERN   # also MINIMAL, SOFT, PROFESSIONAL, RETRO, EINK
 
@@ -145,17 +278,19 @@ Typed ``Style`` stays the default, but you can bring a CSS framework or your own
   and nothing else is loosened.
 * ``bootstrap()`` knows the integrity hashes for 5.3.3; for another version pass
   ``integrity=(css_hash, js_hash)``.
-* Tailwind: point the CLI's content globs at your ``*.py`` files and serve its output. ``tailwind(play_cdn=True)``
+* Tailwind: run its CLI in your project (version 4 finds the classes in ``*.py`` files by itself; in version 3, list the
+  files in ``content``) and serve its output. ``tailwind(play_cdn=True)``
   is for prototypes only: it is unpinned, compiles in the browser and needs inline styles, so it is rejected
   with ``csp=True``.
 * The Rational theme and base CSS still load, so built-in components keep working next to framework classes.
   With ``bootstrap()``, Bootstrap's page colours (its ``--bs-body-bg``, ``--bs-body-color``, borders and
   muted text) follow the theme, in light, dark and system mode; its buttons, alerts and utility classes keep
-  their own colours. The built-in components are checked with both adapters, under every theme in light and
-  dark.
+  their own colours. A test checks those page colours with the dark theme.
 
 Layout primitives
 -----------------
+
+The :doc:`gallery` shows those that have a look, with their code.
 
 ``Stack``, ``Row`` and ``Column`` wrap flexbox; ``Row(collapse="mobile")`` stacks
 vertically below a breakpoint. ``Grid(min_column_width=240)`` fits as many columns as the
@@ -167,10 +302,7 @@ mobile. ``Card``, ``Container``, ``Spacer``, ``Divider`` and the semantic ``Head
 ``primary``, ``success``, ``warning``, ``danger``). ``Avatar("Ada Lovelace")`` shows a picture,
 or the person's initials when there is no ``src``.
 
-``Disclosure("Filters", *content)`` is a native ``<details>``: clicking the summary shows or hides
-the content without JavaScript, and the theme styles the toggle and its marker (which turns when
-it opens). ``open=True`` starts it open. ``open_from="lg"`` keeps it open, with no toggle, from
-that breakpoint up — folded navigation or filters on phones, an open section on a desktop; the
-widths come from the framework's own breakpoints, not copies. The WAI-ARIA pattern for site
-navigation on small screens is a disclosure like this, not ``role="menu"``, and ``Menu`` needs the
-runtime while ``Disclosure`` does not.
+``Disclosure("Filters", *content)`` is a native ``<details>``: clicking the summary shows or hides the content without
+JavaScript, with the browser's own marker. ``open=True`` starts it open. The WAI-ARIA pattern for site navigation on
+small screens is a disclosure like this, not ``role="menu"``, and ``Menu`` needs the runtime while ``Disclosure`` does
+not.

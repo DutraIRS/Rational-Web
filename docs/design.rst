@@ -50,14 +50,15 @@ Decisions
        tracked; changed writes mark readers dirty; outermost dirty components re-render
        first. In-place mutation needs ``touch()``.
    * - Handlers
-     - Registered at render time under opaque ids ``<component>.<n>``, stable across
+     - Registered at render time under opaque ids that name the component, the function and the row, stable across
        re-renders so double clicks are not lost. Payloads validated from annotations.
    * - Manifest
      - JSON in ``<script type="application/json">``; event wiring lives in ``data-rw-on-*``
        attributes. Pages without handlers ship no manifest, no runtime and no session, unless
-       client-side navigation or client components need the runtime.
+       client-side navigation, client components, ``js.*`` operations, menus or comboboxes need the runtime.
    * - Local operations
-     - A closed ``js.*`` set (classes, attributes, focus, theme), never compiled Python.
+     - A closed ``js.*`` set (classes, attributes, visibility, text, dialogs, focus, theme and others), never compiled
+       Python.
    * - Sessions
      - Opaque cookie id → server data; rotation on login/logout; stores behind the
        ``SessionBackend`` protocol: in memory by default, or Redis or SQL through
@@ -69,12 +70,12 @@ Decisions
      - Plain SQLAlchemy 2.0 async engine and sessions; no second query language.
    * - Styles
      - snake_case properties, px for numbers, scale and colour tokens, validated values,
-       ``raw=`` escape hatch. One hashed class per element; precedence is
+       ``raw=`` escape hatch. One hashed class per styled element; precedence is
        theme < component default < variant < user ``style=``.
    * - Responsive
      - Named viewport breakpoints (``@media``) and container sizes (``@container``).
    * - Themes
-     - Semantic tokens as CSS custom properties; four presets; light/dark/system.
+     - Semantic tokens as CSS custom properties; six presets; light/dark/system.
    * - Running
      - ``--dev`` (supervised hot reload, live reload, readable errors) and ``--prod``
        (one origin: pages ``/``, API ``/api``, assets ``/_rational``).
@@ -88,14 +89,14 @@ Request (``POST /_rational/event``, header ``X-RW-CSRF``, session cookie)::
 
 Response::
 
-   {"v": 1, "rev": 4,
+   {"v": 1, "rev": 4, "seq": 7,
     "patches": [{"op": "morph", "id": "c1", "html": "<div data-rw-c=\"c1\">…</div>"}],
     "css": [".rw-1a2b3c4d{…}"],
     "actions": [{"op": "navigate", "url": "/done"}],
     "error": {"code": "validation_error", "message": "…", "details": [{"field": "age", "message": "…"}]}}
 
-``410`` means the page view expired (the runtime reloads); ``403`` a session or CSRF
-mismatch; ``429`` the rate limit. An unknown handler answers with ``error.code ==
+``410`` means the page view expired (the runtime reloads), and ``409`` that the page is out of date (it reloads
+too); ``403`` a session or CSRF mismatch; ``429`` the rate limit. An unknown handler answers with ``error.code ==
 "stale"`` plus a full re-render, so the page resynchronizes instead of breaking.
 
 Known limitations
@@ -103,8 +104,8 @@ Known limitations
 
 * Server-held page state requires one process, sticky sessions or page snapshots.
 * Unkeyed siblings of the same class in conditional branches can swap state: use ``key=``.
-* ``js.*`` changes survive a server re-render unless the server changes that same attribute or
-  replaces the element (with ``fine_patches=False`` they are reset). Form values survive either way.
+* ``js.*`` changes survive a server re-render unless the server changes that same attribute, adds or removes
+  children of the element, or replaces it (with ``fine_patches=False`` they are reset). Form values survive either way.
 * Mounted sub-applications do not receive lifespan events, so ``on_startup`` hooks of a
   mounted ``App`` must be called by the host application, and its expired pages are only let go
   of when the next ones push them out (``Limits(max_pages=...)``).

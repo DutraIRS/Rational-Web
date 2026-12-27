@@ -12,7 +12,11 @@ Run it in development mode:
 
    $ python guestbook.py --dev
 
-Open http://127.0.0.1:8000. Leave the server running: from now on, every time you save the
+Open http://127.0.0.1:8000. You see this:
+
+.. live:: steps/step1.py
+
+Leave the server running: from now on, every time you save the
 file, the server restarts and the browser reloads by itself.
 
 What happened
@@ -32,7 +36,7 @@ What happened
    Reads the command line: ``--dev`` for development, ``--prod`` for production. The other flags are
    on :doc:`../cli`.
 
-Look at the page source in your browser. It is plain HTML and CSS. Because this page has no
-event handlers, Rational doesn't send any JavaScript at all.
+Look at the page source in your browser. It is plain HTML and CSS. Because this page has no event handlers, Rational
+doesn't send any JavaScript at all. (``--dev`` adds one script of its own, which reloads the page when you save.)
 
 Next: :doc:`02-components`.

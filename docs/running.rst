@@ -58,7 +58,7 @@ logs a warning the first time a URL under ``app.static`` is spelled differently 
 
    Page views (component state) live in process memory unless you enable resumable pages
    (below). Otherwise run one worker per container, or use sticky sessions when you run several
-   (``--workers N`` prints a reminder without them).
+   (``--workers N`` prints a reminder without page snapshots).
 
 Probes for a load balancer or an orchestrator, and Prometheus metrics, are described in
 :doc:`health-and-metrics`; keeping results in memory or Redis, in :doc:`caching`.
@@ -87,10 +87,10 @@ persistent store and logins, CSRF tokens and API calls work on any worker and su
 
     app = App(session_store=PersistentSessionStore(RedisSessionDriver(url="redis://localhost:6379/0")))
 
-Install the client with ``pip install "rational[redis]"``. It opens at most 50 connections to Redis from each worker, and
-a request waits for a free one; ``redis://localhost:6379/0?max_connections=100`` changes that. Already running Postgres and no Redis?
-Keep sessions in the database instead (``pip install "rational[db]" asyncpg``); the table is created
-on first use::
+Install the client with ``pip install "rational[redis]"``. Each driver opens at most 50 connections to Redis from each
+worker, and a request waits up to 20 seconds for a free one; ``redis://localhost:6379/0?max_connections=100`` changes
+that. Already running Postgres and no Redis? Keep sessions in the database instead (``pip install "rational[db]"
+asyncpg``); the table is created on first use::
 
     from rational import SQLSessionDriver
 
@@ -198,7 +198,7 @@ the page in place instead, with no reload and no flash::
     app = App(client_nav=True)
 
 The browser fetches the next page's HTML, swaps the body, title, description and page styles,
-updates the address bar and history, and moves focus to ``<main>`` (or the first ``<h1>``).
+updates the address bar and history, and moves focus to the first ``<main>`` or ``<h1>``.
 Back and forward work. ``self.navigate(url)`` and ``raise redirect(url)`` navigate the same way.
 
 Things that still do a normal load: links with ``target``, ``download``, ``rel="external"`` or
@@ -266,8 +266,8 @@ Options for sites that already exist and must keep looking exactly the same:
   replaces Rational's own.
 * ``App(theme=None)`` leaves out the theme stylesheet and its reset. ``Style`` values still
   compile, but their ``var(--rw-...)`` colors and spacing are undefined unless your CSS defines them.
-* Pages without the browser runtime get no ``<style>`` element unless they use ``Style``, and no
-  ``data-rw-*`` attributes, so a strict ``style-src 'self'`` policy holds.
+* Pages without the browser runtime that are built with ``h()`` only get no ``<style>`` element unless they use
+  ``Style``, and no ``data-rw-*`` attributes, so a strict ``style-src 'self'`` policy holds.
 * To reproduce existing HTML exactly, build it with :func:`rational.h` rather than ``Text`` or
   ``Row``, which bring their own styles. ``h()`` writes no whitespace between children: where
   the layout depends on the space between inline elements (``<img> <span>``), add ``" "``.
@@ -275,10 +275,12 @@ Options for sites that already exist and must keep looking exactly the same:
 Request logging and tracing
 ---------------------------
 
-Every HTTP response includes an ``X-Request-ID`` header. A valid ID supplied by the
+Every HTTP response includes an ``X-Request-ID`` header (except the plain 500 of an unhandled
+exception and the answer to a CORS preflight). A valid ID supplied by the
 caller is preserved; otherwise Rational generates one. The ``rational`` standard-library
 logger emits structured ``LogRecord`` fields for request completion and event dispatch,
-including the request ID and elapsed milliseconds. Slow page renders are logged at
+including the request ID and elapsed milliseconds. They have the level ``INFO``, which Python shows only once your app
+configures logging. Slow page renders are logged at
 ``WARNING``; the default threshold is 100 ms.
 
 .. code-block:: python
@@ -337,9 +339,9 @@ These rules come from a load test of the whole setup (:doc:`benchmarks`). Run it
   and saves a row in the database. People click every few seconds at most, so that is several hundred visitors who are
   busy at the same moment. What a click costs is mostly what it draws: put what changes in a component of its own, and
   the rest of the page is left alone.
-* **Memory: 70 to 80 MB for a worker with nothing to do, plus its open pages.** Reckon with 50 KB for each open tab if the
-  page is small, and with half a megabyte if it has 40 rows of texts and buttons that people click. A closed tab counts
-  until ``Limits.page_ttl`` (30 minutes) is over.
+* **Memory: 70 to 80 MB for a worker with nothing to do, plus its open pages.** Reckon with 60 to 90 KB for each open
+  tab if the page is small, and with half a megabyte if it has 40 rows of texts and buttons that people click. A
+  closed tab counts until ``Limits.page_ttl`` (30 minutes) is over.
 * **Choose** ``Limits(max_pages=...)`` **so that they fit.** The default, 5,000 for each worker, is right for small pages
   and too many for large ones: 5,000 times half a megabyte is 2.5 GB. With page snapshots, a page view that has to go
   is no loss: the next click brings it back.
@@ -369,6 +371,8 @@ Inside an existing FastAPI application
       api = FastAPI()
       api.mount("/app", rational_app)          # or add routes to rational_app.fastapi
 
+   A mounted app gets no start or stop events: call its ``on_startup`` hooks from the host application.
+
 Behind a reverse proxy / CDN
    Terminate TLS at the proxy, forward ``X-Forwarded-Proto`` so cookies get ``Secure``,
    and cache ``/_rational/*.js|css`` aggressively (their URLs are content-hashed). Unless the
@@ -376,16 +380,17 @@ Behind a reverse proxy / CDN
    ``X-Forwarded-*`` headers from anyone else, so every visitor would seem to come from the proxy
    (one rate limit for all of them) and cookies would lose ``Secure``.
 
-   To talk to the proxy over a Unix socket, keep the socket in a folder only the app and the
-   proxy can enter: uvicorn always makes the socket itself world-writable (mode 0666), so the
-   folder's permissions are what keep other local users out. With systemd::
+   To talk to the proxy over a Unix socket, keep the socket in a folder only the app and the proxy can enter: uvicorn
+   makes a new socket world-writable (mode 0666), so the folder's permissions are what keep other local users out. A
+   socket has no address to put in a list, so tell uvicorn to trust whoever can enter the folder
+   (``--forwarded-allow-ips=*``), and let the proxy replace ``X-Forwarded-For``, not add to it. With systemd::
 
       [Service]
       User=myapp
       Group=www-data
       RuntimeDirectory=myapp
       RuntimeDirectoryMode=0750
-      ExecStart=/srv/myapp/.venv/bin/uvicorn app:app --uds /run/myapp/app.sock --proxy-headers
+      ExecStart=/srv/myapp/.venv/bin/uvicorn app:app --uds /run/myapp/app.sock --proxy-headers --forwarded-allow-ips=*
 
    and point the proxy at it (nginx: ``proxy_pass http://unix:/run/myapp/app.sock;``).
 
@@ -406,7 +411,8 @@ Containers
 
 Content Security Policy
    ``App(csp=True)`` sends a strict policy with a per-response nonce. No inline
-   ``style=`` attributes or inline scripts are generated.
+   scripts are generated, and no inline ``style=`` attributes except on the built-in error and offline pages, whose own
+   policy allows them.
 
 HTTPS only
    ``App(hsts=31_536_000)`` tells browsers to use only HTTPS for the site for a year. Read "HTTPS only (HSTS)" in

@@ -2,7 +2,7 @@ Structuring a project
 =====================
 
 Small apps fit in one file. Anything bigger deserves a structure where each module has one job.
-All the examples use this layout:
+Most of the examples use this layout (their tests are in ``tests/examples``):
 
 .. code-block:: text
 

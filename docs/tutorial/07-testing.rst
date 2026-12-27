@@ -26,7 +26,8 @@ What you can do with a page
    Finds the element handling clicks whose accessible name (``aria-label``, or its text)
    contains the text, and fires the event.
 ``page.input("Your name", "Ada")``
-   Types into the control labelled "Your name".
+   Types into the control labelled "Your name", which needs an ``on_input`` handler. The guestbook's fields have none:
+   what you type in a form goes into ``page.submit``.
 ``page.submit({...})``
    Submits a form with the given fields.
 ``page.text`` / ``page.html`` / ``page.dom``

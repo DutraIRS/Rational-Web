@@ -22,7 +22,7 @@ with growing delays::
         ...
 
 Arguments are stored as JSON (numbers, strings, lists, dicts, Pydantic models) and validated
-against the function's annotations when the job runs; wrong arguments fail at ``enqueue``.
+against the function's annotations when the job runs. A wrong number or name of arguments fails at ``enqueue``.
 A plain ``def`` job runs in a worker thread. Delivery is *at least once*: a job cut off by a crash
 or a deploy runs again after its lease (5 minutes by default), so a job should be safe to run
 twice. A job that is still running renews its lease, however long it takes (a store of your own needs a

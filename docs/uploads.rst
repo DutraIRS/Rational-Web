@@ -129,8 +129,8 @@ Where files are kept
    ))
 
 ``endpoint_url`` is for services other than AWS (``"https://<account>.r2.cloudflarestorage.com"`` for R2).
-``prefix=`` puts every object under a path in the bucket. A failed upload is aborted, which leaves
-nothing behind. Any class with the methods of :class:`~rational.storage.Storage` works too.
+``prefix=`` puts every object under a path in the bucket. A failed upload is aborted, so that its parts do not stay
+behind. Any class with the methods of :class:`~rational.storage.Storage` works too.
 
 Uploads in a form
 -----------------

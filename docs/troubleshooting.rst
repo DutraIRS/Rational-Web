@@ -16,8 +16,8 @@ the page's own errors are a small HTML page with the status and a message::
 Open the browser's developer tools, find the request to ``/_rational/event`` and read its response:
 ``error.code`` is the stable part, ``error.message`` is for people. The browser runtime handles the four
 statuses below for you. For 409, 429 and a handler that failed it also fires an ``rw:error`` event on the element (or on
-``document``), with the error as ``event.detail``, so your own script can react; 410 and 403 reload the
-page at once.
+``document``), with the error as ``event.detail``, so your own script can react; a 410 and a
+403 ``session`` reload the page at once, and a 403 ``csrf`` is first tried again.
 
 .. list-table::
    :header-rows: 1
@@ -54,7 +54,8 @@ memory of one worker, so it is gone when:
 * its session holds more than ``Limits.pages_per_session`` page views (16): the oldest goes first, so
   the tab opened first stops working when a visitor opens a seventeenth;
 * a pool is full (``Limits.max_pages``, or ``max_new_pages`` for first-time visitors) and this was
-  the oldest view in it;
+  the view used least recently in it;
+* its address holds more than ``Limits.pages_per_ip`` page views (500);
 * another worker answered, and this one never held the view (several workers without sticky
   sessions or page snapshots).
 
@@ -92,10 +93,11 @@ two workers handling events for the same page at the same moment (one wins, the 
 message). The third message is a different case: the page needs ``auth="required"`` and the visitor has
 signed out, in another tab or because the session expired, so the reload leads to the sign-in page.
 
-A fourth message, "This part of the page changed; it has been refreshed" (code ``stale``), is not a 409:
-it comes with status 200. The button or row that was clicked is not on the page any more, as after a double click
-on "Delete", so nothing ran, and the server sent the whole page again. If it comes when a visitor clicks quickly on
-the same button of a list, give the rows ``key=`` (:ref:`handler-identity`).
+A fourth message, "This part of the page changed; it has been refreshed" (code ``stale``), is not a 409: it comes with
+status 200 (an upload to a file input that changed does get 409 ``stale``). The button or row that was clicked is not
+on the page any more, as after a double click on "Delete", so nothing ran, and the server sent the whole page again.
+If it comes when a visitor clicks quickly on the same button of a list, give the rows ``key=``
+(:ref:`handler-identity`).
 
 **What to do.** Nothing for the visitor. If you see it often, look for a second client driving the same
 page view, and for several workers writing the same snapshot: sticky routing avoids that (see
@@ -126,20 +128,20 @@ Several different 403 answers come from the framework's routes. Read ``error.cod
    ``GET /_rational/csrf`` returns). A client that authenticates with a bearer token, and sends no
    cookies, needs no header.
 
-``origin`` (WebSocket only: the handshake is refused and closed with code 1008)
+``origin`` (a WebSocket handshake, or an upload)
    **What you see.** With ``App(websocket=True)`` the page falls back to server-sent events, and
    everything still works. **Why.** A WebSocket handshake must carry an ``Origin`` header with the same
    host (and port) as the ``Host`` header. A reverse proxy that rewrites ``Host`` breaks that
    comparison. **What to do.** Forward the original ``Host`` header (:doc:`howto/proxy`).
 
 ``forbidden`` (message "Not allowed")
-   Not the framework's: your code raised :class:`~rational.errors.Forbidden` (or a service
-   did). Look at where.
+   The visitor lacks a role or a permission that ``auth=`` or ``@requires`` asks for (:doc:`roles`), or your code raised
+   :class:`~rational.errors.Forbidden`.
 
 HTTP 429: "Too many requests"
 -----------------------------
 
-A rate limit answered. There are four, and the message tells them apart:
+A rate limit answered. These are the limits (uploads have two of their own, see :doc:`uploads`):
 
 "Too many events" (code ``rate_limited``, on ``POST /_rational/event``)
    **What you see.** The click or keystroke does nothing but show a notice (a stream of small events, such
@@ -167,11 +169,11 @@ A rate limit answered. There are four, and the message tells them apart:
    (see :doc:`howto/workers`).
 
 "Too many open streams for this page"
-   **What you see.** Code ``too_many_streams`` on ``GET /_rational/stream`` (a WebSocket is closed with
-   code 1013): live updates do not start for that tab. **Why.** A page view holds at most four open push streams, and a fifth tried to connect. The browser
-   opens its own again after a drop, and each connection that was not closed counts until the server
-   notices. **What to do.** Usually nothing: it follows many reconnects at once. If a proxy keeps
-   dead connections alive, give it shorter timeouts (:doc:`howto/proxy`).
+   **What you see.** Code ``too_many_streams`` on ``GET /_rational/stream`` (a WebSocket handshake gets HTTP 403):
+   live updates start when a later try succeeds. **Why.** A page view holds at most four open push streams, and a
+   fifth tried to connect. The browser opens its own again after a drop, and each connection that was not closed
+   counts until the server notices. **What to do.** Usually nothing: it follows many reconnects at once. If a proxy
+   keeps dead connections alive, give it shorter timeouts (:doc:`howto/proxy`).
 
 A :class:`~rational.Socket` answers a message sent too fast in the connection itself
 (``{"error": {"code": "rate_limited", ...}}``); that is not an HTTP status.
@@ -181,7 +183,7 @@ A :class:`~rational.Socket` answers a message sent too fast in the connection it
 
 **What you see.** The page that contains a :class:`~rational.ClientComponent` answers with status 500.
 In ``--dev``, the error page names ``ClientCompileError``, shows the file, the line and the
-reason, and the terminal prints the same. In production, the visitor gets a plain "Internal Server
+reason. In production, the visitor gets a plain "Internal Server
 Error", and the exception goes to the log and to your ``app.on_error`` hooks (kind ``"page"``).
 
 **Why.** A client component is compiled from Python to JavaScript the first time the server renders

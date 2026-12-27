@@ -12,8 +12,9 @@ What works, what does not
 * **Interactive pages**: each event is a separate request, so they work on request-scoped platforms
   only with ``page_snapshots=`` and a shared session store (:doc:`running`). Every event then pays a
   store read and write.
-* **Push (SSE, WebSocket)**: needs a connection that stays open. Most function platforms cap or
-  forbid that; leave background tasks, ``Suspense`` and ``websocket=True`` off there.
+* **Push (SSE, WebSocket)**: needs a connection that stays open. Mangum and Azure's
+  ``AsgiFunctionApp`` send an answer only when it is complete, so a stream sends nothing and runs until the function's
+  time limit: leave background tasks, ``Suspense``, ``live_session=True`` and ``websocket=True`` off there.
 
 Settings for short-lived functions
 ----------------------------------
@@ -37,14 +38,15 @@ Wrap the app with the platform's ASGI adapter. ``app`` is the ASGI callable::
 
     # AWS Lambda behind API Gateway or a function URL (pip install mangum)
     from mangum import Mangum
-    handler = Mangum(app, lifespan="auto")
+    handler = Mangum(app, lifespan="auto")   # on_startup and on_shutdown run at every call
 
     # Google Cloud Run, Azure Container Apps, Fly.io, Render, Railway: run it as a container
     #   uvicorn mypackage.web:app --host 0.0.0.0 --port $PORT
 
     # Vercel: expose ``app`` from api/index.py and route every path to it in vercel.json
 
-    # Azure Functions: azure.functions.AsgiFunctionApp(app=app, http_auth_level=...)
+    # Azure Functions: azure.functions.AsgiFunctionApp(app=app, http_auth_level=AuthLevel.ANONYMOUS),
+    #   with "routePrefix": "" under extensions, http in host.json
 
 Behind a platform that serves the app under a prefix or terminates TLS, follow the proxy notes in
 :doc:`running` (``--root-path``, ``X-Forwarded-Proto``). Keep ``debug=False`` and consider ``App(csp=True)``.

@@ -3,7 +3,7 @@ Crash course: coming from React, Vue or Django
 
 You already know how the web works: requests, components, state, an API, a database. This page
 maps what you know onto Rational Web, and calls out the three ideas that are genuinely
-different. Reading it takes ten minutes; the code you write is real and runs as printed.
+different. Reading it takes ten minutes; the code you write is real.
 
 Install and run
 ---------------
@@ -22,14 +22,14 @@ The mental model in three sentences
 
 1. **Your components are server-side Python objects.** Their ``render()`` produces HTML on the
    server, and ``State`` attributes are reactivity roots: writing one marks the components that
-   read it dirty, and the server sends back just their HTML.
-2. **The browser is a thin delivery mechanism.** A ~19 KiB runtime wires events to the server,
-   applies the HTML patches (preserving focus and caret), and runs the small closed set of
+   read it dirty, and the server sends back just what changed in them.
+2. **The browser is a thin delivery mechanism.** A ~22 KiB (gzipped) runtime wires events to the server,
+   applies the patches (preserving focus and caret), and runs the small closed set of
    ``js.*`` operations locally. By default there is no client-side component tree, no hydration and
-   no virtual DOM; :doc:`client-components` and ``App(client_nav=True)`` add them where you want them.
+   no virtual DOM; :doc:`client-components` add them where you want them.
 3. **The network boundary is explicit.** Every event handler is a server round trip you can see
-   in the network tab. Only methods marked ``@remote`` are addressable as HTTP; nothing else is
-   callable from the browser, by accident or otherwise.
+   in the network tab. Of your services, only methods marked ``@remote`` are addressable as HTTP;
+   nothing is callable from the browser by accident.
 
 Translation table
 -----------------
@@ -43,7 +43,7 @@ props                                annotated class attributes (``name: str = "
 ``useEffect`` / fetch-on-mount       ``async def mount(self)`` — runs on the server
 ``onClick={fn}``                     ``Button("Go", on_click=self.go)``
 controlled input                     ``Input(..., on_input=self.set_x)`` (debounced in the browser)
-re-render + diff/hydration           server re-render of dirty components + DOM morph patch
+re-render + diff/hydration           server re-render of dirty components + small DOM edits
 context / store (Redux, Pinia)       ``State(scope="session")`` — server-side, per visitor
 CSS-in-JS / Tailwind classes         ``Style(...)`` values compiled to hashed CSS classes
 ``react-router`` / vue-router        ``@app.page("/posts/{slug}")`` — routing is on the server
@@ -73,8 +73,8 @@ A component, for orientation
            )
 
 Clicking the button ``POST``\s to the server, ``add`` runs *on the server*, and the response
-carries only the card's new HTML. It feels like client-side reactivity; the mechanism is a
-round trip costing about a millisecond of server time or less (see :doc:`benchmarks`).
+carries only what changed in the card. It feels like client-side reactivity; the mechanism is a
+round trip costing about a millisecond of server time (see :doc:`benchmarks`).
 
 Two rules that prevent most confusion:
 
@@ -117,17 +117,20 @@ parameter and invalid input never reaches your code.
 Styling without a preprocessor
 ------------------------------
 
-.. code-block:: python
+.. live::
 
-   from rational import Style
+   from rational import Card, Column, Style, h
 
-   CARD = Style(padding="md", shadow="lg", viewport={"narrow": Style(shadow="none")})
-   hero = Style(background="primary", color="on_primary") | Style(padding_y="xl")
+   CARD = Style(padding="md", shadow="lg", viewport={"mobile": Style(shadow="none")})
+   HERO = Style(background="primary", color="on_primary") | Style(padding="xl", border_radius="lg")
+
+   Column(h("div", "The hero", style=HERO), Card("A card, without its shadow on a phone", style=CARD))
 
 ``Style`` values are immutable and compose with ``|``. The compiler emits one hashed class per
 element — no specificity wars, no unused CSS, no purge step. Themes (light/dark/system) are CSS
 custom properties; ``viewport=`` is your media query and ``container=`` your container query.
-Anything it can't express goes through the ``raw=`` escape hatch as plain CSS.
+Anything it can't express goes through the ``raw=`` escape hatch as plain CSS. If you come from Bootstrap, the
+:doc:`gallery` is the page you are looking for; :doc:`themes` shows the six themes.
 
 Escape hatches (use them without guilt)
 ---------------------------------------
@@ -135,7 +138,7 @@ Escape hatches (use them without guilt)
 * ``h("iframe", src=...)`` — any HTML element.
 * ``Style(raw={...})`` — any CSS.
 * A FastAPI ``APIRouter`` mounted as-is — the blog example serves RSS this way.
-* Hand-written JavaScript if you truly need it; pages without handlers ship zero JS.
+* Hand-written JavaScript if you truly need it; static pages ship zero JS.
 
 What to read next
 -----------------
@@ -143,7 +146,7 @@ What to read next
 * :doc:`components` — props, state scopes, identity, the event system, ``js.*`` operations.
 * :doc:`services` — services, ``@remote``, databases, transactions.
 * :doc:`projects` — the ``app.py`` / ``settings.py`` / ``models`` / ``services`` / ``views``
-  layout every example uses.
+  layout the larger examples use.
 * :doc:`examples/index` — the ``todos`` and ``social-network`` walkthroughs read well for a
   second pass; ``marketplace`` shows sessions and transactions.
 * :doc:`design` — the full decision record (updates, transport, identity) if you want the why.
@@ -171,7 +174,8 @@ templates and options objects.
    * - Slots
      - ``self.children``.
    * - Two-way binding (``v-model``)
-     - ``bind=self.bind("name")`` on ``Input``, ``Textarea``, ``Select``, ``Checkbox``.
+     - ``bind=self.bind("name")`` on ``Input``, ``Textarea``, ``Select``, ``Checkbox`` and the pickers of
+       :doc:`more-components`.
    * - ``provide`` / ``inject``
      - ``self.provide(key, value)`` / ``self.inject(key)``.
    * - Lifecycle hooks
@@ -195,15 +199,15 @@ templates and options objects.
      - ``Suspense``; ``async def mount()`` and ``async def render()``.
    * - Store (Pinia)
      - ``State(scope="page")`` / ``State(scope="session")``, services for shared data,
-       live session sync across tabs and workers.
+       live session sync across tabs and workers (``App(live_session=True)``).
    * - Custom directives
      - ``js.*`` browser operations, or a client component.
    * - TypeScript
      - Type hints, checked by mypy; payloads and API bodies validated at runtime.
    * - Devtools
-     - Readable error pages and overlays in ``--dev``; ``rational.testing`` for inspection. There is
-       no component inspector extension.
+     - A devtools panel in ``--dev`` (components with their props, state and handlers, and the latest updates; see
+       :doc:`cli`), readable error pages and overlays.
    * - Hot module replacement
-     - ``--dev`` restarts the app and reloads the page on save; component state is not preserved.
+     - ``--dev`` restarts the app and reloads the page on save; the page's state is put back (see :doc:`cli`).
    * - ``KeepAlive``
      - Not needed for most uses: keep state that must outlive a component in page or session scope.

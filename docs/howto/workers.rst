@@ -105,9 +105,9 @@ need it for correctness: any worker can serve any event. It is still worth havin
   and a different worker handles the page's events, that worker's updates do not reach the stream. Pages
   with background tasks need sticky routing. (Changes to *session* data do cross workers, through the bus.)
 
-In the :doc:`load test </benchmarks>`, sticky routing let two workers answer about half as many clicks again, with a
-third less memory: a page view is not held by both. With ``App(websocket=True)`` there is a third reason: a WebSocket
-that reaches the other worker is refused, and the browser takes server-sent events instead.
+In the :doc:`load test </benchmarks>`, sticky routing let two workers answer about 200 clicks a second instead of 150,
+with a third less memory: a page view is not held by both. With ``App(websocket=True)`` there is a third reason: a
+WebSocket that reaches the other worker is refused, and the browser takes server-sent events instead.
 
 With nginx, ``ip_hash;`` in the ``upstream`` block gives you sticky routing by visitor address. Do not
 route by the ``rw_sid`` cookie: signing in or out gives the session a new id, which would move the
@@ -174,13 +174,12 @@ With a Redis server running, start two workers as above, then:
 #. Open the app, sign in, and reload a few times. You stay signed in on every reload, whichever worker
    answers (before line 2, you would be signed out about every other time).
 #. Open a page that has a button, wait, and click it. Click again after restarting the workers (Ctrl+C, run the
-   command again): the page keeps working, and the log shows ``page.resumed`` (without line 3 the page
-   reloads with "This page expired").
-#. Send six sign-in attempts in a minute to a ``@limit("5/minute")`` handler: the sixth is refused even
-   though they went to different workers.
+   command again): the page keeps working (without line 3 it reloads with "This page expired").
+#. Send six sign-in attempts in the same minute of the clock to a ``@limit("5/minute")`` handler: the sixth is refused
+   even though they went to different workers.
 
 Next
 ----
 
-* :doc:`proxy` puts nginx in front, with sticky routing and the headers.
+* :doc:`proxy` puts nginx in front, with the headers and the live streams.
 * :doc:`/troubleshooting` explains the 410, 409, 403 and 429 answers you may meet while setting this up.

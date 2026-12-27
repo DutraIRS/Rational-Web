@@ -57,7 +57,7 @@ Running an example
 Database examples create their SQLite file next to ``app.py``; set ``DATABASE_URL`` to use another
 database.
 
-How every example is laid out
+How the examples are laid out
 -----------------------------
 
 .. code-block:: text
@@ -73,7 +73,8 @@ How every example is laid out
        ├── components/    # reusable components
        └── pages/         # pages, declared on Routers
 
-``hello`` is the one exception: it stays a single file on purpose, to show the smallest possible app.
+Each has only the parts it needs (``counter`` is just ``app.py`` and ``views/``). ``hello`` stays a single file on
+purpose, to show the smallest possible app.
 
 .. toctree::
    :hidden:

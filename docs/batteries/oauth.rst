@@ -33,20 +33,20 @@ user.id)`` and ``raise redirect("/login/code")`` (:doc:`two-factor`).
 
 Register ``https://shop.example/auth/<provider>/callback`` as the redirect URI with each provider.
 Every sign-in carries a one-time ``state`` kept in a short-lived signed cookie (so another site
-cannot complete a sign-in for you), a nonce and a PKCE challenge, and the person's identity is
+cannot complete a sign-in for you), a nonce and (except with Apple) a PKCE challenge, and the person's identity is
 fetched from the provider over HTTPS. ``next`` only accepts paths on this site. ``on_login`` may
 raise a :class:`~rational.errors.RationalError` to refuse with its own message. One address may start and
 finish 60 sign-ins a minute (``OAuth.rate``), as each one makes the server call the provider.
 ``microsoft(tenant=...)`` covers Microsoft accounts and Entra ID; ``oidc(name, issuer, ...)`` any
 OpenID Connect provider (Okta, Auth0, Keycloak, GitLab, ...). GitHub gives the verified primary
-email. Microsoft does not report whether an address is verified, so ``person.email_verified`` is
+email. Microsoft's userinfo answer does not say whether an address is verified, so ``person.email_verified`` is
 false there: recognize its users by ``person.id`` instead.
 
 Sign in with Apple
 ------------------
 
-Apple deviates from the redirect flow: the answer arrives as a signed form POST, the client
-secret is a JWT signed with a Services ID key for every token request, and there is no userinfo
+Apple deviates from the redirect flow: the answer arrives as a form POST, the client
+secret is a JWT signed with your Sign in with Apple key for every token request, and there is no userinfo
 endpoint — the identity comes from the ID token::
 
     from rational.oauth import apple

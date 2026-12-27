@@ -52,8 +52,8 @@ Pages are registered with ``@app.page(path)``, not with an argument. These argum
    them) and with ``client_nav``. See :ref:`view-transitions`.
 
 ``api_only`` (default ``False``)
-   Serves ``@remote`` services and nothing else: no pages, no runtime script, no event or stream endpoints.
-   ``@app.page`` then raises a ``TypeError``, and ``websocket`` is ignored. See "API-only apps and a
+   Serves ``@remote`` services and your endpoints, and the health checks: no pages, no runtime script, no event or
+   stream endpoints. ``@app.page`` then raises a ``TypeError``, and ``websocket`` is ignored. See "API-only apps and a
    static front end" in :doc:`running`.
 
 ``error_page`` (default ``None``)
@@ -172,8 +172,8 @@ Security and sessions
    shares them between workers and restarts. See "Sessions across workers and restarts" in :doc:`running`.
 
 ``session_ttl`` (default ``86400``)
-   Seconds a session lasts without use, and the life of the session cookie: one day. Give a persistent store the
-   same value. See :doc:`running`.
+   Seconds a session lasts from when the browser got it, however much it is used, and the life of the session cookie:
+   one day. Give a persistent store the same value. See :doc:`running`.
 
 Limits
 ------
