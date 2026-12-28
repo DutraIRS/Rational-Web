@@ -130,7 +130,7 @@ Styling without a preprocessor
 element — no specificity wars, no unused CSS, no purge step. Themes (light/dark/system) are CSS
 custom properties; ``viewport=`` is your media query and ``container=`` your container query.
 Anything it can't express goes through the ``raw=`` escape hatch as plain CSS. If you come from Bootstrap, the
-:doc:`gallery` is the page you are looking for; :doc:`themes` shows the six themes.
+:doc:`gallery` is the page you are looking for; :doc:`themes` shows the eight themes.
 
 Escape hatches (use them without guilt)
 ---------------------------------------

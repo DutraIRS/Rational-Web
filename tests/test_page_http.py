@@ -598,7 +598,9 @@ def test_a_head_request_keeps_no_page_view_and_starts_no_session():
 
 def test_head_is_refused_where_nobody_declared_it():
     client = TestClient(make_head_app())
-    assert client.http.head("/confirm").status_code == 405
+    refused = client.http.head("/confirm")
+    assert (refused.status_code, refused.headers["allow"]) == (405, "GET")
+    assert client.http.post("/confirm").headers["allow"] == "GET"
     assert client.http.head("/api/shop/buy").status_code == 405
     assert client.http.head("/_rational/stream?page=x").status_code == 405
     paths = client.http.get("/openapi.json").json().get("paths", {})

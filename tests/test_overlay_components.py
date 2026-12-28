@@ -1,6 +1,6 @@
 import pytest
 
-from rational import App, Button, Menu, MenuItem, Modal, Page, Table, Tabs, Text, Toast, Toasts, js
+from rational import App, Button, Card, Menu, MenuItem, Modal, Page, Table, Tabs, Text, Toast, Toasts, js
 from rational.testing import TestClient
 
 
@@ -20,6 +20,12 @@ def test_modal_is_a_labelled_hidden_dialog_with_a_close_button():
     html = html_of(Modal(Text("body"), id="dlg", title="Confirm"))
     assert "<dialog" in html and 'id="dlg"' in html and 'aria-labelledby="dlg-title"' in html
     assert "Confirm" in html and 'aria-label="Close"' in html
+
+
+def test_a_theme_can_find_the_boxes_that_begin_with_their_title():
+    for node in (Modal(Text("body"), id="dlg", title="Confirm"), Card(Text("body"), title="Orders")):
+        assert html_of(node).count("data-rw-titled") == 1
+    assert "data-rw-titled" not in html_of(Card(Text("body")))
 
 
 def test_tabs_render_all_panels_with_only_the_selected_visible():

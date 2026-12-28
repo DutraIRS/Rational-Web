@@ -104,6 +104,7 @@ def Card(
         key=key,
         style=merge(CARD, style),
         aria_labelledby=heading_id,
+        data_rw_titled=True,
         **attrs,
     )
 

@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Two theme presets. `8bit` (`rational.styling.theme.EIGHT_BIT`) is a home console of the eighties: hard pixel frames,
+  buttons as blocks and an energy bar for progress. `vaporwave` (`rational.styling.theme.VAPORWAVE`) is pink and cyan,
+  pastel in light and neon in dark: a striped sun behind a grid, and title bars on cards and dialogs. Both use fonts of
+  the visitor's system.
+- Cards with a `title` and dialogs have the attribute `data-rw-titled`, for the CSS of themes.
 - The docs show what the code makes. New pages: a theme gallery, with every preset in light and dark, and a component
   gallery, with every component that has a look and its code. The styling page has a picture of each colour, size,
   corner and shadow, and the quickstart, the tutorial and the crash courses show the page that their code makes. The
@@ -16,6 +21,12 @@ All notable changes to this project are documented here. The format follows
   every push. How-to pages for MongoDB, Kafka and GraphQL.
 - Every statement in the docs was checked against the code, and about a hundred were corrected: among them how long a
   session lasts, the size of the browser scripts, and what the network answers when a role is missing.
+
+### Fixed
+- With FastAPI 0.170 or later, a `HEAD` request ran the handler of an `@app.endpoint` that lists only `GET`, so a mail
+  scanner that looked at a link could confirm or cancel something. The same was true of the sign-in with a provider, the
+  Stripe checkout, the metrics, and routes added to `app.fastapi`. They answer 405 again, as with earlier versions.
+  Routes of an `APIRouter` of your own, included in `app.fastapi`, follow FastAPI.
 
 ## [0.7.0b2] - 2026-12-25
 

@@ -75,7 +75,7 @@ Decisions
    * - Responsive
      - Named viewport breakpoints (``@media``) and container sizes (``@container``).
    * - Themes
-     - Semantic tokens as CSS custom properties; six presets; light/dark/system.
+     - Semantic tokens as CSS custom properties; eight presets; light/dark/system.
    * - Running
      - ``--dev`` (supervised hot reload, live reload, readable errors) and ``--prod``
        (one origin: pages ``/``, API ``/api``, assets ``/_rational``).

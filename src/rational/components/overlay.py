@@ -110,6 +110,7 @@ def Modal(
             ),
             *children,
             style=MODAL_BODY,
+            data_rw_titled=True,
         ),
         id=id,
         aria_labelledby=title_id,

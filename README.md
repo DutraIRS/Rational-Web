@@ -83,7 +83,7 @@ there**:
 | Events | `on_click`, `on_input` (debounced), `on_change`, `on_submit`, `on_enter`, `on_keydown`, `on_blur`, and pointer, hover, focus, key up, scroll, touch and drag-and-drop events with typed payloads; sync or async; lambdas capture values server-side |
 | Forms | Pydantic validation from handler annotations; `FieldError` for business rules; messages shown under the right field |
 | Local interactions | `js.confirm`, `js.toggle_class`, `js.set_attr`, `js.focus`, `js.set_theme`... run with no round trip |
-| Styling | `Style` merging with `\|`, six theme presets, light/dark/system, responsive breakpoints and container queries |
+| Styling | `Style` merging with `\|`, eight theme presets, light/dark/system, responsive breakpoints and container queries |
 | Client side | `ClientComponent`: Python compiled to JavaScript, rendered by the server first; `@computed`, `@watch`, two-way `bind=`, `provide`/`inject`; DOM refs, browser APIs and npm modules |
 | Backend | `Service` + `@remote` → typed JSON API under `/api`, interactive **Swagger UI** at `/api/docs`; async SQLAlchemy, `Repository`, `Socket` rooms |
 | Accounts | Sessions safe across workers, scrypt passwords, JWT, signed and encrypted cookies, password reset, email verification, sign-in links, sign-in with Google, GitHub, Microsoft, Apple or any OpenID Connect provider, two-factor sign-in (TOTP), passkeys, roles and permissions |

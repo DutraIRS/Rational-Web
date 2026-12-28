@@ -208,14 +208,17 @@ Themes
 The :doc:`theme gallery <themes>` shows each of them, light and dark.
 
 ``App(theme=...)`` takes a preset — ``modern``, ``minimal``, ``soft``,
-``professional``, ``retro``, ``eink`` — or a :class:`~rational.Theme`. ``retro`` is the solid portal look of the
+``professional``, ``retro``, ``eink``, ``8bit``, ``vaporwave`` — or a :class:`~rational.Theme`. ``retro`` is the solid portal look of the
 mid-2010s: a strong blue, white panels with 1px borders on light grey, Helvetica, nearly square
 corners, flat small shadows and no transitions, with a navy dark mode. ``eink`` is made for electronic paper, or to look
 like it: black and white, with lines instead of colours. Most of what is chosen is inverted, popups have a heavy frame,
 disabled buttons and fields are dashed, and only the loading bar moves; its dark mode is the same in negative.
+``8bit`` is a home console of the eighties: hard pixel frames, blocks for buttons and a monospace font. ``vaporwave`` is
+pink and cyan, pastel in light and neon in dark: a striped sun sets behind a grid, and titled cards and dialogs are
+windows with a title bar. All presets use fonts that the visitor's system has.
 ``theme_mode`` is ``"system"`` (follows the OS), ``"light"`` or ``"dark"``. Customize a preset::
 
-   from rational.styling.theme import MODERN   # also MINIMAL, SOFT, PROFESSIONAL, RETRO, EINK
+   from rational.styling.theme import MODERN   # also MINIMAL, SOFT, PROFESSIONAL, RETRO, EINK, EIGHT_BIT, VAPORWAVE
 
    brand = MODERN.with_colors(light={"primary": "#ff0066"}, dark={"primary": "#ff5c9a"})
    app = App(theme=brand)
@@ -228,8 +231,9 @@ it is, so never put anything in it that a visitor typed::
    dotted = replace(MODERN, name="dotted", rules="hr { border-style: dotted }")
 
 A component's own classes come later still, so a rule about a component needs ``!important``. These attributes are
-there for themes: ``data-rw-button`` and ``data-rw-badge`` (their value is the variant or the tone), ``data-rw-link``, and
-``data-rw-selected`` on the selected rows of a ``DataGrid``.
+there for themes: ``data-rw-button`` and ``data-rw-badge`` (their value is the variant or the tone), ``data-rw-link``,
+``data-rw-titled`` on a card or a dialog whose first child is its title, and ``data-rw-selected`` on the selected rows
+of a ``DataGrid``.
 
 Every theme includes a reset, a visible ``:focus-visible`` ring and
 ``prefers-reduced-motion`` support. ``App(theme=None)`` leaves the theme stylesheet out entirely,
