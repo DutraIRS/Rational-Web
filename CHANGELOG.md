@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0b3] - 2026-12-28
+
+Two new themes, docs with pictures, and a fix for apps that run with FastAPI 0.170 or later. An app needs no change.
+
 ### Added
 - Two theme presets. `8bit` (`rational.styling.theme.EIGHT_BIT`) is a home console of the eighties: hard pixel frames,
   buttons as blocks and an energy bar for progress. `vaporwave` (`rational.styling.theme.VAPORWAVE`) is pink and cyan,

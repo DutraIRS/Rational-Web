@@ -20,6 +20,13 @@ How to upgrade
 The versions below are newest first. If you skip a release, do the steps of every release you skipped, from the
 oldest up.
 
+Version 0.7.0b3
+---------------
+
+From 0.7.0b2. An app needs no change. **Upgrade if you run FastAPI 0.170 or later**: with 0.7.0b2 and older, a ``HEAD``
+request ran the handler of an ``@app.endpoint`` that lists only ``GET``, so a mail scanner that looked at a link could confirm
+or cancel something. If you cannot upgrade now, install ``fastapi<0.170``.
+
 Version 0.7.0b2
 ---------------
 

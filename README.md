@@ -300,7 +300,7 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [x] `SortableList` inside client components, reordered in the browser
 - [x] Pages whose buttons only run in the browser (`js.*`) keep no view on the server and export
 
-**0.7: attacked, then hardened** *(0.7.0b2 is the current release, a beta)*
+**0.7: attacked, then hardened** *(0.7.0b3 is the current release, a beta)*
 - [x] A security review of the framework from the attacker's side: every finding fixed, each with a test
 - [x] Faster updates of large lists and of pages with many components
 - [x] HSTS (`App(hsts=...)`), and short secret keys refused
@@ -312,6 +312,7 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [x] An event that fails tells the visitor, in a notice that screen readers announce
 - [x] Payments with Stripe in the marketplace example, run against Stripe's test mode
 - [x] An `eink` theme, and themes with CSS rules of their own
+- [x] An `8bit` and a `vaporwave` theme, and a gallery of all themes and components in the docs
 
 **1.0: stability**
 - [x] A record of the public API that CI compares, and a deprecation policy
