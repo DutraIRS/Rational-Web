@@ -22,6 +22,12 @@ All notable changes to this project are documented here. The format follows
 - Every statement in the docs was checked against the code, and about a hundred were corrected: among them how long a
   session lasts, the size of the browser scripts, and what the network answers when a role is missing.
 
+### Fixed
+- With FastAPI 0.170 or later, a `HEAD` request ran the handler of an `@app.endpoint` that lists only `GET`, so a mail
+  scanner that looked at a link could confirm or cancel something. The same was true of the sign-in with a provider, the
+  Stripe checkout, the metrics, and routes added to `app.fastapi`. They answer 405 again, as with earlier versions.
+  Routes of an `APIRouter` of your own, included in `app.fastapi`, follow FastAPI.
+
 ## [0.7.0b2] - 2026-12-25
 
 The API of 1.0, tried under load, with screen readers and against the real Stripe. An app needs no change; a test that finds a
