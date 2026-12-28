@@ -8,7 +8,7 @@ from hypothesis import strategies as st
 from rational import App, Page, Text
 from rational.export import export_site
 from rational.styling import Breakpoint, Style, StyleCompiler, StyleError, StyleSheet, Theme
-from rational.styling.theme import BASE_CSS, EINK, MODERN, PRESETS, RETRO
+from rational.styling.theme import BASE_CSS, EIGHT_BIT, EINK, MODERN, PRESETS, RETRO, VAPORWAVE
 from rational.testing import TestClient
 
 
@@ -316,6 +316,28 @@ def test_eink_is_black_white_and_still():
     assert all(EINK.light[name] != EINK.dark[name] for name in EINK.light)  # one is the negative of the other
     assert "--rw-motion:0ms" in css and set(EINK.shadows.values()) == {"none"}
     assert not re.search(r"#[0-9a-f]{3,8}|rgb|color-mix|opacity:0?\.", EINK.rules), "a color of its own is not swapped"
+
+
+def test_8bit_has_no_curve_no_blur_and_no_fade():
+    css = EIGHT_BIT.css("system")
+    assert PRESETS["8bit"] is EIGHT_BIT
+    assert set(EIGHT_BIT.radius.values()) == {"0"} and "--rw-motion:0ms" in css
+    for shadow in ",".join(EIGHT_BIT.shadows.values()).split(","):
+        assert re.match(r"-?\w+ -?\w+ (var|rgb)\(", shadow.strip()), f"{shadow} is blurred"
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_vaporwave_text_is_readable_on_its_gradients_and_its_grid(mode):
+    """Text may lie on each part of the scene behind the page, and on both ends of the gradients."""
+    colors = getattr(VAPORWAVE, mode)
+    assert PRESETS["vaporwave"] is VAPORWAVE
+    assert _contrast(colors["on_primary"], colors["neon"]) >= 4.5
+    for text in ("on_background", "muted", "primary", "danger"):
+        for behind in ("sky", "sun", "dusk", "grid"):
+            assert _contrast(colors[text], colors[behind]) >= 4.5, f"{mode}: {text} on {behind}"
+            assert _contrast(colors["neon"], colors[behind]) >= 3, (
+                f"{mode}: the end of a title on {behind}"
+            )  # large text
 
 
 def test_a_themes_own_rules_come_after_the_base_styles():

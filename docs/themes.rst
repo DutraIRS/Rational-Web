@@ -1,7 +1,7 @@
 Theme gallery
 =============
 
-A theme decides the colours, spacing, corners, fonts and shadows of a whole app. Rational Web has six. Pick one with
+A theme decides the colours, spacing, corners, fonts and shadows of a whole app. Rational Web has eight. Pick one with
 its name::
 
    app = App(theme="soft")
@@ -115,6 +115,44 @@ Dark is the same in negative. ::
 
    .. live:: previews/bakery.py
       :theme: eink
+      :mode: dark
+
+8-bit
+-----
+
+A home console of the eighties. Every frame is made of hard pixels with the corners left out, buttons are blocks that are
+pressed in, a progress bar is an energy bar, and nothing is round, blurred or animated smoothly. Light is a level under a
+blue sky; dark is the blue menu of a role-playing game. ::
+
+   app = App(theme="8bit")
+
+.. container:: live-pair
+
+   .. live:: previews/bakery.py
+      :theme: 8bit
+      :mode: light
+
+   .. live:: previews/bakery.py
+      :theme: 8bit
+      :mode: dark
+
+Vaporwave
+---------
+
+Pink and cyan: pastel in light, neon in dark. A striped sun sets behind a grid that runs to the horizon, the title of the
+page is chrome, and cards and dialogs with a title are windows with a title bar. The scene stands still, and text is
+readable on every part of it. ::
+
+   app = App(theme="vaporwave")
+
+.. container:: live-pair
+
+   .. live:: previews/bakery.py
+      :theme: vaporwave
+      :mode: light
+
+   .. live:: previews/bakery.py
+      :theme: vaporwave
       :mode: dark
 
 Your own

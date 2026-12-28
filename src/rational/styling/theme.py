@@ -579,7 +579,263 @@ EINK = Theme(
     rules=_EINK_RULES,
 )
 
-PRESETS: dict[str, Theme] = {t.name: t for t in (MODERN, MINIMAL, SOFT, PROFESSIONAL, RETRO, EINK)}
+# A home console of the eighties: by day a level under a blue sky, by night the blue windows of a role-playing game.
+# Nothing is round and nothing is blurred: a frame is four hard shadows, which leave a pixel out at each corner.
+_EDGE = "var(--rw-color-border)"
+_WINDOW = f"0 -3px {_EDGE}, 0 3px {_EDGE}, -3px 0 {_EDGE}, 3px 0 {_EDGE}"
+_THIN_WINDOW = _WINDOW.replace("3px", "2px")
+_CHECK_MARK = (  # in pixels of 2px
+    "polygon(0 4px,2px 4px,2px 6px,4px 6px,4px 8px,6px 8px,6px 6px,8px 6px,8px 4px,10px 4px,10px 2px,12px 2px,12px 0,"
+    "14px 0,14px 4px,12px 4px,12px 6px,10px 6px,10px 8px,8px 8px,8px 10px,6px 10px,6px 12px,4px 12px,4px 10px,2px 10px,"
+    "2px 8px,0 8px)"
+)
+_EIGHT_BIT_RULES = (
+    ":where(h1,h2,h3,[data-rw-button],[role=tab]){text-transform:uppercase}"
+    "h1{text-shadow:3px 3px var(--rw-color-secondary)}"
+    # Buttons are blocks: lit from the top left, and from the other side while pressed.
+    f":where([data-rw-button]:not([data-rw-button=ghost])){{box-shadow:{_WINDOW},inset -3px -3px rgb(0 0 0/.25)}}"
+    f":where([data-rw-button=outline]){{box-shadow:{_WINDOW}}}"
+    f":where([data-rw-button]:not([data-rw-button=ghost]):active){{box-shadow:{_WINDOW},inset 3px 3px rgb(0 0 0/.25)}}"
+    f":where(input:not([type=checkbox],[type=radio]),select,textarea){{box-shadow:{_THIN_WINDOW}}}"
+    "[aria-invalid=true]{--rw-color-border:var(--rw-color-danger)}"
+    ":focus-visible{outline-width:3px;outline-offset:4px}"
+    # The browser's own boxes are round and smooth. High contrast keeps them: it would take the marks away.
+    "@media (forced-colors:none){"
+    "input:is([type=checkbox],[type=radio]){appearance:none;display:inline-grid;place-content:center;flex:none;"
+    f"width:20px!important;height:20px!important;background:var(--rw-color-surface);border:2px solid {_EDGE}}}"
+    "input[type=radio]{width:16px!important;height:16px!important;margin:2px!important;border:0;"
+    f"box-shadow:{_THIN_WINDOW}}}"
+    "input:is(:checked,:indeterminate):is([type=checkbox],[type=radio])::before"
+    '{content:"";width:8px;height:8px;background:var(--rw-color-primary)}'
+    f"input[type=checkbox]:checked::before{{width:14px;height:12px;clip-path:{_CHECK_MARK}}}"
+    "input[type=checkbox]:indeterminate::before{width:10px;height:4px;clip-path:none}"
+    "input:is([type=checkbox],[type=radio]):disabled{opacity:.5}}"
+    # The chosen tab is a solid block, and an arrow shows where one is in a menu.
+    "[role=tab][aria-selected=true]{background:var(--rw-color-primary)!important;"
+    "color:var(--rw-color-on-primary)!important}"
+    "[role=menuitem]{position:relative;padding-left:28px!important}"
+    '[role=menuitem]:is(:hover,:focus)::before{content:"\\25B6"/"";position:absolute;left:8px}'
+    "dialog,[role=menu],[role=listbox],[data-toast],[data-rw-notice]{box-shadow:var(--rw-shadow-lg)!important}"
+    "[role=menu],[role=listbox]{margin-top:12px!important}"
+    "dialog::backdrop{background:repeating-conic-gradient(#000 0 25%,transparent 0 50%) 0 0/4px 4px}"
+    # Progress is an energy bar.
+    "@media (forced-colors:none){"
+    f"progress{{appearance:none;height:14px;border:3px solid {_EDGE};background:var(--rw-color-surface)}}"
+    "progress::-webkit-progress-bar{background:var(--rw-color-surface)}"
+    "progress::-webkit-progress-value{background:repeating-linear-gradient(90deg,var(--rw-color-success) 0 6px,"
+    "transparent 0 8px)}"
+    "progress::-moz-progress-bar{background:repeating-linear-gradient(90deg,var(--rw-color-success) 0 6px,"
+    "transparent 0 8px)}}"
+    ".rw-skeleton{border-radius:0;animation-timing-function:steps(8);background-image:linear-gradient(90deg,"
+    "var(--rw-color-surface-alt) 40%,var(--rw-color-secondary) 0 60%,var(--rw-color-surface-alt) 0)}"
+    "html[data-rw-busy]::before{height:6px;animation-timing-function:steps(12)}"
+)
+
+EIGHT_BIT = Theme(
+    name="8bit",
+    light={
+        "success_text": "#005800",
+        "warning_text": "#6b3f00",
+        "danger_text": "#8c1000",
+        "primary": "#0040d8",
+        "primary_hover": "#0030a0",
+        "on_primary": "#fcfcfc",
+        "secondary": "#fcd868",
+        "secondary_hover": "#f8b800",
+        "on_secondary": "#181818",
+        "background": "#a4e4fc",
+        "on_background": "#181818",
+        "surface": "#fcfcfc",
+        "surface_alt": "#e4ecf4",
+        "on_surface": "#181818",
+        "border": "#181818",
+        "muted": "#505050",
+        "danger": "#b80c00",
+        "danger_hover": "#8c0800",
+        "on_danger": "#fcfcfc",
+        "success": "#00a800",
+        "warning": "#f8b800",
+        "focus": "#d800cc",
+    },
+    dark={
+        "success_text": "#88f884",
+        "warning_text": "#fcd868",
+        "danger_text": "#fcb8a8",
+        "primary": "#f8b800",
+        "primary_hover": "#fcd868",
+        "on_primary": "#181818",
+        "secondary": "#2038c0",
+        "secondary_hover": "#3050e0",
+        "on_secondary": "#fcfcfc",
+        "background": "#000000",
+        "on_background": "#fcfcfc",
+        "surface": "#10106c",
+        "surface_alt": "#1c1c90",
+        "on_surface": "#fcfcfc",
+        "border": "#fcfcfc",
+        "muted": "#b8c4f8",
+        "danger": "#fc8068",
+        "danger_hover": "#fca898",
+        "on_danger": "#181818",
+        "success": "#58d854",
+        "warning": "#f8b800",
+        "focus": "#3cbcfc",
+    },
+    space={**SPACE, "sm": "12px"},  # the frames of two neighbors are between them
+    radius=dict.fromkeys(RADIUS, "0"),
+    fonts={**FONTS, "body": FONTS["mono"], "heading": FONTS["mono"]},
+    shadows={**dict.fromkeys(SHADOWS, _WINDOW), "lg": f"{_WINDOW}, 9px 9px rgb(0 0 0 / 0.35)"},
+    motion="0ms",
+    rules=_EIGHT_BIT_RULES,
+)
+
+# The internet's memory of the eighties: a striped sun that sets behind a grid, windows with title bars, chrome titles.
+# Pastel by day, neon by night. Text may lie on any part of the scene, so by night the sun is dim. Nothing moves.
+# Colors of its own: "sky" is the light around the sun, "sun" and "dusk" its top and bottom, "grid" the lines of the
+# floor, "neon" the end of each gradient that starts at "primary", "echo" a title's edge, "glow" and "bevel" light.
+_GRADIENT = "linear-gradient(90deg,var(--rw-color-primary),var(--rw-color-neon))"
+_BEVEL = "inset 1px 1px var(--rw-color-bevel), inset -1px -1px rgb(0 0 0 / 0.2)"
+
+
+def _above_horizon(radii: float) -> str:
+    """A height in the scene, in radii of the sun; the horizon is 24% of the window above its lower edge."""
+    return f"calc(76vh - {radii:.4g}*var(--sun))"
+
+
+_SUN_STRIPES = ",".join(  # each lower than the last, and thicker
+    f"transparent 0 {_above_horizon(top)},var(--rw-color-sky) 0 {_above_horizon(top - height)}"
+    for top, height in ((0.91, 0.02), (0.76, 0.03), (0.61, 0.045), (0.46, 0.06), (0.31, 0.08), (0.16, 0.1))
+)
+# The floor in true perspective, 100 high: lines that run away meet at the horizon, and those across lie at 1/distance
+# below it. It is a mask, so that the lines have a color of the theme.
+_FLOOR_LINES = "".join(
+    [f"M0 0l{40 * column} 100" for column in range(-24, 25)]
+    + [f"M-800 {100 / (1.1 + 0.4 * row):.3g}h1600" for row in range(12)]
+)
+_FLOOR = (
+    "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-800 0 1600 100' "
+    f"preserveAspectRatio='xMidYMin slice'%3E%3Cpath d='{_FLOOR_LINES}' stroke='%23000'/%3E%3C/svg%3E\")"
+)
+_VAPORWAVE_RULES = (
+    "h1,h2{letter-spacing:.08em}h1{text-transform:uppercase}"
+    "::selection{background:var(--rw-color-primary);color:var(--rw-color-on-primary)}"
+    # Buttons and windows have edges that catch the light.
+    f":where([data-rw-button]:not([data-rw-button=ghost])){{box-shadow:{_BEVEL}}}"
+    ":where([data-rw-button]:not([data-rw-button=ghost]):active){box-shadow:inset 2px 2px rgb(0 0 0/.3)}"
+    "[data-rw-button=primary]{background-image:linear-gradient(90deg,transparent,var(--rw-color-neon))!important}"
+    "@media (hover:hover){[data-rw-button]:not([data-rw-button=ghost],:disabled):hover"
+    f"{{box-shadow:{_BEVEL},0 0 20px var(--rw-color-glow)}}}}"
+    "dialog,[role=menu],[role=listbox],[data-toast],[data-rw-notice]{box-shadow:var(--rw-shadow-lg)!important}"
+    # High contrast takes gradients away, but not the colors of the text that lies on them.
+    "@media (forced-colors:none){"
+    # From the front to the back: the light on the horizon, the floor, the sky with a round hole, the stripes, the sun.
+    'body::before,body::after{content:"";position:fixed;z-index:-1;inset:0;--sun:min(33vh,42vw)}'
+    "body::before{background:linear-gradient(var(--rw-color-grid),var(--rw-color-background) 25%)"
+    " 0 100%/100% 24vh no-repeat,"
+    f"radial-gradient(circle at 50% {_above_horizon(0.8)},transparent var(--sun),"
+    "var(--rw-color-sky) calc(var(--sun) + 1px),var(--rw-color-background) calc(var(--sun)*2.4)),"
+    f"linear-gradient({_SUN_STRIPES},transparent 0),"
+    f"linear-gradient(var(--rw-color-sun) {_above_horizon(1.8)},var(--rw-color-dusk) 76vh)}}"
+    f"body::after{{top:76vh;background:var(--rw-color-grid);mask:{_FLOOR} 0 0/100% 100%}}"
+    ":where(h1:not([data-rw-titled]>*)){color:transparent;-webkit-background-clip:text;background-clip:text;"
+    "background-image:linear-gradient(var(--rw-color-neon) 25%,var(--rw-color-primary) 75%);"
+    "filter:drop-shadow(.05em .05em var(--rw-color-echo))}"
+    # A title bar is as wide as its card, whatever the card's padding: it is as large as the card, cut by the title.
+    ":where([data-rw-titled]){position:relative}[data-rw-titled]{padding-top:0!important}"
+    "[data-rw-titled]>:first-child{padding:.5rem 0;clip-path:inset(0 -100vmax);background:var(--rw-color-primary);"
+    "color:var(--rw-color-on-primary)}"
+    f'[data-rw-titled]>:first-child::before{{content:"";position:absolute;z-index:-1;inset:0;background:{_GRADIENT}}}'
+    '[data-rw-titled]>[id]:first-child::after{content:"\\2591\\2592\\2593"/"";float:right}'
+    "[data-rw-titled]>:first-child>[data-rw-button]{color:inherit!important;background:none!important;"
+    f"box-shadow:{_BEVEL}}}[data-rw-titled]>:first-child :focus-visible{{outline-color:currentColor}}"
+    "progress{appearance:none;height:12px;border:0;background:var(--rw-color-surface-alt);"
+    "box-shadow:inset 1px 1px rgb(0 0 0/.3),inset -1px -1px var(--rw-color-bevel)}"
+    "progress::-webkit-progress-bar{background:none}"
+    f"progress::-webkit-progress-value{{background:{_GRADIENT}}}progress::-moz-progress-bar{{background:{_GRADIENT}}}}}"
+)
+_AVANT_GARDE = '"Century Gothic", Futura, "Avenir Next", "URW Gothic", "Trebuchet MS", sans-serif'
+
+VAPORWAVE = Theme(
+    name="vaporwave",
+    light={
+        "success_text": "#00573a",
+        "warning_text": "#7a4300",
+        "danger_text": "#96102e",
+        "primary": "#a3148f",
+        "primary_hover": "#820d72",
+        "on_primary": "#ffffff",
+        "secondary": "#b9f0ff",
+        "secondary_hover": "#93e6ff",
+        "on_secondary": "#14486b",
+        "background": "#ffe3f6",
+        "on_background": "#2c1650",
+        "surface": "#fffaff",
+        "surface_alt": "#f3e8ff",
+        "on_surface": "#2c1650",
+        "border": "#c79be6",
+        "muted": "#5c4682",
+        "danger": "#b0102f",
+        "danger_hover": "#8f0a25",
+        "on_danger": "#ffffff",
+        "success": "#00a86b",
+        "warning": "#e08a00",
+        "focus": "#0084b8",
+        "neon": "#1f5fc4",
+        "sky": "#bdeeff",
+        "sun": "#fff09c",
+        "dusk": "#ffc0e4",
+        "grid": "#9be4fb",
+        "echo": "#8fe3ff",
+        "glow": "rgb(185 103 255 / 0.4)",
+        "bevel": "rgb(255 255 255 / 0.7)",
+    },
+    dark={
+        "success_text": "#8dffd0",
+        "warning_text": "#fff3a3",
+        "danger_text": "#ffc0cd",
+        "primary": "#ff8ad8",
+        "primary_hover": "#ffa9e2",
+        "on_primary": "#1d0b33",
+        "secondary": "#35208a",
+        "secondary_hover": "#4730a8",
+        "on_secondary": "#8fe9ff",
+        "background": "#12082a",
+        "on_background": "#f6eeff",
+        "surface": "#1f0f42",
+        "surface_alt": "#2b1759",
+        "on_surface": "#f6eeff",
+        "border": "#7a45d0",
+        "muted": "#c4b0ea",
+        "danger": "#ff8a9f",
+        "danger_hover": "#ffb0be",
+        "on_danger": "#24030d",
+        "success": "#05ffa1",
+        "warning": "#ffd166",
+        "focus": "#01cdfe",
+        "neon": "#5fd8ff",
+        "sky": "#3f1260",
+        "sun": "#78165a",
+        "dusk": "#5b1a86",
+        "grid": "#711870",
+        "echo": "#7a1fd0",
+        "glow": "rgb(255 113 206 / 0.4)",
+        "bevel": "rgb(255 255 255 / 0.3)",
+    },
+    radius={**dict.fromkeys(RADIUS, "0"), "full": RADIUS["full"]},
+    fonts={**FONTS, "body": 'Tahoma, Verdana, "DejaVu Sans", sans-serif', "heading": _AVANT_GARDE},
+    shadows={
+        "none": "none",
+        "sm": f"{_BEVEL}, 0 0 24px var(--rw-color-glow)",
+        "md": f"{_BEVEL}, 0 0 32px var(--rw-color-glow)",
+        "lg": f"{_BEVEL}, 0 0 44px var(--rw-color-glow), 0 12px 32px rgb(0 0 0 / 0.25)",
+    },
+    motion="240ms",
+    rules=_VAPORWAVE_RULES,
+)
+
+PRESETS: dict[str, Theme] = {
+    t.name: t for t in (MODERN, MINIMAL, SOFT, PROFESSIONAL, RETRO, EINK, EIGHT_BIT, VAPORWAVE)
+}
 
 
 def get_theme(theme: str | Theme) -> Theme:

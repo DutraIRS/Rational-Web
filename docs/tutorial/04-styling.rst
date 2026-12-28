@@ -16,7 +16,7 @@ Themes
 ------
 
 ``App(theme="soft")`` picks a preset: ``modern``, ``minimal``, ``soft``, ``professional``,
-``retro`` or ``eink``. Themes define colours, spacing, radius, fonts and shadows as CSS variables,
+``retro``, ``eink``, ``8bit`` or ``vaporwave``. Themes define colours, spacing, radius, fonts and shadows as CSS variables,
 with light and dark variants. ``js.toggle_theme()`` switches between them **in the browser**,
 with no server round trip, and remembers the choice in a cookie.
 
