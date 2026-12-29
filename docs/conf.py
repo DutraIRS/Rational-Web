@@ -40,7 +40,7 @@ intersphinx_mapping = {"python": ("https://docs.python.org/3", None)}
 
 exclude_patterns = ["_build"]
 html_theme = "furo"
-html_title = f"Rational Web {release}"
+html_title = "Rational Web" if ".dev" in release else f"Rational Web {release}"  # a .dev version is no release
 html_static_path = ["_static"]
 html_logo = "_static/logo.svg"  # the owl of Athena: wisdom and reason
 html_favicon = "_static/logo.svg"
