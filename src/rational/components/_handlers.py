@@ -15,6 +15,7 @@ from .. import markers
 from ..binding import bind_payload, check_signature
 from ..errors import FieldError
 from ..events import Event
+from ..messages import Message
 from ..rendering.builder import EventValue
 
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -126,18 +127,18 @@ def a_date(
     def checked(value: str) -> Any:
         if value == "":
             if required:
-                raise FieldError(field, "Choose a date.")
+                raise FieldError(field, Message("rw.date.required"))
             return _call(handler, None)
         try:
             if not _ISO_DATE.fullmatch(value):
                 raise ValueError(value)  # fromisoformat also takes forms a date input never sends
             chosen = date.fromisoformat(value)
         except ValueError:
-            raise FieldError(field, "Enter a valid date.") from None
+            raise FieldError(field, Message("rw.date.invalid")) from None
         if minimum is not None and chosen < minimum:
-            raise FieldError(field, f"Choose a date on or after {minimum.isoformat()}.")
+            raise FieldError(field, Message("rw.date.too_early", date=minimum))
         if maximum is not None and chosen > maximum:
-            raise FieldError(field, f"Choose a date on or before {maximum.isoformat()}.")
+            raise FieldError(field, Message("rw.date.too_late", date=maximum))
         return _call(handler, chosen)
 
     _stand_for(handler, checked, field)

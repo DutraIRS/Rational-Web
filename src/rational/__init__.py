@@ -8,7 +8,7 @@ from importlib import metadata as _metadata
 
 from .access import permission, requires, role
 from .app import App
-from .assets import Adapter, Asset, bootstrap, cx, tailwind
+from .assets import Adapter, Asset, FontFace, bootstrap, cx, tailwind
 from .bus import Bus, MemoryBus, RedisBus
 from .cache import cached
 from .client import ClientComponent
@@ -122,6 +122,7 @@ __all__ = [
     "Event",
     "FieldError",
     "FileInput",
+    "FontFace",
     "Footer",
     "Forbidden",
     "Form",

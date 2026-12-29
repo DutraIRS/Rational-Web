@@ -2,8 +2,8 @@
 
 import pytest
 
-from rational import App, Button, Column, Component, Forbidden, I18n, Page, State, Text
-from tests.browser._support import serve
+from rational import App, Button, Column, Combobox, Component, Forbidden, I18n, Page, State, Text
+from tests.browser._support import playwright, serve
 
 pytestmark = pytest.mark.browser
 
@@ -96,3 +96,47 @@ def test_without_translations_the_notices_are_english(browser):
     heard = notices(browser, app, "pt-BR", lambda route: route.fulfill(status=200, body="nope"))
     assert heard["rw:error"]["message"] == "Unexpected response"
     assert notices(browser, app, "pt-BR", None)["rw:error"]["message"] == "Not allowed"
+
+
+def test_a_combobox_counts_its_options_in_the_plural_forms_of_the_language(browser):
+    polish = {
+        "rw.browser.no_results": "Brak wyników",
+        "rw.browser.results.one": "{count} wynik",
+        "rw.browser.results.few": "{count} wyniki",
+        "rw.browser.results.many": "{count} wyników",
+        "rw.browser.more_results": "Tylko pierwsze {count}",
+    }
+    app = App(i18n=I18n({"en": {}, "pl": polish}))
+
+    @app.page("/")
+    class Home(Page):
+        def render(self):
+            return Column(
+                Combobox("Near", ["a", "ab", "abc", "abcd", "abcde", "x"]),
+                Combobox("Far", ["a", "b", "c"], max_options=2, on_search=lambda text: None),
+            )
+
+    server, thread, url = serve(app)
+    try:
+        for locale, told in {
+            "pl-PL": ["5 wyników", "3 wyniki", "1 wynik", "Brak wyników", "2 wyniki. Tylko pierwsze 2"],
+            "en-US": [
+                "5 results available",
+                "3 results available",
+                "1 result available",
+                "No results",
+                "2 results available. Showing the first 2; keep typing to narrow them",
+            ],
+        }.items():
+            context = browser.new_context(locale=locale)
+            page = context.new_page()
+            page.goto(url)
+            near, far = page.get_by_role("combobox", name="Near"), page.get_by_role("combobox", name="Far")
+            typed = [(near, "a"), (near, "abc"), (near, "abcde"), (near, "zz"), (far, "a")]
+            for (box, text), status in zip(typed, told, strict=True):
+                box.fill(text)
+                playwright.expect(page.get_by_role("status").filter(has_text=status)).to_have_count(1)
+            context.close()
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)

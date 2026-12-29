@@ -21,7 +21,7 @@ const recommended = [
 
 // The browser APIs the runtime uses; anything else is reported by no-undef.
 const browser = [
-  "AbortController", "CSS", "atob", "btoa", "CustomEvent", "DOMParser", "Element", "Event", "EventSource", "FormData",
+  "AbortController", "CSS", "CSSStyleSheet", "MutationObserver", "getComputedStyle", "getSelection", "structuredClone", "atob", "btoa", "CustomEvent", "DOMParser", "Element", "Event", "EventSource", "FormData",
   "HTMLInputElement", "HTMLOptionElement", "HTMLSelectElement", "HTMLTextAreaElement", "URL", "URLSearchParams",
   "WebSocket", "XMLHttpRequest", "clearInterval", "clearTimeout", "console", "document", "fetch", "history", "location", "matchMedia", "navigator",
   "performance", "queueMicrotask", "sessionStorage", "setInterval", "setTimeout", "window",

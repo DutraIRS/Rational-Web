@@ -3,6 +3,7 @@ the development tools, and the error handlers."""
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
@@ -12,9 +13,10 @@ from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from . import stylebuilder
 from .apidocs import swagger_html
 from .context import Context
-from .dev import BOOT_PATH, DEV_SCRIPT_PATH, INSPECT_PATH
+from .dev import BOOT_PATH, DEV_SCRIPT_PATH, INSPECT_PATH, STYLE_FORM_PATH, STYLE_PATH, STYLE_SCRIPT_PATH
 from .devtools import snapshot
 from .http import READS, base_path
 from .messages import Message
@@ -52,9 +54,12 @@ def install(app: App) -> None:
         *([(f"{app.api_prefix}/docs", _api_docs(app), get)] if app.api_docs else []),
         *([(f"{FILES_PATH}/{{token}}", _download(app), get)] if isinstance(app.storage, LocalStorage) else []),
         *([] if app.api_only else page_routes),
-        (DEV_SCRIPT_PATH, _dev_script(app), get),
+        (DEV_SCRIPT_PATH, _dev_script(app, app.dev_js), get),
+        (STYLE_SCRIPT_PATH, _dev_script(app, app.stylebuilder_js), get),
         (BOOT_PATH, _dev_boot(app), get),
         (INSPECT_PATH, _dev_inspect(app), get),
+        (STYLE_FORM_PATH, _dev_style_form(app), get),
+        (STYLE_PATH, _dev_style(app), get),
     ]
     for path, endpoint, methods in routes:
         app.fastapi.add_api_route(path, endpoint, methods=methods, include_in_schema=False)
@@ -147,11 +152,11 @@ def _api_docs(app: App) -> Endpoint:
     return api_docs
 
 
-def _dev_script(app: App) -> Endpoint:
+def _dev_script(app: App, script: str) -> Endpoint:
     async def dev_script() -> Response:
         if not app.debug:
             return Response(status_code=404)
-        return Response(app.dev_js, media_type="text/javascript", headers=NO_STORE)
+        return Response(script, media_type="text/javascript", headers=NO_STORE)
 
     return dev_script
 
@@ -174,6 +179,37 @@ def _dev_inspect(app: App) -> Endpoint:
         return JSONResponse(snapshot(runtime), headers=NO_STORE)
 
     return dev_inspect
+
+
+def _dev_style_form(app: App) -> Endpoint:
+    async def dev_style_form() -> Response:
+        """The options that the style builder shows (debug only)."""
+        if not app.debug:
+            return Response(status_code=404, headers=NO_STORE)
+        return JSONResponse(stylebuilder.form(app.compiler), headers=NO_STORE)
+
+    return dev_style_form
+
+
+def _dev_style(app: App) -> Endpoint:
+    async def dev_style(request: Request) -> Response:
+        """A style with the changes made in the style builder: its CSS and its Python code (debug only)."""
+        if not app.debug:
+            return Response(status_code=404, headers=NO_STORE)
+        query = request.query_params
+        try:
+            changes = json.loads(query.get("changes", "{}"))
+            when = [step for step in query.get("when", "").split(".") if step]
+            return JSONResponse(
+                stylebuilder.answer(app.compiler, query.get("class", ""), changes, when), headers=NO_STORE
+            )
+        except stylebuilder.OptionError as e:
+            error = {"path": e.path, "message": str(e)}
+        except (ValueError, AttributeError):  # no JSON, or no JSON object
+            error = {"path": [], "message": "changes is not a JSON object"}
+        return JSONResponse({"error": error}, headers=NO_STORE)  # no 4xx: browsers log each of those as an error
+
+    return dev_style
 
 
 def _http_error(app: App) -> Callable[[Request, StarletteHTTPException], Awaitable[Response]]:

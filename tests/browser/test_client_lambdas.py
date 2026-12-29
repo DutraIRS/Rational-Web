@@ -1,6 +1,8 @@
 """Event lambdas in client components, in a real browser: a parameter with a default keeps the value it
 captured, as on the server, and only a parameter without one receives the event's value."""
 
+from collections.abc import Callable
+
 import pytest
 
 from rational import App, Button, Column, Page, State, Text, h
@@ -54,6 +56,41 @@ class Loop(ClientComponent):
         return Column(*buttons, Text(f"Looped {self.picked}"))
 
 
+class Tag(ClientComponent):
+    """Calls its callback with three values, and uses the same one as the handler of an event."""
+
+    name: str
+    saved: Callable
+
+    def save(self):
+        self.saved("a", "b", "c")
+
+    def render(self):
+        return Column(
+            Button(f"Call {self.name}", on_click=self.save),
+            h("input", aria_label=f"Type {self.name}", on_input=self.saved),
+        )
+
+
+class Tags(ClientComponent):
+    got = State("nothing")
+
+    def three(self, one, two="-", three="-"):
+        self.got = f"{one} {two} {three}"
+
+    def defaults(self, one="-", two="-", three="-"):
+        self.got = f"{one} {two} {three}"
+
+    def render(self):
+        return Column(
+            Tag(name="method", saved=self.three),
+            Tag(name="defaults", saved=self.defaults),
+            Tag(name="lambda", saved=lambda one, two="-", three="-": self.three(one, two, three)),
+            Tag(name="captured", saved=lambda one="x", two="y", three="z": self.three(one, two, three)),
+            Text(f"Got {self.got}"),
+        )
+
+
 @pytest.fixture(scope="module")
 def url():
     app = App(secret_key="s" * 40)
@@ -61,7 +98,7 @@ def url():
     @app.page("/")
     class Home(Page):
         def render(self):
-            return Column(Picker(), Loop())
+            return Column(Picker(), Loop(), Tags())
 
     server, thread, address = serve(app)
     yield address
@@ -93,3 +130,20 @@ def test_a_lambda_made_in_a_loop_keeps_the_values_of_its_own_turn(browser, url):
     page.get_by_role("button", name="Loop green").click()
     playwright.expect(page.get_by_text("Looped 1:GREEN")).to_be_visible()
     assert not errors
+
+
+@pytest.mark.parametrize(
+    ("name", "typed"),
+    [("method", "hi - -"), ("defaults", "- - -"), ("lambda", "hi - -"), ("captured", "x y z")],
+)
+def test_a_callback_prop_gets_every_argument_of_a_call_and_an_event_by_its_own_rule(browser, url, name, typed):
+    page = browser.new_page()
+    errors = collect_errors(page)
+    page.goto(url)
+    page.wait_for_load_state("networkidle")
+    page.get_by_role("button", name=f"Call {name}").click()
+    playwright.expect(page.get_by_text("Got a b c")).to_be_visible()
+    page.get_by_label(f"Type {name}").fill("hi")
+    playwright.expect(page.get_by_text(f"Got {typed}")).to_be_visible()
+    assert errors == []
+    page.close()

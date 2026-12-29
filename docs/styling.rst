@@ -6,7 +6,9 @@ Styling and themes
 
 A :class:`~rational.Style` is an immutable, typed set of CSS declarations. ``None`` means
 "unspecified" (never CSS ``none``). ``a | b`` merges right-biased; nested pseudo-state
-and responsive styles merge recursively.
+and responsive styles merge recursively. A shorthand in ``b`` replaces its parts in ``a``:
+``Style(padding_x=18) | Style(padding=0)`` is ``Style(padding=0)``. Within one style the part wins:
+``Style(margin=0, margin_left=40)``.
 
 .. live::
 
@@ -36,6 +38,8 @@ Values
 * Table cells, long text and image filters: ``vertical_align``, ``overflow_wrap`` (``anywhere``),
   ``word_break``, ``filter`` (``drop-shadow(0 1px 2px black)``).
 * Anything else: ``raw={"text-underline-offset": "3px"}``.
+
+In ``--dev``, the :ref:`style builder <style-builder>` changes an element on the page and writes this code for you.
 
 Values containing ``; { } < >`` or ``/*``, or a quote or bracket that is not closed, are rejected when
 the ``Style`` or ``Theme`` is created, so the error points at your line and a value cannot reach past
@@ -238,6 +242,36 @@ of a ``DataGrid``.
 Every theme includes a reset, a visible ``:focus-visible`` ring and
 ``prefers-reduced-motion`` support. ``App(theme=None)`` leaves the theme stylesheet out entirely,
 for a site that brings its own (see :ref:`static-export`).
+
+.. _own-fonts:
+
+Fonts of your own
+-----------------
+
+``Theme(fonts=...)`` and ``Style(font_family=...)`` name a font. ``App(fonts=...)`` says where its files are, so that visitors
+get it from your server::
+
+   from dataclasses import replace
+
+   from rational import App, FontFace
+   from rational.styling.theme import MODERN
+
+   app = App(
+       theme=replace(MODERN, name="book", fonts={**MODERN.fonts, "body": "Vollkorn, serif"}),
+       fonts=[
+           FontFace("Vollkorn", "/static/fonts/vollkorn.woff2", weight="400 900", preload=True),
+           FontFace("Vollkorn", "/static/fonts/vollkorn-italic.woff2", weight="400 900", style="italic"),
+       ],
+   )
+   app.static("/static", "static")
+
+``weight`` is one weight (``400`` unless you say so) or the range of a variable font. A browser loads a file when a page
+uses it, and shows the next font of the list until then; ``display="optional"`` keeps that one if the file is late.
+``preload=True`` loads the file at once, for a font at the top of every page. ``unicode_range="U+0000-00FF"`` tells
+which characters a file has: a page without them does not load it.
+
+The address is one of your app, right with ``--root-path`` and in a static export too, or an ``https://`` one, whose
+server ``App(csp=True)`` then allows for fonts.
 
 .. _root-style:
 

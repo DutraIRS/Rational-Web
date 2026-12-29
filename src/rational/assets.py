@@ -1,8 +1,9 @@
-"""External stylesheets and scripts, and the optional Bootstrap and Tailwind adapters.
+"""External stylesheets and scripts, the files of fonts, and the optional Bootstrap and Tailwind adapters.
 
     App(adapter=bootstrap())                                   # pinned CDN build with integrity hashes
     App(adapter=tailwind(css="/static/tailwind.css"))          # CSS you built with the Tailwind CLI
     App(stylesheets=["/static/site.css"], scripts=[Asset("https://cdn.example/x.js", integrity="sha384-...")])
+    App(fonts=[FontFace("Vollkorn", "/static/fonts/vollkorn.woff2", weight="400 900")])
 
 Assets are added to every page's ``<head>``. Root-relative URLs are served from this app (mount the
 directory with ``app.static``) and honour ``--root-path``; absolute ``https://`` URLs are allowed and, with
@@ -17,7 +18,9 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .rendering.html import escape_attr
+from .styling.style import StyleError, check_value
 
+FONT_FORMATS = {"woff2": "woff2", "woff": "woff", "ttf": "truetype", "otf": "opentype"}  # by file extension
 BOOTSTRAP_INTEGRITY = {
     "5.3.3": (
         "sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH",
@@ -52,6 +55,69 @@ class Asset:
 def as_asset(value: str | Asset) -> Asset:
     """Turn a URL into an ``Asset``; an ``Asset`` is returned unchanged."""
     return value if isinstance(value, Asset) else Asset(value)
+
+
+@dataclass(frozen=True)
+class FontFace:
+    """One file of a font, whose ``family`` can then be named in ``Theme(fonts=...)`` and ``Style(font_family=...)``.
+
+    ``weight`` is one weight, or the range of a variable font (``"400 900"``); ``style`` is ``"normal"`` or
+    ``"italic"``. ``display`` says what is shown until the file is there: with ``"swap"``, the text in the next font of
+    the list. ``unicode_range`` lists the characters in the file, so that a page without them does not load it.
+    ``preload=True`` loads it before the page needs it, for a font at the top of every page.
+
+    Raises ``ValueError`` for an address that ``Asset`` would refuse and for a value that is not safe in CSS.
+    """
+
+    family: str
+    src: str
+    weight: int | str = 400
+    style: str = "normal"
+    display: str = "swap"
+    unicode_range: str | None = None
+    preload: bool = False
+
+    def __post_init__(self) -> None:
+        if '"' in self.family + self.src:  # both are written in quotes
+            raise StyleError(f"unsafe characters in {self!r}")
+        for name, value in _font_descriptors(self):
+            check_value(f"FontFace {name}", value)
+
+
+def _font_descriptors(font: FontFace) -> list[tuple[str, str]]:
+    url = font.src if Asset(font.src).origin else f"..{font.src}"  # from the stylesheet: right under any --root-path
+    kind = FONT_FORMATS.get(_extension(font.src))
+    out = [
+        ("font-family", f'"{font.family}"'),
+        ("src", f'url("{url}")' + (f' format("{kind}")' if kind else "")),
+        ("font-weight", str(font.weight)),
+        ("font-style", font.style),
+        ("font-display", font.display),
+    ]
+    return [*out, ("unicode-range", font.unicode_range)] if font.unicode_range else out
+
+
+def _extension(url: str) -> str:
+    return urlsplit(url).path.rpartition(".")[2].lower()
+
+
+def font_rules(fonts: Sequence[FontFace]) -> str:
+    """The ``@font-face`` rules of these fonts, for the stylesheet at ``/_rational/theme.css``."""
+    return "".join(
+        "@font-face{" + "".join(f"{name}:{value};" for name, value in _font_descriptors(font)) + "}" for font in fonts
+    )
+
+
+def font_preloads(fonts: Sequence[FontFace], base: str) -> str:
+    """The tags that load the fonts with ``preload=True`` early, with ``base`` put before root-relative URLs."""
+    out = ""
+    for font in fonts:
+        if font.preload:
+            href = font.src if Asset(font.src).origin else base + font.src
+            extension = _extension(font.src)
+            kind = f' type="font/{extension}"' if extension in FONT_FORMATS else ""
+            out += f'<link rel="preload" href="{escape_attr(href)}" as="font"{kind} crossorigin>'
+    return out
 
 
 @dataclass(frozen=True)

@@ -23,6 +23,38 @@ def test_none_means_unspecified_and_merge_is_right_biased():
     assert Style(padding=1) | None == Style(padding=1)
 
 
+@pytest.mark.parametrize(
+    ("own", "given", "css"),
+    [
+        (Style(padding_x=18, padding_y=10), Style(padding=0), "padding:0;"),
+        (Style(padding_left=18), Style(padding_x=0), "padding-inline:0;"),
+        (Style(margin_top=8), Style(margin_y=0), "margin-block:0;"),
+        (Style(row_gap=8), Style(gap=0), "gap:0;"),
+        (Style(top=8), Style(inset=0), "inset:0;"),
+        (Style(overflow_x="auto"), Style(overflow="hidden"), "overflow:hidden;"),
+        (Style(border_left=True, border_color="danger", border_width=4), Style(border=False), "border:0;"),
+        (Style(display="grid", direction="row"), Style(layout="vertical"), "display:flex;flex-direction:column;"),
+    ],
+)
+def test_a_shorthand_replaces_the_longhands_it_is_merged_over(compiler, own, given, css):
+    assert compiler.compile(own | given).rules[0].endswith("{" + css + "}")
+    assert Style(hover=own) | Style(hover=given) == Style(hover=own | given)
+
+
+@pytest.mark.parametrize(
+    ("shorthand", "part", "css"),
+    [
+        ({"margin": 0}, {"margin_left": 40}, "margin:0;margin-left:40px;"),
+        ({"padding": 4}, {"padding_x": 8, "padding_left": 0}, "padding:4px;padding-inline:8px;padding-left:0;"),
+        ({"inset": 0}, {"top": 8}, "inset:0;top:8px;"),
+    ],
+)
+def test_a_part_beside_or_merged_over_its_shorthand_wins(compiler, shorthand, part, css):
+    beside = Style(**shorthand, **part)
+    assert compiler.compile(beside).rules[0].endswith("{" + css + "}")
+    assert Style(**shorthand) | Style(**part) == beside
+
+
 def test_nested_styles_merge_recursively():
     a = Style(hover=Style(color="red", opacity=0.5), viewport={"md": Style(padding=1)})
     b = Style(hover=Style(color="blue"), viewport={"md": Style(margin=2), "lg": Style(gap=1)})
@@ -44,6 +76,8 @@ def test_styles_are_immutable_and_hashable():
 simple = st.builds(
     Style,
     padding=st.none() | st.integers(0, 40),
+    padding_x=st.none() | st.integers(0, 40),
+    padding_left=st.none() | st.integers(0, 40),
     color=st.none() | st.sampled_from(["primary", "red", "muted"]),
     gap=st.none() | st.sampled_from(["sm", "md", 3]),
     hover=st.none() | st.builds(Style, color=st.none() | st.sampled_from(["red", "blue"])),

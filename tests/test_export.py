@@ -272,6 +272,21 @@ async def test_values_that_need_encoding_are_written_under_their_own_name(tmp_pa
     assert "doc é" in (tmp_path / "docs" / "é" / "index.html").read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("paths", [[], list])
+def test_a_route_without_values_yet_is_not_reported(tmp_path, paths):
+    app = App(title="Site")
+
+    @app.page("/tags/{slug}", paths=paths)
+    class Tag(Page):
+        slug: str
+
+        def render(self):
+            return Text(self.slug)
+
+    report = asyncio.run(export_site(app, tmp_path))
+    assert not report.pages and not report.skipped
+
+
 def test_a_page_whose_buttons_only_run_in_the_browser_is_exported(tmp_path):
     from rational import js
 

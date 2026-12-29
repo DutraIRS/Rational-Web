@@ -19,6 +19,7 @@ from rational.styling.compiler import StyleCompiler
 from tests.clientapp import Counter, Echo, Item, Semantics, Signup, TodoList, Todos, make_app
 
 BOLD = Style(font_weight=700)
+WIDE = Style(width="100%")
 
 
 def describe(words):
@@ -135,6 +136,19 @@ def test_the_kitchen_sink_compiles_what_it_should(app):
     assert app.client_module(Kitchen).children == (Item,)
 
 
+def test_h_takes_a_choice_between_styles():
+    styles = StyleCompiler("modern")
+
+    def render(self):
+        return h("div", h("p", "x", style=BOLD if self.on else None), style=BOLD if self.on else WIDE)
+
+    component = type("Toggle", (ClientComponent,), {"on": State(False), "render": render})
+    code = compile_component(component, styles, lambda _cls: None).js
+    bold, wide = (styles.compile(style).class_name for style in (BOLD, WIDE))
+    assert f'$rt.h("div", {{"class": "{bold}"}}' in code and f'$rt.h("div", {{"class": "{wide}"}}' in code
+    assert f'$rt.h("p", {{"class": "{bold}"}}' in code and '$rt.h("p", {}' in code
+
+
 # -- unsupported code -----------------------------------------------------------------------------------
 
 
@@ -229,6 +243,10 @@ def dynamic_tag(self):
     return h(self.note)
 
 
+def dynamic_style(self):
+    return h("p", "x", style=self.note)
+
+
 def dynamic_markup(self):
     from rational import unsafe_html
 
@@ -256,6 +274,7 @@ def dynamic_markup(self):
         (match_statement, "Match statements are not supported"),
         (delete_attribute, "del works on items"),
         (dynamic_tag, "h() needs to know `self.note`"),
+        (dynamic_style, "h() needs to know `self.note`"),
         (dynamic_markup, "ImportFrom statements are not supported"),
     ],
 )

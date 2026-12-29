@@ -50,7 +50,8 @@ What the code can do
 Props
    Annotated class attributes, as for every component. Their values must be JSON data. A prop can
    also be a function when a client component creates another one in the browser (a callback):
-   ``Item(title=t, on_remove=self.remove)``. Props are read-only; copy one into a ``State`` to change it.
+   ``Item(title=t, on_remove=self.remove)``. The component calls it with the arguments it likes, or uses it as an
+   event handler (``on_click=self.on_remove``). Props are read-only; copy one into a ``State`` to change it.
 
 State
    ``State(default)`` or ``State(factory=...)`` with JSON data, component scope only (``page`` and

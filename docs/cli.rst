@@ -101,8 +101,8 @@ tracebacks and source code to anyone who can reach it.
 Devtools
 ^^^^^^^^
 
-In ``--dev``, every page with events has a **Rational** button in its bottom-left corner. It opens a panel
-with two tabs:
+In ``--dev``, every page has a **Rational** button in its bottom-left corner. It opens a panel, which ``⇆`` moves
+to the other side of the window. A page with events has all three tabs, and one without has the last:
 
 * **Components**: the page's component tree as the server holds it. For each component: its class and
   where it is defined (``app/views/cart.py:12``), its props, its state and its event handlers. Client
@@ -113,10 +113,41 @@ with two tabs:
   (``click → Cart.add``), its payload, how long the round trip took, and every patch it sent (which
   component, a fine-grained edit or a morph, and its content). Updates the server pushed (background
   tasks, other tabs) are listed too. Changed components flash on the page while the panel is open.
+* **Style**: the style builder, below.
 
 The panel reads ``/_rational/dev/inspect``, which exists only in debug mode and answers for a page view's
 id, which only the browser showing that page knows. Its requests are left out of the request log, like the
 live-reload checks.
+
+.. _style-builder:
+
+The style builder
+^^^^^^^^^^^^^^^^^
+
+The **Style** tab changes an element on the page and writes the Python code of its :class:`~rational.Style`:
+
+.. figure:: _static/style-builder.png
+   :alt: A page with two cards, and the devtools panel at its right with the tab Style open. The button "Buy" was picked.
+      In the panel, "lg" is chosen for padding and green for background, and the button on the page is large and green.
+      At the bottom of the panel is the code, Style(padding="lg", background="success"), with a button Copy.
+   :width: 100%
+
+   The button *Buy*, with more padding and another background. The code is at the bottom of the panel.
+
+1. Press *Pick an element* and click one, a disabled button too. The arrows go from it to the element around it, in
+   it, before it and after it, so the keyboard is enough.
+2. Change its options. They have the names, the tokens and the colours of ``Style`` and of the app's theme, and start
+   with what the element has already. The page shows each change at once, and ``×`` takes one back.
+3. The menu *Always* chooses when the options apply: in a state such as ``hover``, or from a width of the window or of the
+   container on. The page then looks as if this were the case.
+4. *Save* writes the code, such as ``Style(padding="lg", hover=Style(background="success"))``, with a button that copies
+   it. Put it in your file as the ``style=`` of the element or component.
+
+The code has only what you changed, because a component merges the ``style=`` it is given into its own. For an
+element of ``h()`` that has a style, *the whole style* writes all of it, to replace the old one. The builder does not write
+to your files. The list of saved styles stays in the browser's tab, also when the app reloads with the new code.
+
+It reads ``/_rational/dev/style``, which exists only in debug mode.
 
 Production mode
 ~~~~~~~~~~~~~~~

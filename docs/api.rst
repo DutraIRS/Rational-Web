@@ -108,7 +108,7 @@ Styling
 .. autoclass:: rational.Breakpoint
 
 .. automodule:: rational.assets
-   :members: Asset, Adapter, tailwind, bootstrap, cx
+   :members: Asset, FontFace, Adapter, tailwind, bootstrap, cx
 
 Client components
 -----------------

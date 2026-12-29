@@ -20,15 +20,23 @@ How to upgrade
 The versions below are newest first. If you skip a release, do the steps of every release you skipped, from the
 oldest up.
 
-Version 0.7.0b3
+Version 0.8.0b1
 ---------------
 
-From 0.7.0b2. An app needs no change. **Upgrade if you run FastAPI 0.170 or later**: with 0.7.0b2 and older, a ``HEAD``
+From 0.7.0b2 (0.7.0b3 was not published). An app needs no change. **Upgrade if you run FastAPI 0.170 or later**: with 0.7.0b2 and older, a ``HEAD``
 request ran the handler of an ``@app.endpoint`` that lists only ``GET``, so a mail scanner that looked at a link could confirm
 or cancel something. If you cannot upgrade now, install ``fastapi<0.170``.
 
-One thing can stop a browser test: when a ``Menu`` opens, the focus moves to its first item a quarter of a second later, so wait
-for it (``expect(item).to_be_focused()`` does).
+One thing can look different: **a shorthand in** ``style=`` **now replaces its parts**. ``Button("Save", style=Style(padding=4))``
+kept the button's own ``padding_x`` and ``padding_y``, so ``padding`` did nothing; now it is the padding of the button. The same is
+true of ``margin``, ``gap``, ``border``, ``overflow``, ``inset`` and ``layout``. Remove the ones that you did not mean.
+
+Two things can stop a browser test:
+
+* **The focus moves into a** ``Menu`` a quarter of a second after it opens, so wait for it (``expect(item).to_be_focused()``
+  does).
+* **In WebKit, the title of the page is also its first text**, in an invisible line that gets the focus after a page load, so that
+  VoiceOver reads it. A test that finds the heading by the same text finds two: look for the heading by its role.
 
 Version 0.7.0b2
 ---------------

@@ -5,6 +5,7 @@ import copy
 import pickle
 import re
 import string
+from datetime import date
 from pathlib import Path
 from typing import Annotated
 
@@ -18,6 +19,7 @@ from rational import (
     Column,
     Combobox,
     DataGrid,
+    DatePicker,
     FieldError,
     Form,
     GridColumn,
@@ -36,7 +38,7 @@ from rational import (
 from rational.backend import Service, remote
 from rational.bots import HumanCheck, limit
 from rational.context import Context
-from rational.messages import BROWSER_KEYS, MESSAGES, PREFIX, Message, localize, pydantic_message
+from rational.messages import BROWSER_KEYS, MESSAGES, PREFIX, Message, browser_strings, localize, pydantic_message
 from rational.oauth import OAuth, google
 from rational.testing import TestClient
 
@@ -452,6 +454,41 @@ def test_the_pickers_refuse_in_the_visitors_language():
         assert page.last["error"]["details"] == [{"field": "tag", "message": "[pt rw.text.too_long] 5"}]
 
 
+def test_a_refused_date_is_told_in_the_visitors_language_with_the_date_in_its_form():
+    app = App(
+        i18n=I18n(
+            {
+                "en": {},
+                "pt": {
+                    "rw.date.required": "Escolha uma data.",
+                    "rw.date.invalid": "Digite uma data válida.",
+                    "rw.date.too_early": "Escolha {date:long} ou depois.",
+                    "rw.date.too_late": "Escolha {date} ou antes.",
+                },
+            }
+        )
+    )
+
+    @app.page("/")
+    class Home(Page):
+        def render(self):
+            limits = {"min": date(2026, 3, 5), "max": date(2026, 12, 31)}
+            return DatePicker("Start", required=True, on_change=print, **limits)
+
+    with TestClient(app) as client:
+        client.http.headers["accept-language"] = "pt"
+        page = client.open("/")
+        (control,) = page.dom.find_all("input")
+        for value, message in {
+            "": "Escolha uma data.",
+            "soon": "Digite uma data válida.",
+            "2026-03-04": "Escolha 5 de março de 2026 ou depois.",
+            "2027-01-01": "Escolha 2026-12-31 ou antes.",
+        }.items():
+            page.fire(control.get("data-rw-on-input"), {"value": value}, check=False)
+            assert page.last["error"]["details"] == [{"field": "start", "message": message}]
+
+
 # -- services and sockets ---------------------------------------------------------------------------------
 
 
@@ -550,9 +587,19 @@ def test_a_browser_string_reaches_the_runtime_with_its_placeholders_for_it_to_fi
         }
 
 
+def test_a_browser_string_with_a_count_brings_its_plural_forms_from_one_catalog():
+    english = {"rw.browser.results.one": "One option", "rw.browser.results.other": "{count} options"}
+    polish = {"rw.browser.results.few": "{count} opcje", "rw.browser.results": "{count} opcji"}
+    app = App(i18n=I18n({"en": english, "pl": polish, "pt": {}}))
+    assert browser_strings(_located(app, "en")) == {"results.one": "One option", "results.other": "{count} options"}
+    assert browser_strings(_located(app, "pl")) == {"results.few": "{count} opcje", "results": "{count} opcji"}
+    assert browser_strings(_located(app, "pt")) == browser_strings(_located(app, "en"))
+
+
 def test_the_runtime_falls_back_to_the_english_text_of_each_browser_key():
     source = (ROOT / "src/rational/static/runtime.js").read_text(encoding="utf-8")
     used = set(re.findall(r'say\("(\w+)", "([^"]+)"\)', source))
+    used |= set(re.findall(r'sayCount\("(\w+)", [^"]+, "([^"]+)"', source))
     assert {f"rw.browser.{name}" for name, _ in used} == set(BROWSER_KEYS)
     assert all(MESSAGES[f"rw.browser.{name}"] == english for name, english in used)
 
@@ -653,8 +700,10 @@ def test_no_message_for_visitors_is_written_out_in_the_code():
     """A sentence from the catalog in any other module is a message that skips translation."""
     sources = [p for p in (ROOT / "src/rational").rglob("*.py") if p.name != "messages.py"]
     strings = [(path, line, text) for path in sources for line, text in python_strings(path)]
-    scripts = [  # dev.js is the --dev overlay: for developers
-        (p, 0, p.read_text(encoding="utf-8")) for p in (ROOT / "src/rational/static").glob("*.js") if p.name != "dev.js"
+    scripts = [  # those of --dev are for developers
+        (p, 0, p.read_text(encoding="utf-8"))
+        for p in (ROOT / "src/rational/static").glob("*.js")
+        if p.name not in ("dev.js", "stylebuilder.js")
     ]
     offenders = []
     for key, template in MESSAGES.items():

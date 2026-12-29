@@ -20,6 +20,7 @@ jobs:
           - {reader: NVDA, os: windows-2025, browser: firefox}
           - {reader: VoiceOver, os: macos-15, browser: webkit}
           - {reader: VoiceOver, os: macos-15, browser: chromium}
+          - {reader: VoiceOver, os: macos-15, browser: safari}  # the one that is on the machine
     defaults:
       run:
         shell: bash
@@ -40,4 +41,5 @@ jobs:
       - run: npx -y @guidepup/setup@0.30.0 setup --ci
       - run: npx -y @guidepup/setup@0.30.0 install
       - run: npx playwright install ${{ matrix.browser }}
+        if: matrix.browser != 'safari'
       - run: npx playwright test --project ${{ matrix.browser }}

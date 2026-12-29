@@ -129,6 +129,9 @@ Styling
    A CSS framework adapter such as ``bootstrap()`` or ``tailwind()``, which adds its stylesheets and scripts.
    An adapter that needs inline styles cannot be combined with ``csp=True``. See :doc:`styling`.
 
+``fonts`` (default ``()``)
+   The files of fonts, as ``FontFace`` objects, so that a theme or a ``Style`` can name them. See :ref:`own-fonts`.
+
 ``stylesheets`` and ``scripts`` (default ``()``)
    Extra stylesheets and scripts for every page: URLs, or ``Asset`` objects when you want an integrity hash. They
    come after the adapter's. See :doc:`styling`.

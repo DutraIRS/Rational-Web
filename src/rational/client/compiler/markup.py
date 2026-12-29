@@ -139,7 +139,7 @@ class Markup(FunctionCore):
                 return self.lambda_(node)
             # Made now, with its defaults; called later without the event's value
             return f"((f) => () => f())({self.lambda_(node)})"
-        return f"((v) => $rt.callable({self.expr(node)})(v))"
+        return f"((v) => $rt.handler({self.expr(node)})(v))"
 
     def trace(
         self,
@@ -230,7 +230,7 @@ class Markup(FunctionCore):
         elif own:
             classes.append(self.attr_js("class", own, frame, node))
         if isinstance(element.style, Hole):
-            raise self.error(node, "style= must be a constant Style (or a choice of constants) in client code")
+            raise HoleError(element.style)  # trace() compiles each choice, as for primitives that merge the style
         if element.style is not None and element.style:
             classes.append(json.dumps(self.module.style_class(element.style)))
         if not classes:

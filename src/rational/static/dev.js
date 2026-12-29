@@ -109,15 +109,16 @@
 
   // ---- devtools: the page's components with their props and state, and what each update changed ----------
   const MAX_LOG = 100;
-  const PANEL = "position:fixed;top:0;right:0;bottom:0;width:min(440px,100vw);z-index:2147483646;display:flex;" +
-    "flex-direction:column;background:#160e1a;color:#f2e9f0;border-left:1px solid #4a2d52;" +
-    "font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;box-shadow:-12px 0 40px rgb(0 0 0/.35)";
+  const PANEL = "position:fixed;top:0;bottom:0;width:min(460px,100vw);z-index:2147483646;display:flex;" +
+    "flex-direction:column;background:#160e1a;color:#f2e9f0;border:solid #4a2d52;border-width:0 1px;" +
+    "font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;box-shadow:0 0 40px rgb(0 0 0/.35);";
   const BUTTON = "background:none;border:1px solid #6b4775;color:inherit;border-radius:6px;cursor:pointer;" +
     "padding:2px 8px;font:inherit";
   const tools = {
     log: [], snap: null, open: false, tab: "components", closed: new Set(), fetching: null, timer: 0,
-    outlined: null, islands: "",
+    outlined: null, islands: "", side: "right",
   };
+  const extra = {};  // tabs of other scripts, by name: {label, draw(body), leave()}
 
   function json(value) {
     if (value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 1 && "repr" in value) {
@@ -128,8 +129,9 @@
 
   function setupTools() {
     const R = window.rational;
-    if (!R || !R._page || document.getElementById("rw-devtools-toggle")) return;  // no events: nothing runs on the server
-    R._trace = record;
+    const live = Boolean(R && R._page);  // without events, nothing runs on the server: only the other tabs have work
+    if ((!live && !Object.keys(extra).length) || document.getElementById("rw-devtools-toggle")) return;
+    if (live) R._trace = record; else tools.tab = Object.keys(extra)[0];
     const toggle = el("button", "position:fixed;left:12px;bottom:12px;z-index:2147483646;background:#160e1a;" +
       "color:#f2e9f0;border:1px solid #6b4775;border-radius:8px;padding:4px 10px;cursor:pointer;" +
       "font:12px ui-monospace,Menlo,Consolas,monospace;opacity:.85", "Rational");
@@ -140,7 +142,6 @@
     toggle.setAttribute("aria-controls", "rw-devtools");
     toggle.onclick = () => (tools.open ? closeTools() : openTools());
     document.body.append(toggle);
-    document.addEventListener("rw:navigated", () => { tools.snap = null; inspect(); });
     inspect();
   }
 
@@ -155,7 +156,7 @@
       .then((snap) => {
         tools.fetching = null;
         if (snap) tools.snap = snap;
-        if (tools.open) draw();
+        if (tools.open && !extra[tools.tab]) draw();
         return snap;
       });
     return tools.fetching;
@@ -216,6 +217,7 @@
 
   function closeTools() {
     tools.open = false;
+    extra[tools.tab]?.leave();
     outline(null, false);
     clearInterval(tools.timer);
     document.getElementById("rw-devtools")?.remove();
@@ -229,27 +231,35 @@
     const old = document.getElementById("rw-devtools");
     const scroll = old ? old.querySelector("[data-scroll]").scrollTop : 0;
     const focusedTab = old && old.contains(document.activeElement) ? document.activeElement.dataset.tab : null;
-    const panel = el("aside", PANEL);
+    const panel = el("aside", PANEL + tools.side + ":0");
     panel.id = "rw-devtools";
     panel.setAttribute("aria-label", "Rational devtools");
     panel.addEventListener("keydown", (e) => { if (e.key === "Escape") closeTools(); });
     const head = el("div", "display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid #4a2d52");
     head.append(el("strong", "color:#ff8fb3;margin-right:auto", "Rational"));
-    for (const [tab, label] of [["components", "Components"], ["updates", `Updates (${tools.log.length})`]]) {
+    const own = window.rational?._page ? [["components", "Components"], ["updates", `Updates (${tools.log.length})`]] : [];
+    for (const [tab, label] of [...own, ...Object.entries(extra).map(([name, t]) => [name, t.label])]) {
       const b = el("button", BUTTON + (tools.tab === tab ? ";background:#4a2d52" : ""), label);
       b.type = "button";
       b.dataset.tab = tab;
       b.setAttribute("aria-pressed", String(tools.tab === tab));
-      b.onclick = () => { tools.tab = tab; draw(); };
+      b.onclick = () => { if (tools.tab !== tab) extra[tools.tab]?.leave(); tools.tab = tab; draw(); };
       head.append(b);
     }
+    const move = el("button", BUTTON, "⇆");
+    move.type = "button";
+    move.title = `Move the panel to the ${tools.side === "right" ? "left" : "right"}`;
+    move.setAttribute("aria-label", move.title);
+    move.dataset.tab = "move";
+    move.onclick = () => { tools.side = tools.side === "right" ? "left" : "right"; draw(); };
+    head.append(move);
     const close = el("button", BUTTON, "Close");
     close.type = "button";
     close.onclick = closeTools;
     head.append(close);
     const body = el("div", "flex:1;overflow:auto;padding:8px 10px");
     body.dataset.scroll = "";
-    if (tools.tab === "components") drawComponents(body); else drawUpdates(body);
+    if (extra[tools.tab]) extra[tools.tab].draw(body); else if (tools.tab === "components") drawComponents(body); else drawUpdates(body);
     panel.append(head, body);
     if (old) old.replaceWith(panel); else document.body.append(panel);
     body.scrollTop = scroll;
@@ -336,6 +346,20 @@
       body.append(item);
     }
   }
+
+  // For the style builder: a tab of its own, and what the panel knows about the page.
+  window.rationalDev = {
+    addTab(name, tab) { extra[name] = tab; },  // before the page's load event, which makes the button
+    component: (cid) => tools.snap?.components.find((c) => c.id === cid),
+  };
+
+  // Navigation without a load puts another page in the place of this one, and takes the button and the panel with it.
+  document.addEventListener("rw:navigated", () => {
+    tools.snap = null;
+    setupTools();
+    if (tools.open) { extra[tools.tab]?.leave(); draw(); }
+    inspect();
+  });
 
   const ready = () => { carriedOver(); setupTools(); };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready);

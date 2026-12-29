@@ -90,7 +90,7 @@ there**:
 | Production | Background jobs and schedules, email written as components, notifications (in-app, email, web push), file uploads and storage (local, S3), an admin panel generated from SQLAlchemy models, `@cached`, health checks and Prometheus metrics, SEO (sitemap, link previews, `hreflang`, JSON-LD), rate limits, form bot checks, CAPTCHA |
 | Content and offline | Markdown collections with front matter as pages, installable progressive web apps with an offline page, translated framework messages, CLDR plurals, number and date formatting |
 | Projects | `Router` (pages and services in their own modules, with prefixes) and a composition root in `app.py` |
-| Developer experience | `--dev` hot reload on every OS that keeps the page's state, live browser reload, error pages that point at *your* line with hints, devtools for the component tree, state and updates |
+| Developer experience | `--dev` hot reload on every OS that keeps the page's state, live browser reload, error pages that point at *your* line with hints, devtools for the component tree, state and updates, and a style builder that writes the `Style` of the element you pick |
 | Deployment | `--prod`, `python -m rational`, any ASGI server, mountable under a sub-path, proxy-aware, static export with `--export` (keeps existing URLs, relative links) |
 | Testing | `rational.testing.TestClient` drives pages by accessible name: `page.click("Save")` |
 
@@ -162,7 +162,7 @@ Python 3.14.7, Windows 11, Intel Core (Tiger Lake).
 
 | Size | gzip |
 |---|---:|
-| `runtime.js` (interactive pages only, cached) | 22.8 KiB |
+| `runtime.js` (interactive pages only, cached) | 23.2 KiB |
 | `islands.js` (pages with client components only, cached) | 13.4 KiB |
 | Theme CSS (immutable, cached) | 2.2 KiB |
 | A click's response | 0.1 KiB |
@@ -300,7 +300,7 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [x] `SortableList` inside client components, reordered in the browser
 - [x] Pages whose buttons only run in the browser (`js.*`) keep no view on the server and export
 
-**0.7: attacked, then hardened** *(0.7.0b3 is the current release, a beta)*
+**0.7: attacked, then hardened**
 - [x] A security review of the framework from the attacker's side: every finding fixed, each with a test
 - [x] Faster updates of large lists and of pages with many components
 - [x] HSTS (`App(hsts=...)`), and short secret keys refused
@@ -312,7 +312,14 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [x] An event that fails tells the visitor, in a notice that screen readers announce
 - [x] Payments with Stripe in the marketplace example, run against Stripe's test mode
 - [x] An `eink` theme, and themes with CSS rules of their own
+
+**0.8: styles you can see** *(0.8.0b1 is the current release, a beta)*
+- [x] A style builder in `--dev`: change an element on the page and copy the code of its `Style`
 - [x] An `8bit` and a `vaporwave` theme, and a gallery of all themes and components in the docs
+- [x] Fonts of your own, without a stylesheet ([#73](https://github.com/DutraIRS/Rational-Web/issues/73))
+- [x] Every text of the framework for visitors can be translated, what a screen reader hears included
+- [x] Heard with VoiceOver in Safari itself
+- [x] A deployment guide for AWS, Azure and Google Cloud
 
 **1.0: stability**
 - [x] A record of the public API that CI compares, and a deprecation policy

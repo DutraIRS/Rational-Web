@@ -32,6 +32,14 @@
   const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const fill = (text, values) => text.replace(/\{(\w+)\}/g, (whole, key) => (hasOwn(values, key) ? String(values[key]) : whole));
 
+  // A text with a {count}: the form for exactly this number, or the one its language has for it, as in rational.i18n.
+  function sayCount(name, count, english, one = english) {
+    let form = "other";
+    try { form = new Intl.PluralRules(document.documentElement.lang).select(count); } catch { /* no known language */ }
+    const forms = [["zero", "one", "two"][count], form, "other"].map((f) => M.msg && M.msg[`${name}.${f}`]);
+    return fill(forms.find(Boolean) || say(name, count === 1 ? one : english), { count });
+  }
+
   // ---- event delegation ------------------------------------------------------------
   // Events that bubble are caught once, on the document. Focus is caught as focusin/focusout, which bubble.
   const DOM_EVENTS = {
@@ -1304,8 +1312,9 @@
     input.setAttribute("aria-expanded", shown ? "true" : "false");
     if (!shown) cbHighlight(cb, null);
     const more = cb.getAttribute("data-rw-more");
-    status.textContent = !open ? "" : count === 0 ? "No results"
-      : `${count} ${count === 1 ? "result" : "results"} available` + (more ? `. Showing the first ${more}; keep typing to narrow them` : "");
+    status.textContent = !open ? "" : count === 0 ? say("no_results", "No results")
+      : sayCount("results", count, "{count} results available", "{count} result available") +
+        (more ? ". " + sayCount("more_results", Number(more), "Showing the first {count}; keep typing to narrow them") : "");
   }
 
   function cbChoose(cb, option) {
@@ -1506,11 +1515,20 @@
     return query;
   }
 
-  // VoiceOver often says nothing when Safari has loaded a page. If it does say the title, it leaves this one out. The
-  // screen readers of other browsers always say it. An element with the focus is read instead.
+  // VoiceOver often says nothing when Safari has loaded a page, and cuts off what is announced. It does read what gets the
+  // focus: here the title, above the page, so that Tab still begins at the top. An element that has the focus already is
+  // read instead, and where the address names a place on the page, Tab must go on from there.
   if (navigator.vendor.startsWith("Apple")) {
     announce("");  // a region that is as new as its text is often not read out
-    setTimeout(() => { if (document.activeElement === document.body) announce(document.title); }, 400);
+    const region = document.getElementById("rw-announcer");
+    region.tabIndex = -1;
+    document.body.prepend(region);
+    setTimeout(() => {
+      if (document.activeElement !== document.body) return;
+      if (location.hash) { announce(document.title); return; }
+      region.textContent = document.title;
+      region.focus({ preventScroll: true });
+    }, 600);
   }
 
   // ---- public hook for custom scripts ------------------------------------------------------

@@ -219,7 +219,13 @@ jobs:
           sudo systemctl start ssh
           ssh-keyscan localhost > ~/.ssh/known_hosts
           ssh runner@localhost docker version --format '{{.Server.Version}}'
-      - run: docker compose up --detach --build --wait
+      - name: Start it
+        run: |
+          up() { docker compose up --detach --build --wait; }
+          up && exit
+          sudo ss --tcp --all --numeric --processes "sport = :443 or sport = :80"  # what has the port, if one is taken
+          sleep 15
+          up
       - name: Visit it, sign the guestbook, and release it again
         run: |
           site=https://localhost

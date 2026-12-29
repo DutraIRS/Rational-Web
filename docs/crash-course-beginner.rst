@@ -159,7 +159,8 @@ composed with ``|``:
 Named sizes (``"md"``, ``"lg"``), theme colours, ``viewport={"mobile": ...}`` for phones — the
 framework compiles clean CSS from it and reuses what it has already emitted. Start with the
 default theme; restyle later by changing values, not by learning a stylesheet language first. The
-:doc:`themes` and the :doc:`gallery` show what there is to choose from.
+:doc:`themes` and the :doc:`gallery` show what there is to choose from. In ``--dev``, the
+:ref:`style builder <style-builder>` lets you change an element on the page and gives you the code.
 
 Your first app, in one file
 ---------------------------

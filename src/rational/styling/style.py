@@ -60,6 +60,19 @@ def _is_closed(value: str) -> bool:
 PSEUDO_FIELDS = ("hover", "focus", "focus_visible", "active", "disabled", "placeholder")
 MAPPING_FIELDS = ("viewport", "container", "raw")
 
+# what each of these sets too: in ``a | b``, one that ``b`` has replaces them in ``a``
+SHORTHANDS = {
+    "layout": ("display", "direction"),
+    "gap": ("row_gap", "column_gap"),
+    "inset": ("top", "right", "bottom", "left"),
+    "overflow": ("overflow_x", "overflow_y"),
+    "border": tuple(f"border_{part}" for part in ("top", "right", "bottom", "left", "color", "width", "style")),
+}
+for _box in ("padding", "margin"):
+    SHORTHANDS[_box] = tuple(f"{_box}_{part}" for part in ("x", "y", "top", "right", "bottom", "left"))
+    SHORTHANDS[f"{_box}_x"] = (f"{_box}_left", f"{_box}_right")
+    SHORTHANDS[f"{_box}_y"] = (f"{_box}_top", f"{_box}_bottom")
+
 
 @dataclass(frozen=True, eq=True, repr=False)
 class Style:
@@ -207,7 +220,8 @@ class Style:
         cached = _MERGE_CACHE.get(cache_key)
         if cached is not None:
             return cached
-        merged = dict(self._items)
+        replaced = {part for name, _ in other._items for part in SHORTHANDS.get(name, ())}
+        merged = {name: value for name, value in self._items if name not in replaced}
         for name, b in other._items:
             a = merged.get(name)
             if a is None:
@@ -246,7 +260,8 @@ class Style:
         return isinstance(other, Style) and self._key == other._key
 
     def __repr__(self) -> str:
-        return "Style(" + ", ".join(f"{k}={v!r}" for k, v in self._items) + ")"
+        values = ((k, dict(v) if k in MAPPING_FIELDS else v) for k, v in self._items)  # Python code, not mappingproxy()
+        return "Style(" + ", ".join(f"{k}={v!r}" for k, v in values) + ")"
 
     def __bool__(self) -> bool:
         return bool(self._items)
