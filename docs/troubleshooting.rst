@@ -225,6 +225,11 @@ time a URL is spelled differently from its file.
 **Live updates stop behind my proxy, or arrive in bursts.** The proxy is buffering the stream or
 closing it when it is idle (:doc:`howto/proxy`).
 
+**A client component stays empty after a deploy.** The console says ``[rational] Client components that do not work``, with their
+names and the scripts that did not run. The page is from before the deploy, and a reload brought the same page: a CDN still
+has it, or the host's cache time for pages is long. Drop the CDN's copies when you deploy, and keep the old scripts
+for a while (:ref:`component-scripts`).
+
 **An exception in a handler shows "Something went wrong".** In production the visitor sees that, in a notice at
 the bottom of the window, and the log gets the traceback; ``--dev`` shows the real message. Send tracebacks to your
 error tracker with ``app.on_error`` (see :doc:`batteries/observability`). When you know what may fail, such as a

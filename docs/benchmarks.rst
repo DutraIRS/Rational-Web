@@ -70,11 +70,11 @@ Rational Web 0.7.0b2, Python 3.14.7, Windows 11, Intel Core (Tiger Lake), single
      - Raw
      - gzip
    * - ``runtime.js`` (interactive pages only)
-     - 76.4 KiB
-     - 23.2 KiB
+     - 78.7 KiB
+     - 24.0 KiB
    * - ``islands.js`` (pages with client components only)
-     - 43.8 KiB
-     - 13.4 KiB
+     - 43.9 KiB
+     - 13.5 KiB
    * - Theme CSS (immutable, cached)
      - 8.6 KiB
      - 2.2 KiB

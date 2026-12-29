@@ -255,9 +255,25 @@ attribute names and event wiring are fixed at compile time; a URL attribute buil
 Code from ``browser``, ``npm()`` and ``js_module()`` runs with the page's full power, as any script
 you add does: load modules you trust, at exact versions.
 
+.. _component-scripts:
+
 Deploying
 ---------
 
-Nothing to build: the modules are compiled when the app first renders them. A page that only has
-client components needs no server session, and ``python app.py --export site/`` exports it with its
+Nothing to build: the modules are compiled when the app first renders them, or when a browser asks for them. A page that
+only has client components needs no server session, and ``python app.py --export site/`` exports it with its
 scripts. On a static host, calls to ``@remote`` services need the API to be served somewhere.
+
+The name of a component's script is a digest of its content (``/_rational/c/98c503a8e00d.js``), so a component that you
+change gets a new name. A page that a browser or a CDN kept from before the deploy still asks for the old name. If that
+script is gone, the page is loaded again, once, and its new HTML names the new scripts.
+
+If the page is still the old one after that, a component without its script does not work, and one that another client
+component creates stays empty. The browser's console names it and the script, and the document gets an ``rw:error`` event with
+the code ``script_missing``. The page is not loaded again when the host does not answer, or answers with a 5xx error.
+
+Visitors do not need that reload if the host keeps the scripts of earlier releases for as long as a page may be kept:
+
+* ``--export`` deletes nothing. Write into the folder of the last release, and its scripts stay there.
+* When you copy the files to the host, do not delete the old ones in ``_rational/c/``.
+* Let the CDN drop its copies of the pages at every deploy.

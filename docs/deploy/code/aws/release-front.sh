@@ -5,7 +5,9 @@ source "$(dirname "$0")/settings.sh"
 bucket=guestbook-site-$ACCOUNT
 
 python front.py --export site/
-aws s3 sync site/ "s3://$bucket" --delete
+# scripts first, and the old ones stay: pages that browsers kept from before ask for them
+aws s3 sync site/_rational/c "s3://$bucket/_rational/c"
+aws s3 sync site/ "s3://$bucket" --delete --exclude "_rational/c/*"
 if [ -f site/sw.js ]; then # an installable app: the browser must ask for these two each time
     aws s3 cp site/sw.js "s3://$bucket/sw.js" --cache-control no-cache --content-type text/javascript
     aws s3 cp site/manifest.webmanifest "s3://$bucket/manifest.webmanifest" --cache-control no-cache \
