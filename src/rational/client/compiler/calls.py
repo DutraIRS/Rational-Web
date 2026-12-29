@@ -339,10 +339,17 @@ class Calls(FunctionCore):
         return f"$rt.island($c, {json.dumps(module_key(cls))}, {{{', '.join(props)}}}, {slot}, {key}, {style})"
 
     def prop_value(self, node: ast.expr) -> str:
-        """A prop given to a client component created here: a method of ``self`` is a handler, else an expression."""
-        if isinstance(node, ast.Attribute) and self.is_self(node.value) and node.attr in self.module.methods:
-            return self.handler(node)
-        return self.expr(node)
+        """A prop given to a client component created here.
+
+        The component may call a method or a lambda itself, with any arguments, or use it as an event handler, which
+        gets the event's value by the rule in ``handler``. So it is given both.
+        """
+        value = self.expr(node)
+        method = isinstance(node, ast.Attribute) and self.is_self(node.value) and node.attr in self.module.methods
+        if not method and not isinstance(node, ast.Lambda):
+            return value
+        on_event = self.handler(node)
+        return value if on_event == value else f"$rt.callback({value}, {on_event})"
 
 
 def client_class(cls: type[Component]) -> type[Component]:

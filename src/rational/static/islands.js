@@ -634,6 +634,7 @@
   const SVG = "http://www.w3.org/2000/svg";
 
   const DIRECT = Symbol("direct");  // on a function for scripts: the one that Python code calls
+  const ON_EVENT = Symbol("on event");  // on a callback prop: the one that an event calls, with the event's value
   const reported = new WeakSet();  // errors that a script passes on to a caller, which would report them again
 
   function report(c, err) {
@@ -944,6 +945,8 @@
       return null;
     },
     data: (fn) => { fn.rwData = true; return fn; },
+    callback: (fn, onEvent) => { fn[ON_EVENT] = onEvent; return fn; },
+    handler: (f) => (f && f[ON_EVENT]) || callable(f),
     on: (c, fn) => `${c.uid}:${c.handlers.push(fn) - 1}`,
     id: (c, slug) => `${c.uid}-${slug}-${++c.ids}`,
     h: (t, a, c) => new VNode(t, a, c),

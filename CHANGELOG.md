@@ -37,6 +37,8 @@ Two new themes, docs with pictures, and a fix for apps that run with FastAPI 0.1
   kept the button's own padding (#71). It does now, for `padding`, `margin`, `gap`, `border`, `overflow`, `inset` and
   `layout`. Within one style the part still wins, and now `top` also wins over `inset`.
 - In a client component, `h("p", style=A if self.on else B)` did not compile (#70).
+- A method given to a client component as a callback got only the first argument of a call (#74). A lambda whose
+  parameters all have defaults, given as a callback and used as an event handler, got the event's value in the first.
 - The static export reported a route with an empty `paths=` as one without `paths=` (#72).
 - What VoiceOver says, found by listening to it in Safari itself:
   - After a full page load it often said nothing, for instance after signing up. In Safari the browser runtime now
