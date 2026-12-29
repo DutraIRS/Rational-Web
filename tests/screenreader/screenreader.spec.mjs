@@ -12,13 +12,13 @@ const NAME = MAC ? "VoiceOver" : "NVDA";
 const NEXT = MAC ? "Control+Option+ArrowRight" : "ArrowDown"; // the reader's own key: on to the next thing
 
 // VoiceOver only tells what it said last, and guidepup stops asking soon after the key. So what is said a moment later (a
-// toast, after the hint about the button) got lost. This asks many times a second, for as long as we listen.
+// toast, after the hint about the button) got lost. This asks without a pause, for as long as we listen: some phrases
+// are replaced within a tenth of a second.
 const LISTEN = `repeat
   try
     tell application "VoiceOver" to set phrase to content of last phrase
     log phrase
   end try
-  delay 0.03
 end repeat`;
 
 async function voiceOverSays(press) {
@@ -26,11 +26,12 @@ async function voiceOverSays(press) {
   let text = "";
   asking.stderr.setEncoding("utf8").on("data", (more) => { text += more; });
   while (!text.includes("\n")) await sleep(50);
+  const before = text.split("\n").length - 2; // the last whole line: what was said before the key, often nothing
   await press();
   await sleep(5000);
   asking.kill();
-  const phrases = text.trim().split("\n").filter((phrase, i, all) => phrase !== all[i - 1]);
-  return phrases.slice(1).join(". "); // the first one is from before the key
+  const phrases = text.split("\n").slice(before).filter((phrase, i, all) => phrase !== all[i - 1]);
+  return phrases.slice(1).filter(Boolean).join(". ");
 }
 
 async function nvdaSays(reader, press) {
@@ -174,7 +175,7 @@ test("signing up, from the example", async ({ open, page }) => {
   const { hear } = await open("http://127.0.0.1:8351/signup", "a >> nth=-2");
   const field = (label) => page.getByLabel(label, { exact: true });
   await field("Name").fill("Ada");
-  await field("Email").fill("ada@example.com");
+  await field("Email").fill(`ada${Date.now()}@example.com`); // the test may run again after it signed up
   await field("Password").fill("correct horse");
   await field("Confirm password").fill("another one");
   await hear("Tab", /Create account/);

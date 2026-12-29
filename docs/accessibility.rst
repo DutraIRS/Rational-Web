@@ -51,13 +51,16 @@ Before a release, with real screen readers: **NVDA** on Windows (Chromium and Fi
 (Chromium and WebKit, the engine of Safari). A program presses the keys and writes down every word that is said
 (``tests/screenreader``). It goes through a refused form and a sent one, toasts, a page change, most kinds of field,
 tabs, a menu, a dialog, a ``Disclosure``, a ``SortableList``, a ``DataGrid``, signing up in the ``user-platform``
-example, and adding a row in the admin panel. This is what they do not say:
+example, and adding a row in the admin panel. Menus and page loads were also tried in Safari itself. This is what they
+do not say:
 
 * VoiceOver in Chromium says nothing when a Move button of a ``SortableList`` was pressed. The row did move, and its place is read
   at the next key. Moving with Space and the arrow keys is read at every step, and so are the buttons in Safari.
 * NVDA uses Space and the arrow keys itself while it reads a page. There, the Move buttons are the way to sort.
 * VoiceOver in WebKit reads a date field of ``DatePicker`` as "month" and a number, without its label.
 * VoiceOver in WebKit says that a ``Disclosure`` was opened only when asked.
+* VoiceOver in Safari cuts off the title of some pages as they load, and says only "You are currently on web content": 6 of 72
+  times. The browser runtime announces the title where VoiceOver would say nothing at all.
 
 What has not
 ------------

@@ -376,3 +376,39 @@ def test_changes_are_announced(open_page):
     finally:
         server.should_exit = True
         thread.join(timeout=5)
+
+
+def test_the_title_is_announced_after_a_page_load_in_safari(browser):
+    """VoiceOver often says nothing there. With other browsers the screen reader says the title itself."""
+    app = App()
+
+    @app.page("/")
+    class Home(Page):
+        title = "Home"
+
+        def render(self):
+            return Main(Heading("Home", level=1), Button("Save", on_click=lambda: None))
+
+    @app.page("/search")
+    class Search(Page):
+        title = "Search"
+
+        def render(self):
+            return Main(Heading("Search", level=1), Input("Words", autofocus=True), Button("Go", on_click=lambda: None))
+
+    server, thread, url = serve(app)
+    try:
+        page = browser.new_page()
+        announcer = page.locator("#rw-announcer")
+        page.goto(url)
+        page.wait_for_timeout(800)
+        assert announcer.all_text_contents() == (["Home"] if browser.browser_type.name == "webkit" else [])
+        assert page.get_by_role("status").count() == 0  # so that an app's own status is the only one
+
+        page.goto(f"{url}/search")
+        page.wait_for_timeout(800)
+        playwright.expect(page.get_by_label("Words")).to_be_focused()
+        assert "".join(announcer.all_text_contents()) == ""  # the screen reader reads the field
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)

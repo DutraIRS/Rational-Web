@@ -27,6 +27,9 @@ From 0.7.0b2. An app needs no change. **Upgrade if you run FastAPI 0.170 or late
 request ran the handler of an ``@app.endpoint`` that lists only ``GET``, so a mail scanner that looked at a link could confirm
 or cancel something. If you cannot upgrade now, install ``fastapi<0.170``.
 
+One thing can stop a browser test: when a ``Menu`` opens, the focus moves to its first item a quarter of a second later, so wait
+for it (``expect(item).to_be_focused()`` does).
+
 Version 0.7.0b2
 ---------------
 

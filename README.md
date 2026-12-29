@@ -58,7 +58,7 @@ Rational Web keeps the whole application in Python **without pretending the brow
 there**:
 
 - **Server-rendered first.** Every page is real HTML before any script runs. Static pages ship
-  zero JavaScript (unless you turn on client-side navigation or `Pwa`). Interactive pages load a 22 KiB
+  zero JavaScript (unless you turn on client-side navigation or `Pwa`). Interactive pages load a 23 KiB
   (gzipped) runtime that wires events and morphs updated HTML into place, preserving focus and typing.
 - **Explicit boundaries.** Event handlers run on the server, unless you write a
   `ClientComponent`: then the same Python is compiled to JavaScript and runs in the browser, with
@@ -162,7 +162,7 @@ Python 3.14.7, Windows 11, Intel Core (Tiger Lake).
 
 | Size | gzip |
 |---|---:|
-| `runtime.js` (interactive pages only, cached) | 22.5 KiB |
+| `runtime.js` (interactive pages only, cached) | 22.8 KiB |
 | `islands.js` (pages with client components only, cached) | 13.4 KiB |
 | Theme CSS (immutable, cached) | 2.2 KiB |
 | A click's response | 0.1 KiB |
