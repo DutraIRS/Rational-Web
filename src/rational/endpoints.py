@@ -132,8 +132,8 @@ def _csrf(app: App) -> Endpoint:
 def _client_script(app: App) -> Endpoint:
     async def client_script(name: str) -> Response:
         module = app.client.file(name)
-        if module is None:
-            return Response(status_code=404)
+        if module is None:  # no-store: during a rolling deploy, another server may have it
+            return Response(status_code=404, headers=NO_STORE)
         return Response(module.js, media_type="text/javascript", headers=IMMUTABLE)
 
     return client_script

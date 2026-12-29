@@ -26,6 +26,11 @@ contains.
 
 The visitors have no session here. For pages that need one, take :doc:`one server <server>`.
 
+A browser may still have a page from before a deploy, and that page asks for the component scripts of its own release. If they
+are gone, it is loaded again, once (:ref:`component-scripts`). The AWS script below keeps the old scripts, so there it is not
+needed. Azure Static Web Apps and Firebase replace all files at every deploy: to keep the old scripts there too, export into the
+``site/`` of the last release.
+
 .. note::
 
    The API sees the address of the delivery network, not the visitor's, so visitors who come through the same place

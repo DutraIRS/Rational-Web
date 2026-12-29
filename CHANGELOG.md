@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.2b1] - 2026-12-29
+
+A page from before a deploy no longer shows blanks where its client components should be. An app needs no change.
+
+### Fixed
+- A page that a browser or a CDN kept from before a deploy asked for component scripts that the deploy had deleted, and showed
+  nothing in their place (#79). It is now loaded again, once, which brings the new scripts. If that does not help, the console
+  names the components and the scripts, and the document gets an `rw:error` event with the code `script_missing`.
+- With several workers, or after a restart, a worker answered 404 for the script of a client component that it had not rendered
+  yet itself, with the same blanks. It now compiles the component when a browser asks for its script.
+
+### Changed
+- `aws/release-front.sh` in the deployment guide keeps the component scripts of earlier releases.
+
 ## [0.8.1b1] - 2026-12-29
 
 The values that a class gives to its props are used everywhere, and `Seo` says when a page changed and what it is. An app needs no

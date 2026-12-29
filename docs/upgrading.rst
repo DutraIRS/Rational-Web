@@ -20,6 +20,17 @@ How to upgrade
 The versions below are newest first. If you skip a release, do the steps of every release you skipped, from the
 oldest up.
 
+Version 0.8.2b1
+---------------
+
+From 0.8.1b1. An app needs no change.
+
+A static site gets the fix for pages from before a deploy when you export and deploy it with this version. A browser that still
+has the old ``runtime.js`` uses that one until it gets a new page.
+
+If you copied ``aws/release-front.sh`` from the :doc:`deployment guide <deploy/static-and-api>`, take the new one: it no longer
+deletes the component scripts of earlier releases.
+
 Version 0.8.1b1
 ---------------
 

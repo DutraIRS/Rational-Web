@@ -5,6 +5,7 @@
   "use strict";
   const MANIFEST = "script#rw-manifest";  // by tag: markup a page inserts (unsafe_html) may carry any id
   const STYLES = "style#rw-styles";
+  const RELOADED_KEY = "rw:reloaded";  // in sessionStorage: the component scripts this tab reloaded a page for
   const manifestEl = document.querySelector(MANIFEST);
   if (!manifestEl || window.rational) return;
   let M = JSON.parse(manifestEl.textContent);
@@ -748,14 +749,44 @@
 
   // Scripts a response or a new page needs (client component modules), in order, each once.
   function load(srcs) {
+    const added = [];
     for (const src of srcs || []) {
       if (Array.from(document.scripts).some((s) => s.getAttribute("src") === src)) continue;
       const script = document.createElement("script");
       script.src = src;
       script.async = false;
       script.setAttribute("data-rw-load", "");
+      added.push(new Promise((resolve) => { script.onload = script.onerror = () => resolve(script); }));
       document.head.appendChild(script);
     }
+    if (added.length) Promise.all(added).then(checkScripts);
+  }
+
+  // The name of a component's script is a digest of its content, and a deploy may delete the old ones. A page that a
+  // browser or a CDN kept from before asks for them in vain; its new HTML names scripts that exist, so load that.
+  async function checkScripts(scripts) {
+    const missing = scripts.filter((s) => s.src.includes("/_rational/c/") && !s.__rwRan);  // islands.js marks those that ran
+    if (!missing.length) return;
+    const answers = await Promise.all(missing.map((s) => fetch(s.src, { cache: "reload" }).then((r) => r.status, () => 0)));
+    const reachable = answers.every((status) => status && status < 500);  // else a reload could lose the page too
+    if (reachable && firstReload(missing.map((s) => s.src))) { location.reload(); return; }
+    const dead = Array.from(document.querySelectorAll("rw-island")).filter((el) => !el.__rw);
+    const names = Array.from(new Set(dead.map((el) => el.getAttribute("data-rw-island"))));
+    const files = missing.map((s, i) => `${s.src} (${answers[i] || "no answer"})`).join(", ");
+    const message = `Client components that do not work: ${names.join(", ") || "none shown yet"}. Their scripts did not run: ${files}`;
+    console.error("[rational]", message);
+    for (const script of missing) script.remove();  // the next page that needs it asks again
+    emit(document, "rw:error", { code: "script_missing", message });
+  }
+
+  // Once for each script, and ten times at most: a page whose HTML stays old must not reload forever.
+  function firstReload(srcs) {
+    try {
+      const tried = JSON.parse(sessionStorage.getItem(RELOADED_KEY) || "[]");
+      if (tried.length >= 10 || srcs.some((src) => tried.includes(src))) return false;
+      sessionStorage.setItem(RELOADED_KEY, JSON.stringify(tried.concat(srcs)));
+      return true;
+    } catch { return false; }  // storage off: nothing would remember it
   }
 
   // Moving an element (a reordered row) takes the focus off it: give it back if it is still in the page.
@@ -1533,6 +1564,9 @@
 
   // ---- public hook for custom scripts ------------------------------------------------------
   openStream();
+  document.addEventListener("DOMContentLoaded", () => {  // every script of the page's HTML ran by then, or failed
+    checkScripts(Array.from(document.querySelectorAll("script[data-rw-load]")));
+  });
   window.rational = {
     version: PROTOCOL,
     // For islands.js (client components); not a public API.
