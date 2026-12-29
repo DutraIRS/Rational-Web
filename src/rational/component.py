@@ -7,6 +7,7 @@ import copy
 import inspect
 import itertools
 from collections.abc import Awaitable, Callable, Coroutine
+from datetime import date
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeVar
 
 from .events import ClientOp
@@ -33,6 +34,18 @@ def _own_annotations(cls: type) -> dict[str, str]:
     return {k: v if isinstance(v, str) else getattr(v, "__name__", repr(v)) for k, v in own_annotations(cls).items()}
 
 
+def _inherited_default(cls: type, name: str, default: Any) -> Any:
+    """The default of a prop that ``cls`` inherits: the value of the first class that has one, as Python finds a class
+    attribute, or ``default`` if that is a ``State``, a property or a method."""
+    for klass in cls.__mro__:
+        if name in klass.__dict__:
+            value = klass.__dict__[name]
+            return default if hasattr(type(value), "__get__") else value
+        if issubclass(klass, Component) and name in _own_annotations(klass):
+            break  # declared again without a value, so required
+    return default
+
+
 class Component:
     """Subclass and implement ``render()``.
 
@@ -44,6 +57,8 @@ class Component:
 
             def render(self):
                 return Text(f"Hello, {self.name}{'!' if self.excited else '.'}")
+
+    A subclass that sets an inherited prop (``excited = True``) gives it another default.
 
     ``State`` attributes declare reactive state. Positional arguments become
     ``self.children``. ``key=`` gives a stable identity among siblings and
@@ -66,7 +81,9 @@ class Component:
             props.update(base.__dict__.get("_rw_props", {}))
             if base is not object:
                 class_vars.update(n for n, a in _own_annotations(base).items() if "ClassVar" in a)
-        for name, annotation in _own_annotations(cls).items():
+        annotations = _own_annotations(cls)
+        props |= {name: _inherited_default(cls, name, props[name]) for name in props if name not in annotations}
+        for name, annotation in annotations.items():
             if name.startswith("_") or "ClassVar" in annotation or name in class_vars or name in cls._rw_reserved:
                 continue
             default = cls.__dict__.get(name, _REQUIRED)
@@ -234,6 +251,7 @@ class Page(Component):
     _rw_reserved = frozenset(
         {"title", "description", "lang", "dir", "favicon", "head_start", "head_end", "root_style"}
         | {"image", "canonical", "noindex", "alternates", "structured_data"}
+        | {"og_type", "published_time", "modified_time"}
         | {"status", "cache_control", "etag"}
     )
 
@@ -253,6 +271,9 @@ class Page(Component):
     noindex: bool = False  #: ask search engines to leave this page out (and keep it out of the sitemap)
     alternates: dict[str, str] | None = None  #: translations: {"es": "/es/docs/faq.html", ...}
     structured_data: Any = None  #: schema.org data, written as JSON-LD (see rational.seo.structured)
+    og_type: str = "website"  #: what the page is (Open Graph): "article" for a post or a news item, for one
+    published_time: date | None = None  #: when an "article" was published: a date or a datetime
+    modified_time: date | None = None  #: when an "article" was last changed: a date or a datetime
     # The HTTP response around the page: set these on the class, or in ``mount()``.
     status: int | None = None  #: the status code to serve (default 200; 404/410 for gone content)
     cache_control: str | None = None  #: e.g. "public, max-age=3600" (default: no-store/no-cache)

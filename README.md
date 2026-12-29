@@ -313,7 +313,7 @@ See [docs/benchmarks.rst](https://github.com/DutraIRS/Rational-Web/blob/main/doc
 - [x] Payments with Stripe in the marketplace example, run against Stripe's test mode
 - [x] An `eink` theme, and themes with CSS rules of their own
 
-**0.8: styles you can see** *(0.8.0b1 is the current release, a beta)*
+**0.8: styles you can see** *(0.8.1b1 is the current release, a beta)*
 - [x] A style builder in `--dev`: change an element on the page and copy the code of its `Style`
 - [x] An `8bit` and a `vaporwave` theme, and a gallery of all themes and components in the docs
 - [x] Fonts of your own, without a stylesheet ([#73](https://github.com/DutraIRS/Rational-Web/issues/73))

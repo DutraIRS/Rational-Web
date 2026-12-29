@@ -3,6 +3,7 @@
 import asyncio
 import json
 import re
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 
@@ -174,3 +175,72 @@ def test_the_sitemap_is_made_once_a_minute_however_often_it_is_asked_for(monkeyp
     assert first.headers["cache-control"] == "public, max-age=60"
     app.seo._sitemap = (app.seo._sitemap[0] - 61, app.seo._sitemap[1])
     assert "/p/p2" in client.get("/sitemap.xml").text
+
+
+def news(**seo):
+    app = App(title="News")
+    Seo(app, site_url="https://news.example", **seo)
+
+    @app.page("/news/{slug}", paths=[{"slug": "old"}, {"slug": "new"}, {"slug": "undated"}])
+    class Item(Page):
+        slug: str
+        og_type = "article"
+
+        def mount(self):
+            self.published_time = {"old": date(2026, 3, 5), "new": datetime(2026, 12, 29, 9, 30)}.get(self.slug)
+            if self.slug == "new":
+                self.modified_time = datetime(2026, 12, 29, 9, 30, tzinfo=timezone(timedelta(hours=-3)))
+
+        def render(self):
+            return Text(self.slug)
+
+    @app.page("/")
+    class Home(Page):
+        published_time = date(2026, 1, 1)  # only an article has one
+
+        def render(self):
+            return Text("Home")
+
+    return app
+
+
+def test_a_page_says_what_it_is_and_an_article_when_it_was_published():
+    client = TestClient(news()).http
+    head = head_of(client.get("/news/new").text)
+    assert '<meta property="og:type" content="article">' in head
+    assert '<meta property="article:published_time" content="2026-12-29">' in head  # no time zone: the day only
+    assert '<meta property="article:modified_time" content="2026-12-29T09:30:00-03:00">' in head
+    head = head_of(client.get("/news/old").text)
+    assert 'published_time" content="2026-03-05"' in head and "modified_time" not in head
+    assert "article:" not in head_of(client.get("/news/undated").text)
+    head = head_of(client.get("/").text)
+    assert '<meta property="og:type" content="website">' in head and "article:" not in head
+
+
+async def changed_later(url):
+    return changed(url)
+
+
+def changed(url):
+    return {"/": date(2026, 12, 1), "/news/new": datetime(2026, 12, 29, 9, 30, tzinfo=UTC)}.get(url)
+
+
+@pytest.mark.parametrize("last_change", [changed, changed_later])
+def test_the_sitemap_says_when_a_page_changed(last_change):
+    sitemap = TestClient(news(last_change=last_change)).http.get("/sitemap.xml").text
+    entries = re.findall(r"<url><loc>https://news\.example(.*?)</loc>(.*?)</url>", sitemap)
+    assert dict(entries) == {
+        "/": "<lastmod>2026-12-01</lastmod>",
+        "/news/old": "",
+        "/news/new": "<lastmod>2026-12-29T09:30:00+00:00</lastmod>",
+        "/news/undated": "",
+    }
+
+
+def test_the_exported_sitemap_says_when_a_page_changed(tmp_path):
+    asyncio.run(export_site(news(last_change=changed), tmp_path))
+    assert "<lastmod>2026-12-01</lastmod>" in (tmp_path / "sitemap.xml").read_text("utf-8")
+
+
+def test_without_last_change_the_sitemap_has_no_dates():
+    assert "lastmod" not in TestClient(news()).http.get("/sitemap.xml").text

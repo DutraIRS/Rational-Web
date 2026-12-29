@@ -21,6 +21,8 @@ component registered at a URL. ``render()`` returns primitives (``Text``, ``Butt
 
 * Annotated class attributes are **props**: constructor keywords, checked for missing or
   unknown names. Their values are not validated at runtime; annotations support static typing.
+* A subclass that only sets the value (``excited = True``) gives an inherited prop another default. A function needs the
+  annotation again, because without it Python sees a method.
 * Positional arguments become ``self.children``.
 * ``key=`` gives a stable identity among siblings; ``style=`` merges into the root element.
 
@@ -38,8 +40,8 @@ The HTML document around a page is set by attributes that are *not* props: ``tit
 ``head_start`` (trusted markup right after ``<meta charset>``, such as a CSP ``<meta>``) and
 ``head_end`` (trusted markup closing ``<head>``, after Rational's and the app's stylesheets, so a
 page's own CSS wins). ``root_style`` is a ``Style`` for ``<html>`` itself, over the app's (:ref:`root-style`).
-``image``, ``canonical``, ``noindex``, ``alternates`` and
-``structured_data`` feed search engines and link previews (see :doc:`batteries/seo`). A ``{lang}``
+``image``, ``canonical``, ``noindex``, ``alternates``, ``structured_data``, ``og_type``, ``published_time`` and
+``modified_time`` feed search engines and link previews (see :doc:`batteries/seo`). A ``{lang}``
 path parameter sets ``lang``.
 
 A page answers ``GET``, and ``HEAD`` with the same status and headers. For a ``HEAD`` it renders, but keeps no page view

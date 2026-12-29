@@ -62,6 +62,84 @@ def test_props_required_unknown_and_defaults():
         Greeting(name="x", nmae="y")
 
 
+class Labelled(Component):
+    label: str = "base"
+    size: int
+
+    def render(self):
+        return Text(f"{self.label} {self.size}")
+
+
+def test_a_subclass_gives_an_inherited_prop_another_default():
+    class Plain(Labelled):
+        label = "plain"
+        size = 1
+
+    class Below(Plain):
+        size = 2
+
+    assert (Plain().label, Plain().size) == ("plain", 1)  # also a prop that was required
+    assert (Below().label, Below().size, Below(label="given").label) == ("plain", 2, "given")
+    assert Labelled(size=3).label == "base"  # the base class is as it was
+    with pytest.raises(TypeError, match="missing required prop 'size'"):
+        Labelled()
+
+
+def test_an_inherited_default_is_the_one_that_python_finds():
+    class Mixin:
+        label = "mixin"
+
+    class Passing(Labelled):
+        pass
+
+    class Other(Labelled):
+        label: str = "other"
+
+    class Mixed(Mixin, Labelled):
+        pass
+
+    class Diamond(Passing, Other):
+        pass
+
+    assert Mixed(size=1).label == "mixin" and Diamond(size=1).label == "other"
+
+    class Again(Labelled):
+        label: str  # declared again without a value: required now
+
+    class BelowAgain(Again):
+        pass
+
+    with pytest.raises(TypeError, match="missing required prop 'label'"):
+        BelowAgain(size=1)
+
+
+def test_a_method_a_property_or_a_state_is_not_the_default_of_a_prop():
+    class Method(Labelled):
+        def label(self):
+            return "method"
+
+    class Stateful(Labelled):
+        label = State("state")
+
+    assert Method(size=1).label == "base" and Stateful(size=1).label == "base"
+
+
+def test_a_page_without_annotations_sets_the_props_of_its_base():
+    app = App()
+
+    class ListPage(Page):
+        heading: str | None = None
+
+        def render(self):
+            return Text(f"heading={self.heading}")
+
+    @app.page("/posts")
+    class Posts(ListPage):
+        heading = "Posts"
+
+    assert "heading=Posts" in TestClient(app).http.get("/posts").text
+
+
 def test_form_controls_take_an_id_of_their_own():
     # Two forms sharing a field name (a search box in the header, one in the filters) must not
     # produce duplicate ids: the label, the help and the error slot all follow the id passed.

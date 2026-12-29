@@ -34,7 +34,7 @@ Components
    :members: render, mount, unmount, context, app, use, bind, provide, inject, t, touch, refresh, navigate, run_js, run_task
 
 .. autoclass:: rational.Page
-   :members: title, description, lang, dir, favicon, head_start, head_end, root_style, image, canonical, noindex, alternates, structured_data, status, cache_control, etag, request
+   :members: title, description, lang, dir, favicon, head_start, head_end, root_style, image, canonical, noindex, alternates, structured_data, og_type, published_time, modified_time, status, cache_control, etag, request
 
 .. autoclass:: rational.State
 

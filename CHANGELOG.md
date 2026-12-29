@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.1b1] - 2026-12-29
+
+The values that a class gives to its props are used everywhere, and `Seo` says when a page changed and what it is. An app needs no
+change; one with a value that had no effect will now see it (see "Version 0.8.1b1" in the upgrade guide).
+
+### Added
+- `Seo(app, ..., last_change=function)`: when each page last changed, as `<lastmod>` in the sitemap. The function gets the
+  URL and returns a `date`, a `datetime` or `None`, and may be `async` (#77).
+- `Page.og_type` says what a page is, such as `"article"`; it was always `website`. An article also takes `published_time` and
+  `modified_time` (#77).
+
+### Fixed
+- A subclass that set an inherited prop without repeating its annotation (`heading = "Posts"`) kept the default of its base
+  class, and nothing said so (#76). The value is now the default, also for a prop that was required, and also from a mixin.
+- A client component that another client component creates in the browser had `None` in every prop that was left out, whatever
+  its default.
+
 ## [0.8.0b1] - 2026-12-29
 
 A style builder in the browser, two new themes, docs with pictures, and a fix for apps that run with FastAPI 0.170 or later. An
