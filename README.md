@@ -162,7 +162,7 @@ Python 3.14.7, Windows 11, Intel Core (Tiger Lake).
 
 | Size | gzip |
 |---|---:|
-| `runtime.js` (interactive pages only, cached) | 22.8 KiB |
+| `runtime.js` (interactive pages only, cached) | 23.0 KiB |
 | `islands.js` (pages with client components only, cached) | 13.4 KiB |
 | Theme CSS (immutable, cached) | 2.2 KiB |
 | A click's response | 0.1 KiB |

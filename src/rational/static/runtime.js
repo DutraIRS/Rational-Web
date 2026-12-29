@@ -1506,11 +1506,20 @@
     return query;
   }
 
-  // VoiceOver often says nothing when Safari has loaded a page. If it does say the title, it leaves this one out. The
-  // screen readers of other browsers always say it. An element with the focus is read instead.
+  // VoiceOver often says nothing when Safari has loaded a page, and cuts off what is announced. It does read what gets the
+  // focus: here the title, above the page, so that Tab still begins at the top. An element that has the focus already is
+  // read instead, and where the address names a place on the page, Tab must go on from there.
   if (navigator.vendor.startsWith("Apple")) {
     announce("");  // a region that is as new as its text is often not read out
-    setTimeout(() => { if (document.activeElement === document.body) announce(document.title); }, 400);
+    const region = document.getElementById("rw-announcer");
+    region.tabIndex = -1;
+    document.body.prepend(region);
+    setTimeout(() => {
+      if (document.activeElement !== document.body) return;
+      if (location.hash) { announce(document.title); return; }
+      region.textContent = document.title;
+      region.focus({ preventScroll: true });
+    }, 600);
   }
 
   // ---- public hook for custom scripts ------------------------------------------------------

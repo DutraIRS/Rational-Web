@@ -387,7 +387,12 @@ def test_the_title_is_announced_after_a_page_load_in_safari(browser):
         title = "Home"
 
         def render(self):
-            return Main(Heading("Home", level=1), Button("Save", on_click=lambda: None))
+            return Main(
+                Heading("Home", level=1),
+                Button("Save", on_click=lambda: None),
+                Heading("Prices", level=2, id="prices"),
+                Button("Buy", on_click=lambda: None),
+            )
 
     @app.page("/search")
     class Search(Page):
@@ -396,19 +401,29 @@ def test_the_title_is_announced_after_a_page_load_in_safari(browser):
         def render(self):
             return Main(Heading("Search", level=1), Input("Words", autofocus=True), Button("Go", on_click=lambda: None))
 
+    safari = browser.browser_type.name == "webkit"
     server, thread, url = serve(app)
     try:
         page = browser.new_page()
         announcer = page.locator("#rw-announcer")
         page.goto(url)
-        page.wait_for_timeout(800)
-        assert announcer.all_text_contents() == (["Home"] if browser.browser_type.name == "webkit" else [])
+        page.wait_for_timeout(1500)
+        assert announcer.all_text_contents() == (["Home"] if safari else [])
         assert page.get_by_role("status").count() == 0  # so that an app's own status is the only one
+        assert page.evaluate("document.activeElement.id") == ("rw-announcer" if safari else "")  # else it is cut off
+        page.keyboard.press("Tab")
+        playwright.expect(page.get_by_role("button", name="Save")).to_be_focused()  # the first one, as without it
 
         page.goto(f"{url}/search")
-        page.wait_for_timeout(800)
+        page.wait_for_timeout(1500)
         playwright.expect(page.get_by_label("Words")).to_be_focused()
         assert "".join(announcer.all_text_contents()) == ""  # the screen reader reads the field
+
+        page.goto(f"{url}/#prices")
+        page.wait_for_timeout(1500)
+        assert announcer.all_text_contents() == (["Home"] if safari else [])
+        page.keyboard.press("Tab")
+        playwright.expect(page.get_by_role("button", name="Buy")).to_be_focused()  # goes on from that place
     finally:
         server.should_exit = True
         thread.join(timeout=5)

@@ -33,7 +33,8 @@ Two new themes, docs with pictures, and a fix for apps that run with FastAPI 0.1
   Routes of an `APIRouter` of your own, included in `app.fastapi`, follow FastAPI.
 - What VoiceOver says, found by listening to it in Safari itself:
   - After a full page load it often said nothing, for instance after signing up. In Safari the browser runtime now
-    announces the title, unless an element has the focus.
+    gives the focus to the title, in an invisible line above the page, unless an element has the focus. Tab still begins
+    at the first element.
   - When a `Menu` opened, the name of its first item was cut off by the name of the button. The focus now moves to the
     item a quarter of a second later. A key pressed before that goes to the item.
   - The runtime's own region for announcements has no `role="status"` any more, only `aria-live`, so a status of your own

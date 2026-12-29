@@ -1,4 +1,4 @@
-"""The pages that real screen readers go through: see screenreader.spec.mjs."""
+"""The pages that real screen readers go through: see screenreader.spec.mjs and safari.spec.mjs."""
 
 import sys
 from datetime import date
@@ -41,7 +41,12 @@ from rational.admin import Admin
 from rational.backend.database import Database, Repository
 
 database = Database("sqlite+aiosqlite://", poolclass=StaticPool)  # in memory
-app = App(title="Screen readers", client_nav=True, secret_key="only-for-the-screen-reader-tests", database=database)
+app = App(
+    title="Screen readers",
+    client_nav="--full-loads" not in sys.argv,
+    secret_key="only-for-the-screen-reader-tests",
+    database=database,
+)
 START = Link("Start", href="#start", id="start")  # where the focus is put, so that the next Tab has a known place
 PEOPLE = [{"id": 1, "name": "Ada", "role": "Admin"}, {"id": 2, "name": "Bob", "role": "User"}]
 
@@ -90,6 +95,21 @@ class Terms(Page):
 
     def render(self):
         return Main(Heading("Terms", level=1), Text("Be kind."))
+
+
+@app.page("/basket")
+class Basket(Page):
+    """A link and a button that lead to another page."""
+
+    title = "Basket"
+
+    def render(self):
+        return Main(
+            START,
+            Heading("Basket", level=1),
+            Link("Read on", href="/order"),
+            Button("Pay", on_click=lambda: self.navigate("/order")),
+        )
 
 
 @app.page("/fields")

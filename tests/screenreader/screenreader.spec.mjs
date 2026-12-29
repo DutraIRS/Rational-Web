@@ -2,44 +2,13 @@
 //
 // Not part of the normal tests: it takes over the computer (its speech, its keyboard focus). The workflow
 // "Screen readers" runs it on machines of GitHub, and shows everything that was said in the summary of the run.
-import { spawn } from "node:child_process";
-import fs from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { nvdaTest, voiceOverTest } from "@guidepup/playwright";
+import { nvdaSays, protocol, voiceOverSays } from "./listen.mjs";
 
 const MAC = process.platform === "darwin";
 const NAME = MAC ? "VoiceOver" : "NVDA";
 const NEXT = MAC ? "Control+Option+ArrowRight" : "ArrowDown"; // the reader's own key: on to the next thing
-
-// VoiceOver only tells what it said last, and guidepup stops asking soon after the key. So what is said a moment later (a
-// toast, after the hint about the button) got lost. This asks without a pause, for as long as we listen: some phrases
-// are replaced within a tenth of a second.
-const LISTEN = `repeat
-  try
-    tell application "VoiceOver" to set phrase to content of last phrase
-    log phrase
-  end try
-end repeat`;
-
-async function voiceOverSays(press) {
-  const asking = spawn("osascript", ["-e", LISTEN], { stdio: ["ignore", "ignore", "pipe"] });
-  let text = "";
-  asking.stderr.setEncoding("utf8").on("data", (more) => { text += more; });
-  while (!text.includes("\n")) await sleep(50);
-  const before = text.split("\n").length - 2; // the last whole line: what was said before the key, often nothing
-  await press();
-  await sleep(5000);
-  asking.kill();
-  const phrases = text.split("\n").slice(before).filter((phrase, i, all) => phrase !== all[i - 1]);
-  return phrases.slice(1).filter(Boolean).join(". ");
-}
-
-async function nvdaSays(reader, press) {
-  const before = (await reader.spokenPhraseLog()).length;
-  await press({ capture: true });
-  await sleep(1200); // for what the server's answer changes
-  return (await reader.spokenPhraseLog()).slice(before).join(". ");
-}
 
 const test = (MAC ? voiceOverTest : nvdaTest).extend({
   // VoiceOver often fails to start right after it was stopped.
@@ -49,20 +18,15 @@ const test = (MAC ? voiceOverTest : nvdaTest).extend({
   // open(url) goes to a page. hear(key, /what/, /else/) presses a key, and each of these must then be said.
   // from(element) moves the focus without listening, so that the next Tab starts there.
   open: async ({ page, browserName, reader }, use, info) => {
-    const said = [];
-    const missing = [];
+    const { note, check, finish } = protocol(`${NAME}, ${browserName}: ${info.title}`);
     const hear = async (key, ...expected) => {
       const press = (options) => reader.press(key, { capture: false, ...options });
-      const heard = MAC ? await voiceOverSays(press) : await nvdaSays(reader, press);
-      const wrong = expected.filter((what) => !what.test(heard));
-      said.push([key, heard, wrong.length ? `**not heard: ${wrong.join(", ")}**` : ""]);
-      missing.push(...wrong.map((what) => `${key}: ${what} in "${heard}"`));
-      return heard;
+      check(key, MAC ? await voiceOverSays(press) : await nvdaSays(reader, press), expected);
     };
     const from = async (element) => {
       await element.focus();
       await page.waitForTimeout(700);
-      said.push(["(focus moved)", "", ""]);
+      note("focus moved");
     };
     const ready = () => page.waitForFunction(() => window.rational !== undefined);
     await use(async (url, start = "#start") => {
@@ -75,12 +39,7 @@ const test = (MAC ? voiceOverTest : nvdaTest).extend({
       await from(page.locator(start)); // NVDA goes back to where it was on a page, so say where to begin
       return { hear, from };
     });
-    const cells = (row) => row.map((cell) => String(cell).replaceAll("|", "\\|")).join(" | ");
-    const table = said.map((row) => `| ${cells(row)} |`).join("\n");
-    const text = `\n### ${NAME}, ${browserName}: ${info.title}\n\n| Key | Said | |\n|---|---|---|\n${table}\n`;
-    console.log(text);
-    if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
-    if (missing.length) throw new Error(`Not heard:\n${missing.join("\n")}`);
+    finish();
   },
 });
 
