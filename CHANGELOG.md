@@ -6,11 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.7.0b3] - 2026-12-28
+## [0.8.0b1] - 2026-12-29
 
-Two new themes, docs with pictures, and a fix for apps that run with FastAPI 0.170 or later. An app needs no change.
+A style builder in the browser, two new themes, docs with pictures, and a fix for apps that run with FastAPI 0.170 or later. An
+app needs no change; one that gave a component a `padding` that did nothing will now see it (see "Version 0.8.0b1" in the
+upgrade guide). The tag `v0.7.0b3` was not published: its changes are here.
 
 ### Added
+- A style builder, in the devtools panel of `--dev`: pick an element of the page, change its options and see them at once,
+  and *Save* writes the Python code of its `Style`. It knows the theme's tokens, states such as `hover`, and the widths
+  of windows and containers. The panel is now on every page, also one without events, stays after client-side navigation,
+  and can move to the left.
 - Two theme presets. `8bit` (`rational.styling.theme.EIGHT_BIT`) is a home console of the eighties: hard pixel frames,
   buttons as blocks and an energy bar for progress. `vaporwave` (`rational.styling.theme.VAPORWAVE`) is pink and cyan,
   pastel in light and neon in dark: a striped sun behind a grid, and title bars on cards and dialogs. Both use fonts of
@@ -27,6 +33,8 @@ Two new themes, docs with pictures, and a fix for apps that run with FastAPI 0.1
   session lasts, the size of the browser scripts, and what the network answers when a role is missing.
 - `App(fonts=[FontFace("Vollkorn", "/static/fonts/vollkorn.woff2", weight="400 900")])` says where the file of a font is, so
   that `Theme(fonts=...)` and `Style(font_family=...)` can name it. Before, that took a stylesheet (#73).
+- The errors of a `DatePicker` (`rw.date.*`) and what a `Combobox` tells screen readers about its list
+  (`rw.browser.results`, `no_results` and `more_results`, with plural forms) can be translated. They were always English.
 
 ### Fixed
 - With FastAPI 0.170 or later, a `HEAD` request ran the handler of an `@app.endpoint` that lists only `GET`, so a mail
