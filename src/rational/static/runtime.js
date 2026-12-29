@@ -298,7 +298,6 @@
     if (!region) {
       region = document.createElement("div");
       region.id = "rw-announcer";
-      region.setAttribute("role", "status");
       region.setAttribute("aria-live", "assertive");
       region.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap";
       document.body.appendChild(region);
@@ -1185,7 +1184,20 @@
   }
 
   // ---- widget keyboard support (tabs, menus) ---------------------------------------------------
+  // The focus follows an opened menu a moment later: VoiceOver first says that the button is expanded, and would
+  // cut off the name of an item that has the focus by then.
+  const MENU_FOCUS_MS = 250;
+  let entering = null;  // the item that gets the focus next, and its timer
+
+  function enterMenu() {
+    clearTimeout(entering.timer);
+    entering.item.focus();
+    entering = null;
+  }
+
   function closeMenus(except) {
+    if (entering) clearTimeout(entering.timer);
+    entering = null;
     document.querySelectorAll("[data-rw-menu]").forEach((menu) => {
       if (menu === except) return;
       const list = menu.querySelector("[role=menu]");
@@ -1196,13 +1208,13 @@
     });
   }
 
-  function openMenu(menu, focusItem) {
+  function openMenu(menu, which) {
     closeMenus(menu);
     const list = menu.querySelector("[role=menu]");
     list.hidden = false;
     menu.querySelector("[aria-haspopup=menu]").setAttribute("aria-expanded", "true");
     const items = list.querySelectorAll("[role=menuitem]");
-    if (focusItem && items.length) items[focusItem === "last" ? items.length - 1 : 0].focus();
+    if (items.length) entering = { item: items[which === "last" ? items.length - 1 : 0], timer: setTimeout(enterMenu, MENU_FOCUS_MS) };
   }
 
   document.addEventListener("click", (e) => {
@@ -1216,7 +1228,12 @@
   });
 
   document.addEventListener("keydown", (e) => {
-    const target = e.target instanceof Element ? e.target : null;
+    let target = e.target instanceof Element ? e.target : null;
+    if (entering) {  // typed before the focus moved: the key is for the item
+      enterMenu();
+      target = document.activeElement;
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); target.click(); return; }
+    }
     if (!target) return;
     const tab = target.closest("[role=tab]");
     if (tab) {
@@ -1487,6 +1504,13 @@
       for (const one of Array.isArray(value) ? value : [value]) if (one !== null && one !== undefined) query.append(name, one);
     }
     return query;
+  }
+
+  // VoiceOver often says nothing when Safari has loaded a page. If it does say the title, it leaves this one out. The
+  // screen readers of other browsers always say it. An element with the focus is read instead.
+  if (navigator.vendor.startsWith("Apple")) {
+    announce("");  // a region that is as new as its text is often not read out
+    setTimeout(() => { if (document.activeElement === document.body) announce(document.title); }, 400);
   }
 
   // ---- public hook for custom scripts ------------------------------------------------------

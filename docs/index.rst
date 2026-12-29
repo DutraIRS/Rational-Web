@@ -35,7 +35,7 @@ one consistent, typed, inspectable API. It is built on FastAPI, Pydantic and
        app.run()   # python app.py --dev   |   python app.py --prod
 
 * **Server-rendered first.** Every page is real HTML before any script runs. Static pages ship no
-  JavaScript at all (unless you turn on client-side navigation or ``Pwa``); interactive pages load a ~22 KiB (gzipped)
+  JavaScript at all (unless you turn on client-side navigation or ``Pwa``); interactive pages load a ~23 KiB (gzipped)
   runtime, and pages with client components ~13 KiB more.
 * **Explicit boundaries.** Event handlers run on the server; only ``@remote`` methods form an
   HTTP API, documented in Swagger UI. Nothing is callable from the browser by accident.

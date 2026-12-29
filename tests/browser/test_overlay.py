@@ -69,6 +69,39 @@ def test_tabs_and_menu_keyboard(browser):
         thread.join(timeout=5)
 
 
+def test_keys_typed_before_the_focus_is_in_the_menu(browser):
+    """The focus follows an opened menu a moment later, for VoiceOver; the keys of a fast typist are not lost."""
+    server, thread, url = serve(make_app())
+    try:
+        page = browser.new_page()
+        page.goto(url)
+        trigger = page.get_by_role("button", name="Actions")
+        menu = page.get_by_role("menu")
+
+        for key in ("Enter", "Space"):
+            page.locator("#status").evaluate("el => { el.textContent = 'Idle'; }")
+            trigger.focus()
+            page.keyboard.press(key)
+            page.keyboard.press(key)  # the first item
+            playwright.expect(page.locator("#status")).to_have_text("Renamed")
+            playwright.expect(menu).to_be_hidden()
+
+        trigger.focus()
+        page.keyboard.press("Enter")
+        page.keyboard.press("ArrowDown")
+        playwright.expect(page.get_by_role("menuitem", name="Other")).to_be_focused()
+        page.keyboard.press("Escape")
+
+        page.keyboard.press("Enter")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(500)
+        playwright.expect(menu).to_be_hidden()
+        playwright.expect(trigger).to_be_focused()  # the focus does not go to a menu that is closed by now
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)
+
+
 def test_modal_tabs_and_toast(browser):
     server, thread, url = serve(make_app())
     try:

@@ -70,8 +70,8 @@ Rational Web 0.7.0b2, Python 3.14.7, Windows 11, Intel Core (Tiger Lake), single
      - Raw
      - gzip
    * - ``runtime.js`` (interactive pages only)
-     - 74.3 KiB
-     - 22.5 KiB
+     - 75.4 KiB
+     - 22.8 KiB
    * - ``islands.js`` (pages with client components only)
      - 43.6 KiB
      - 13.4 KiB
@@ -268,8 +268,8 @@ Reading the numbers
 * An interaction costs about a millisecond of server time; network latency dominates.
 * Cost grows with the number of elements, ≈6 µs per element including styling. Very
   large pages (thousands of rows) should paginate or virtualize, as in any SSR framework.
-* The browser downloads about 74 KiB of JavaScript, once, and only for interactive pages (about 44 KiB more on pages
-  with client components). Rational does not compress what it sends: a proxy or a CDN that does makes that 22 and 13
+* The browser downloads about 75 KiB of JavaScript, once, and only for interactive pages (about 44 KiB more on pages
+  with client components). Rational does not compress what it sends: a proxy or a CDN that does makes that 23 and 13
   KiB.
 
 Is it "blazingly fast"? It is Python, so no — not in the sense of Rust or Go servers. It
