@@ -20,6 +20,19 @@ How to upgrade
 The versions below are newest first. If you skip a release, do the steps of every release you skipped, from the
 oldest up.
 
+Version 0.8.1b1
+---------------
+
+From 0.8.0b1. An app needs no change. Two things can look different, where a value had no effect until now:
+
+* **A subclass that only sets an inherited prop** (``heading = "Posts"``, without repeating ``heading: str | None``) now gets that
+  value. It kept the default of its base class. A value from a mixin counts too, in the order in which Python looks for it.
+* **A client component that another one creates in the browser** now has the defaults of the props that are left out. They were
+  ``None`` there.
+
+``Page`` has three new attributes: ``og_type``, ``published_time`` and ``modified_time``. A page of yours that has a prop with one of
+these names needs another name for it.
+
 Version 0.8.0b1
 ---------------
 
