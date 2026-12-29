@@ -53,6 +53,7 @@ class StyleCompiler:
         self.breakpoints = {**DEFAULT_BREAKPOINTS, **(breakpoints or {})}
         self.containers = {**DEFAULT_CONTAINERS, **(containers or {})}
         self._cache: OrderedDict[tuple[Any, ...], CompiledStyle] = OrderedDict()  # bounded LRU
+        self.styles: dict[str, Style] | None = None  # by class name, for the style builder: kept in debug mode only
         self._max_cache = 10_000  # styles derived from changing data must not grow memory forever
         self._props: dict[str, Callable[[Style, Any], list[tuple[str, str]]]] = self._property_table()
 
@@ -69,6 +70,8 @@ class StyleCompiler:
         name = "rw-" + hashlib.sha256(canonical.encode()).hexdigest()[:8]
         compiled = CompiledStyle(name, tuple(self._render(f".{name}", r) for r in rules))
         self._cache[key] = compiled
+        if self.styles is not None:
+            self.styles[name] = style
         while len(self._cache) > self._max_cache:
             self._cache.popitem(last=False)
         return compiled

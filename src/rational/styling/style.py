@@ -260,7 +260,8 @@ class Style:
         return isinstance(other, Style) and self._key == other._key
 
     def __repr__(self) -> str:
-        return "Style(" + ", ".join(f"{k}={v!r}" for k, v in self._items) + ")"
+        values = ((k, dict(v) if k in MAPPING_FIELDS else v) for k, v in self._items)  # Python code, not mappingproxy()
+        return "Style(" + ", ".join(f"{k}={v!r}" for k, v in values) + ")"
 
     def __bool__(self) -> bool:
         return bool(self._items)

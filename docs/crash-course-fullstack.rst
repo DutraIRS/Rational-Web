@@ -130,7 +130,8 @@ Styling without a preprocessor
 element — no specificity wars, no unused CSS, no purge step. Themes (light/dark/system) are CSS
 custom properties; ``viewport=`` is your media query and ``container=`` your container query.
 Anything it can't express goes through the ``raw=`` escape hatch as plain CSS. If you come from Bootstrap, the
-:doc:`gallery` is the page you are looking for; :doc:`themes` shows the eight themes.
+:doc:`gallery` is the page you are looking for; :doc:`themes` shows the eight themes. Instead of the styles pane of the
+browser's inspector, use the :ref:`style builder <style-builder>`: it knows the theme's tokens and writes ``Style`` code.
 
 Escape hatches (use them without guilt)
 ---------------------------------------
@@ -205,8 +206,8 @@ templates and options objects.
    * - TypeScript
      - Type hints, checked by mypy; payloads and API bodies validated at runtime.
    * - Devtools
-     - A devtools panel in ``--dev`` (components with their props, state and handlers, and the latest updates; see
-       :doc:`cli`), readable error pages and overlays.
+     - A devtools panel in ``--dev`` (components with their props, state and handlers, the latest updates, and a
+       style builder; see :doc:`cli`), readable error pages and overlays.
    * - Hot module replacement
      - ``--dev`` restarts the app and reloads the page on save; the page's state is put back (see :doc:`cli`).
    * - ``KeepAlive``

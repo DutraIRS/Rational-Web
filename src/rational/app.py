@@ -27,7 +27,7 @@ from .client.registry import ClientModules
 from .component import Page
 from .concurrency import BackgroundTasks, SyncHandlers, cancel_and_wait, invoke, maybe_await, on_stop_signal
 from .context import Context
-from .dev import BOOT_PATH, DEV_SCRIPT_PATH, is_dev_environment
+from .dev import BOOT_PATH, DEV_SCRIPT_PATH, STYLE_SCRIPT_PATH, is_dev_environment
 from .dev import error_page as dev_error_page
 from .devstate import outlive_reloads
 from .errors import ErrorInfo, RationalError, Redirect
@@ -245,6 +245,7 @@ class App:
         self.health = Health(self)  # /_rational/live and /_rational/ready; @app.health.check adds to them
 
         self.compiler = StyleCompiler(self.theme or get_theme("modern"), breakpoints, containers)
+        self.compiler.styles = {} if self.debug else None
         self.sessions: SessionBackend = SessionStore(ttl=session_ttl) if session_store is None else session_store
         self.bus = bus
         self.background = BackgroundTasks()  # work nobody waits for: an email on its way, say
@@ -293,6 +294,7 @@ class App:
         self.runtime_js = static.joinpath("runtime.js").read_text("utf-8")
         self.islands_js = static.joinpath("islands.js").read_text("utf-8")
         self.dev_js = static.joinpath("dev.js").read_text("utf-8")
+        self.stylebuilder_js = static.joinpath("stylebuilder.js").read_text("utf-8")
         self.runtime_src = f"/_rational/runtime.js?v={_digest(self.runtime_js)}"
         self.islands_src = f"/_rational/islands.js?v={_digest(self.islands_js)}"
         self.client = ClientModules(self.compiler)  # client component modules, compiled on first use
@@ -778,11 +780,13 @@ class App:
         )
 
     def dev_head(self, nonce: str | None, base: str = "") -> str:
-        """The live-reload/error-overlay script tag, in debug mode only."""
+        """The script tags of live reload, the error overlay and the devtools, in debug mode only."""
         if not self.debug:
             return ""
         nonce_attr = f' nonce="{nonce}"' if nonce else ""
-        return f'<script src="{base}{DEV_SCRIPT_PATH}" defer{nonce_attr}></script>'
+        return "".join(
+            f'<script src="{base}{path}" defer{nonce_attr}></script>' for path in (DEV_SCRIPT_PATH, STYLE_SCRIPT_PATH)
+        )
 
     # -- cross-worker live sessions ------------------------------------------------------------
 

@@ -25,7 +25,7 @@ Here is the same guestbook with a menu to choose the theme. Only the name in ``A
 .. live:: steps/step4.py
    :theme: any
 
-The :doc:`../themes` shows all six side by side, and how to make your own.
+The :doc:`../themes` shows all eight side by side, and how to make your own.
 
 Styles are values
 -----------------
@@ -57,6 +57,10 @@ And this is a merge. The second card takes everything from ``ACCENT`` but the co
    Row(Card("ACCENT", style=ACCENT), Card("WARNING", style=WARNING))
 
 :doc:`../styling` has a picture of every colour, size, corner and shadow you can name.
+
+You can also find a style by trying. With ``python guestbook.py --dev``, press **Rational** in the corner of the page, then
+*Style*, and pick a card: the :ref:`style builder <style-builder>` changes it on the page and writes the ``Style(...)`` to
+copy into your file.
 
 Each styled element gets exactly one generated class, and identical styles share it. You never fight
 CSS specificity.
