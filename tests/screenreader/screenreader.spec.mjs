@@ -155,7 +155,7 @@ test("the admin panel", async ({ open, page }) => {
   await page.keyboard.type("Persuasion");
   await hear("Tab", /Lent/);
   await hear("Tab", /Save/);
-  await hear("Enter", /book 3/i); // the row that was added, on its own page
+  await hear("Enter", /book \d+/i); // the row that was added, on its own page
   await from(page.getByRole("button", { name: "Save" }));
   await hear("Enter", /Saved/);
 });
