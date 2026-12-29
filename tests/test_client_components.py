@@ -101,6 +101,23 @@ def test_compiled_modules_are_served_with_long_caching():
     assert client.http.get(app.islands_src).status_code == 200
 
 
+def test_a_worker_serves_the_scripts_of_a_page_that_another_one_rendered():
+    """Behind a load balancer, or after a restart, the worker that is asked may have rendered nothing yet."""
+
+    class Unfinished(ClientComponent):
+        def render(self):
+            return Clicks()
+
+    with pytest.raises(ClientCompileError):
+        compiled(Unfinished)  # a component that no page uses, and that does not compile, changes nothing
+    html = TestClient(page_app(lambda: Column(Counter(start=2), Wrapper()))).http.get("/").text
+    scripts = re.findall(r'src="(/_rational/c/[^"]+)"', html)
+    other = TestClient(page_app(lambda: Text("the same classes, not rendered here")))
+    assert len(scripts) == 2 and all(other.http.get(script).status_code == 200 for script in scripts)
+    missing = other.http.get("/_rational/c/unknown.js")
+    assert missing.status_code == 404 and missing.headers["cache-control"] == "no-store"  # a CDN must ask again
+
+
 def test_compiling_is_deterministic():
     first, second = compiled(Counter), compiled(Counter)
     assert first.js == second.js and first.digest == second.digest
@@ -365,3 +382,14 @@ def test_pages_with_only_client_components_can_be_exported(tmp_path):
     assert (tmp_path / "_rational" / "islands.js").exists() and (tmp_path / "_rational" / "runtime.js").exists()
     assert (tmp_path / module.path.lstrip("/")).read_text(encoding="utf-8") == module.js
     assert "Count: 1" in (tmp_path / "index.html").read_text(encoding="utf-8")
+
+
+def test_an_export_keeps_the_scripts_of_the_last_release(tmp_path):
+    """Pages that browsers kept from before a deploy still ask for them."""
+    from rational.export import export_site
+
+    old = tmp_path / "_rational" / "c" / "0123456789ab.js"
+    old.parent.mkdir(parents=True)
+    old.write_text("rational.island('gone', () => ({}))")
+    asyncio.run(export_site(page_app(Counter), tmp_path))
+    assert old.exists() and len(list(old.parent.iterdir())) == 2
