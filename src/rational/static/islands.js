@@ -969,6 +969,7 @@
   };
 
   R.island = (key, factory) => {
+    if (document.currentScript) document.currentScript.__rwRan = true;  // for checkScripts() in runtime.js
     if (defs.has(key)) return;
     defs.set(key, factory(rt));
     hydrateWithin(document);
