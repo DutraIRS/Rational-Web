@@ -88,6 +88,10 @@ MESSAGES: dict[str, str] = {
     "rw.suspense.failed": "Could not load this section.",
     "rw.choice.not_listed": "Choose one of the listed options.",
     "rw.text.too_long": "Use at most {count} characters.",
+    "rw.date.required": "Choose a date.",
+    "rw.date.invalid": "Enter a valid date.",
+    "rw.date.too_early": "Choose a date on or after {date}.",
+    "rw.date.too_late": "Choose a date on or before {date}.",
     "rw.grid.loading": "Loading…",
     "rw.grid.empty": "Nothing to show",
     "rw.grid.no_rows": "No rows",
@@ -162,6 +166,10 @@ MESSAGES: dict[str, str] = {
     # The browser runtime (they travel in the page's manifest)
     "rw.browser.bad_response": "Unexpected response",
     "rw.browser.offline": "Could not reach the server",
+    # What a screen reader hears about the list of a Combobox while the visitor types
+    "rw.browser.no_results": "No results",
+    "rw.browser.results": "{count} results available",
+    "rw.browser.more_results": "Showing the first {count}; keep typing to narrow them",
     # What a screen reader hears during a drag made with the keyboard. {item} and {target} are the names of
     # the dragged element and of the drop target; {position} and {total} say which target of how many.
     "rw.browser.drag_picked_up": (
@@ -177,6 +185,7 @@ MESSAGES: dict[str, str] = {
 
 # The browser runtime's strings: the manifest carries the ones an app translated.
 BROWSER_KEYS = tuple(key for key in MESSAGES if key.startswith("rw.browser."))
+PLURAL_FORMS = ("zero", "one", "two", "few", "many", "other")
 
 # Pydantic error types whose context holds the length that a plural form can follow.
 _LENGTH_CONTEXT = {
@@ -284,10 +293,18 @@ def browser_strings(context: Context) -> dict[str, str]:
         return {}
     found: dict[str, str] = {}
     for key in BROWSER_KEYS:
-        text = app.i18n.lookup(context.locale, key, {})
-        if text is not None:
-            found[key.removeprefix("rw.browser.")] = text
-    return found
+        found |= _browser_forms(app.i18n, context.locale, key)
+    return {key.removeprefix("rw.browser."): text for key, text in found.items()}
+
+
+def _browser_forms(i18n: I18n, locale: str, key: str) -> dict[str, str]:
+    """The text of ``key``, or every plural form of one with a ``{count}``, from the first catalog that has it."""
+    forms = [key, *(f"{key}.{form}" for form in PLURAL_FORMS)] if "{count}" in MESSAGES[key] else [key]
+    for tag in i18n.chain(locale):
+        found = {form: i18n.lookup(tag, form, {}) or "" for form in forms if form in i18n.catalogs[tag]}
+        if found:
+            return found
+    return {}
 
 
 def translation_bundle(app: Any, context: Context, modules: Iterable[Any]) -> dict[str, Any] | None:
