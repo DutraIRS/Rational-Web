@@ -84,7 +84,7 @@ async def _export_route(
         report.skipped.append((route.path, f"{name} requires sign-in"))
         return False
     urls = await route.urls()
-    if not urls:
+    if route.adapters and route.paths is None:
         report.skipped.append((route.path, f"{name} has path parameters: list their values with paths="))
     scripts = False
     for url in urls:

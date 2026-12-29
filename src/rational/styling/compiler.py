@@ -85,7 +85,7 @@ class StyleCompiler:
         Raises ``StyleError`` for an unsafe value in ``raw``.
         """
         out: list[tuple[str, str]] = []
-        for name, value in style.items():
+        for name, value in sorted(style.items(), key=lambda item: item[0] != "inset"):  # before top, right...: they win
             handler = self._props.get(name)
             if handler is not None:
                 out.extend(handler(style, value))

@@ -6,7 +6,9 @@ Styling and themes
 
 A :class:`~rational.Style` is an immutable, typed set of CSS declarations. ``None`` means
 "unspecified" (never CSS ``none``). ``a | b`` merges right-biased; nested pseudo-state
-and responsive styles merge recursively.
+and responsive styles merge recursively. A shorthand in ``b`` replaces its parts in ``a``:
+``Style(padding_x=18) | Style(padding=0)`` is ``Style(padding=0)``. Within one style the part wins:
+``Style(margin=0, margin_left=40)``.
 
 .. live::
 

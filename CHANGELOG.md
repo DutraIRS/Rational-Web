@@ -31,6 +31,11 @@ Two new themes, docs with pictures, and a fix for apps that run with FastAPI 0.1
   scanner that looked at a link could confirm or cancel something. The same was true of the sign-in with a provider, the
   Stripe checkout, the metrics, and routes added to `app.fastapi`. They answer 405 again, as with earlier versions.
   Routes of an `APIRouter` of your own, included in `app.fastapi`, follow FastAPI.
+- In `a | b` of two styles, a shorthand in `b` did not replace its parts in `a`: `Button("Save", style=Style(padding="4px 8px"))`
+  kept the button's own padding (#71). It does now, for `padding`, `margin`, `gap`, `border`, `overflow`, `inset` and
+  `layout`. Within one style the part still wins, and now `top` also wins over `inset`.
+- In a client component, `h("p", style=A if self.on else B)` did not compile (#70).
+- The static export reported a route with an empty `paths=` as one without `paths=` (#72).
 - What VoiceOver says, found by listening to it in Safari itself:
   - After a full page load it often said nothing, for instance after signing up. In Safari the browser runtime now
     gives the focus to the title, in an invisible line above the page, unless an element has the focus. Tab still begins
