@@ -4,6 +4,7 @@ import time
 
 import pytest
 
+from rational import App, Button, ClientComponent, Column, Page, State, Text
 from tests.browser._support import collect_errors, playwright, serve
 from tests.clientapp import ISLAND_ERRORS, SERVER_TEXTS, TEXTS, assert_same, make_app
 
@@ -221,3 +222,52 @@ def test_client_components_hear_pointer_hover_key_and_drag_events_with_their_dat
     assert sent == []  # every handler ran in the browser
     assert errors == []
     page.close()
+
+
+class Tag(ClientComponent):
+    label: str = "base"
+    options: dict[str, list[int]] = {"sizes": [1, 2]}
+    note: str | None = None
+
+    def render(self):
+        return Text(f"tag {self.label} {self.options['sizes'][1]} {self.note is None}")
+
+
+class SaleTag(Tag):
+    label = "sale"
+
+
+class Tags(ClientComponent):
+    more = State(False)
+
+    def add(self):
+        self.more = True
+
+    def render(self):
+        return Column(
+            Button("More", on_click=self.add), Tag(), Column(SaleTag(), Tag(label="given")) if self.more else None
+        )
+
+
+def test_a_component_made_in_the_browser_has_the_defaults_of_its_props(browser):
+    app = App()
+
+    @app.page("/")
+    class Home(Page):
+        def render(self):
+            return Tags()
+
+    server, thread, url = serve(app)
+    try:
+        page = browser.new_page()
+        errors = collect_errors(page)
+        page.goto(url)
+        page.wait_for_function("Array.from(document.querySelectorAll('rw-island')).every((el) => el.__rw)")
+        tags = page.get_by_text("tag ")
+        playwright.expect(tags).to_have_text(["tag base 2 True"])
+        page.get_by_role("button", name="More").click()
+        playwright.expect(tags).to_have_text(["tag base 2 True", "tag sale 2 True", "tag given 2 True"])
+        assert errors == []
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)

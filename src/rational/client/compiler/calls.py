@@ -12,6 +12,7 @@ import json
 from ... import markers
 from ...component import Component
 from ...events import ClientOp, ops_json
+from ...state import json_plain
 from .base import js_name, module_key
 from .core import FunctionCore
 from .tables import (
@@ -335,6 +336,8 @@ class Calls(FunctionCore):
         missing = [n for n, d in cls._rw_props.items() if n not in given and repr(d) == "REQUIRED"]
         if missing:
             raise self.error(node, f"{cls.__name__}() is missing required prop(s): {', '.join(missing)}")
+        left_out = {n: d for n, d in cls._rw_props.items() if n not in given and json_plain(d)}
+        props += [f"{json.dumps(n)}: {self.value_js(d, node)}" for n, d in left_out.items()]
         slot = "[" + ", ".join(self.element(a) for a in node.args) + "]"
         return f"$rt.island($c, {json.dumps(module_key(cls))}, {{{', '.join(props)}}}, {slot}, {key}, {style})"
 
