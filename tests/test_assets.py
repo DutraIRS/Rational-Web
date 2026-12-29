@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from rational import App, Asset, Page, Text, bootstrap, cx, tailwind
+from rational import App, Asset, FontFace, Page, Text, bootstrap, cx, tailwind
 from rational.http import actual_spelling
 from rational.testing import TestClient
 
@@ -95,3 +95,46 @@ def test_a_url_spelled_differently_from_its_file_is_reported_in_debug_mode(tmp_p
         assert len(warned) == (expected if case_blind else 0)
         if warned:
             assert "/static/Images/logo.svg" in warned[0].getMessage()
+
+
+def test_fonts_are_declared_in_the_stylesheet_of_the_app():
+    fonts = [
+        FontFace("Vollkorn", "/static/vollkorn.woff2", weight="400 900", preload=True),
+        FontFace(
+            "Vollkorn", "https://fonts.example/italic.TTF?v=2", style="italic", unicode_range="U+0000-00FF, U+0131"
+        ),
+    ]
+    app = page_app(fonts=fonts, csp=True, theme=None)
+    assert app.theme_css == (
+        '@font-face{font-family:"Vollkorn";src:url("../static/vollkorn.woff2") format("woff2");'
+        "font-weight:400 900;font-style:normal;font-display:swap;}"
+        '@font-face{font-family:"Vollkorn";src:url("https://fonts.example/italic.TTF?v=2") format("truetype");'
+        "font-weight:400;font-style:italic;font-display:swap;unicode-range:U+0000-00FF, U+0131;}"
+    )
+    res = get(app)
+    assert app.theme_href in res.text
+    assert res.text.count('rel="preload"') == 1
+    assert '<link rel="preload" href="/static/vollkorn.woff2" as="font" type="font/woff2" crossorigin>' in res.text
+    assert "font-src 'self' https://fonts.example;" in res.headers["content-security-policy"]
+    assert (
+        "font-src" not in get(page_app(fonts=fonts[:1], csp=True)).headers["content-security-policy"]
+    )  # 'self' already
+
+
+@pytest.mark.parametrize(
+    "font",
+    [
+        {"src": "static/a.woff2"},
+        {"src": "http://fonts.example/a.woff2"},
+        {"src": '/a.woff2") format("woff2'},
+        {"family": 'a"; src: url("//evil'},
+        {"family": "a\\"},
+        {"weight": "400;}"},
+        {"style": "italic}"},
+        {"display": "swap; color: red"},
+        {"unicode_range": "U+0-FF;"},
+    ],
+)
+def test_a_font_with_an_unsafe_value_is_refused(font):
+    with pytest.raises(ValueError, match=r"unsafe characters|root-relative path"):
+        FontFace(**{"family": "Vollkorn", "src": "/static/vollkorn.woff2", **font})

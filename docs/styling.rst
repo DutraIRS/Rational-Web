@@ -241,6 +241,36 @@ Every theme includes a reset, a visible ``:focus-visible`` ring and
 ``prefers-reduced-motion`` support. ``App(theme=None)`` leaves the theme stylesheet out entirely,
 for a site that brings its own (see :ref:`static-export`).
 
+.. _own-fonts:
+
+Fonts of your own
+-----------------
+
+``Theme(fonts=...)`` and ``Style(font_family=...)`` name a font. ``App(fonts=...)`` says where its files are, so that visitors
+get it from your server::
+
+   from dataclasses import replace
+
+   from rational import App, FontFace
+   from rational.styling.theme import MODERN
+
+   app = App(
+       theme=replace(MODERN, name="book", fonts={**MODERN.fonts, "body": "Vollkorn, serif"}),
+       fonts=[
+           FontFace("Vollkorn", "/static/fonts/vollkorn.woff2", weight="400 900", preload=True),
+           FontFace("Vollkorn", "/static/fonts/vollkorn-italic.woff2", weight="400 900", style="italic"),
+       ],
+   )
+   app.static("/static", "static")
+
+``weight`` is one weight (``400`` unless you say so) or the range of a variable font. A browser loads a file when a page
+uses it, and shows the next font of the list until then; ``display="optional"`` keeps that one if the file is late.
+``preload=True`` loads the file at once, for a font at the top of every page. ``unicode_range="U+0000-00FF"`` tells
+which characters a file has: a page without them does not load it.
+
+The address is one of your app, right with ``--root-path`` and in a static export too, or an ``https://`` one, whose
+server ``App(csp=True)`` then allows for fonts.
+
 .. _root-style:
 
 The page itself

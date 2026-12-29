@@ -25,6 +25,8 @@ Two new themes, docs with pictures, and a fix for apps that run with FastAPI 0.1
   every push. How-to pages for MongoDB, Kafka and GraphQL.
 - Every statement in the docs was checked against the code, and about a hundred were corrected: among them how long a
   session lasts, the size of the browser scripts, and what the network answers when a role is missing.
+- `App(fonts=[FontFace("Vollkorn", "/static/fonts/vollkorn.woff2", weight="400 900")])` says where the file of a font is, so
+  that `Theme(fonts=...)` and `Style(font_family=...)` can name it. Before, that took a stylesheet (#73).
 
 ### Fixed
 - With FastAPI 0.170 or later, a `HEAD` request ran the handler of an `@app.endpoint` that lists only `GET`, so a mail

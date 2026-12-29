@@ -21,7 +21,7 @@ from starlette.types import Receive, Scope, Send
 
 from . import endpoints
 from .access import Access, Auth
-from .assets import Adapter, Asset, as_asset, render_assets
+from .assets import Adapter, Asset, FontFace, as_asset, font_preloads, font_rules, render_assets
 from .bots import Limiter
 from .client.registry import ClientModules
 from .component import Page
@@ -100,13 +100,20 @@ SHUTDOWN_TASK_SECONDS = 5  # how long background work (an email on its way, say)
 
 
 def _theme_css(
-    theme: Theme | None, mode: ThemeMode, adapter: Adapter | None, root_rules: Sequence[str], *, view_transitions: bool
+    theme: Theme | None,
+    mode: ThemeMode,
+    adapter: Adapter | None,
+    fonts: Sequence[FontFace],
+    root_rules: Sequence[str],
+    *,
+    view_transitions: bool,
 ) -> str:
-    """The app's own stylesheet: the theme, an adapter's rules that match its framework to the theme, the
-    view-transition opt-in and the app's own rules for ``<html>``."""
+    """The app's own stylesheet: the theme, an adapter's rules that match its framework to the theme, the app's
+    fonts, the view-transition opt-in and the app's own rules for ``<html>``."""
     css = theme.css(mode) if theme is not None else ""
     if css and adapter is not None:
         css += adapter.theme_css
+    css += font_rules(fonts)
     if view_transitions:  # animated page changes: full loads (supporting browsers) and client navigation
         css += "@view-transition{navigation:auto}"
     return css + "".join(root_rules)
@@ -183,6 +190,7 @@ class App:
         adapter: Adapter | None = None,
         stylesheets: Sequence[str | Asset] = (),
         scripts: Sequence[str | Asset] = (),
+        fonts: Sequence[FontFace] = (),
         storage: Storage | None = None,
         error_page: type[Page] | None = None,
     ) -> None:
@@ -203,6 +211,7 @@ class App:
             raise ValueError(f"this adapter needs inline styles and cannot be used with csp=True ({adapter.notes})")
         self.stylesheets = (*(adapter.stylesheets if adapter else ()), *map(as_asset, stylesheets))
         self.scripts = (*(adapter.scripts if adapter else ()), *map(as_asset, scripts))
+        self.fonts = tuple(fonts)
         self.cors_origins = tuple(cors_origins)
         self.limits = Limits() if limits is None else limits
         self.storage = storage  # where uploaded files are kept (see rational.storage), or None
@@ -276,7 +285,9 @@ class App:
 
         self.root_style = root_style  # the style of <html>, which no component renders
         root_rules = self.compiler.root_rules(root_style) if root_style is not None else ()
-        self.theme_css = _theme_css(self.theme, theme_mode, adapter, root_rules, view_transitions=view_transitions)
+        self.theme_css = _theme_css(
+            self.theme, theme_mode, adapter, self.fonts, root_rules, view_transitions=view_transitions
+        )
         self.theme_href: str | None = f"/_rational/theme.css?v={_digest(self.theme_css)}" if self.theme_css else None
         static = resources.files("rational").joinpath("static")
         self.runtime_js = static.joinpath("runtime.js").read_text("utf-8")
@@ -743,9 +754,11 @@ class App:
         return self.client.all()
 
     def head_extra(self, nonce: str | None, base: str = "") -> str:
-        """Configured stylesheets and scripts, the web app manifest (with ``Pwa``), then the dev script (debug only)."""
+        """Fonts to load early, configured stylesheets and scripts, the web app manifest (with ``Pwa``), then the
+        dev script (debug only)."""
+        assets = font_preloads(self.fonts, base) + render_assets(self.stylesheets, self.scripts, base, nonce)
         pwa = self.pwa.head(nonce, base) if self.pwa is not None else ""
-        return render_assets(self.stylesheets, self.scripts, base, nonce) + pwa + self.dev_head(nonce, base)
+        return assets + pwa + self.dev_head(nonce, base)
 
     def apply_csp(self, response: Response, nonce: str | None, *, inline_styles: bool = False) -> None:
         """Set the page's ``Content-Security-Policy``, when ``App(csp=True)`` gave it a nonce."""
@@ -758,6 +771,8 @@ class App:
             ),
             "style-src": _with_origins(self.csp_sources.get("style-src", ()), self.stylesheets),
         }
+        if fonts := _with_origins(self.csp_sources.get("font-src", ()), [Asset(font.src) for font in self.fonts]):
+            sources["font-src"] = fonts
         response.headers["Content-Security-Policy"] = content_security_policy(
             nonce, inline_styles=inline_styles, sources=sources
         )

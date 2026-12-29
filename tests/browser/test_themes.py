@@ -15,6 +15,7 @@ from rational import (
     Combobox,
     DataGrid,
     DatePicker,
+    FontFace,
     GridColumn,
     Link,
     Main,
@@ -25,6 +26,7 @@ from rational import (
     Row,
     SortableList,
     State,
+    Style,
     Text,
     Toast,
     Toasts,
@@ -197,5 +199,36 @@ def test_bootstrap_follows_a_dark_theme(browser):
         assert page.evaluate(CONTRAST) == []
     finally:
         context.close()
+        server.should_exit = True
+        thread.join(timeout=5)
+
+
+def test_a_page_loads_the_fonts_it_uses_from_where_they_are(browser):
+    app = App(
+        fonts=[
+            FontFace("Used", "/static/used.woff2", unicode_range="U+0041-005A"),
+            FontFace("Unused", "/static/unused.woff2"),
+            FontFace("Early", "/static/early.woff2", preload=True),
+        ],
+    )
+
+    @app.page("/")
+    class Home(Page):
+        def render(self):
+            return Main(Text("ABC", style=Style(font_family="Used, serif")))
+
+    server, thread, url = serve(app)
+    page = browser.new_page()
+    try:
+        asked = []
+        page.on("request", lambda request: asked.append(request.url.removeprefix(url)))
+        page.goto(url)
+        page.evaluate("document.fonts.ready.then(() => null)")
+        assert sorted(path for path in asked if path.endswith(".woff2")) == [
+            "/static/early.woff2",
+            "/static/used.woff2",
+        ]
+    finally:
+        page.close()
         server.should_exit = True
         thread.join(timeout=5)
