@@ -7,6 +7,7 @@ import copy
 import inspect
 import itertools
 from collections.abc import Awaitable, Callable, Coroutine
+from datetime import date
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeVar
 
 from .events import ClientOp
@@ -250,6 +251,7 @@ class Page(Component):
     _rw_reserved = frozenset(
         {"title", "description", "lang", "dir", "favicon", "head_start", "head_end", "root_style"}
         | {"image", "canonical", "noindex", "alternates", "structured_data"}
+        | {"og_type", "published_time", "modified_time"}
         | {"status", "cache_control", "etag"}
     )
 
@@ -269,6 +271,9 @@ class Page(Component):
     noindex: bool = False  #: ask search engines to leave this page out (and keep it out of the sitemap)
     alternates: dict[str, str] | None = None  #: translations: {"es": "/es/docs/faq.html", ...}
     structured_data: Any = None  #: schema.org data, written as JSON-LD (see rational.seo.structured)
+    og_type: str = "website"  #: what the page is (Open Graph): "article" for a post or a news item, for one
+    published_time: date | None = None  #: when an "article" was published: a date or a datetime
+    modified_time: date | None = None  #: when an "article" was last changed: a date or a datetime
     # The HTTP response around the page: set these on the class, or in ``mount()``.
     status: int | None = None  #: the status code to serve (default 200; 404/410 for gone content)
     cache_control: str | None = None  #: e.g. "public, max-age=3600" (default: no-store/no-cache)

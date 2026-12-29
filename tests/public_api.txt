@@ -168,7 +168,10 @@ rational.Page.head_end
 rational.Page.head_start
 rational.Page.image
 rational.Page.lang
+rational.Page.modified_time
 rational.Page.noindex
+rational.Page.og_type
+rational.Page.published_time
 rational.Page.request
 rational.Page.root_style
 rational.Page.status
@@ -670,7 +673,7 @@ rational.security.hash_password(password)
 rational.security.password_needs_rehash(stored)
 rational.security.same_text(a, b)
 rational.security.verify_password(password, stored)
-rational.seo.Seo(app, *, site_url, site_name=None, image=None, twitter=None, disallow=())
+rational.seo.Seo(app, *, site_url, site_name=None, image=None, twitter=None, disallow=(), last_change=None)
 rational.seo.Seo.absolute(url)
 rational.seo.Seo.urls()
 rational.seo.structured(kind, **fields)
